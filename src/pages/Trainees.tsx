@@ -1,0 +1,161 @@
+import { useState } from 'react';
+import { ChevronLeft, ChevronRight, DownloadCloud, ExternalLink, Pencil, Plus } from 'lucide-react';
+import { useStore } from '../store';
+import { Badge, Empty, Progress, Seg } from '../components/ui';
+import { attendanceRate, openPlans, planProgress, threshold, trainerName, type Row } from '../lib/metrics';
+import { addDays, fmtDate, fmtFull, pct, startOfWeek, todayStr } from '../lib/util';
+
+const NEXT: Record<string, string> = { '': 'Present', Present: 'Late', Late: 'Absent', Absent: 'Excused', Excused: 'Present' };
+
+export function portalUrl(base: string, t: Row) {
+  return `${(base || '').replace(/\/+$/, '')}/trainees/${encodeURIComponent(t.external_portal_id)}`;
+}
+
+export function useAttendance() {
+  const s = useStore();
+  return (traineeId: number, date: string, status?: string) => {
+    const cur = s.db.attendance_records.find((a) => a.trainee_id === traineeId && a.date === date);
+    const next = status || NEXT[cur?.status || ''];
+    return cur
+      ? s.update('attendance_records', cur.id, { status: next, source: 'manual', logged_by_trainer_id: s.me }, { silent: true })
+      : s.create('attendance_records', { trainee_id: traineeId, date, status: next, source: 'manual', logged_by_trainer_id: s.me }, { silent: true });
+  };
+}
+
+export function AttCell({ traineeId, date }: { traineeId: number; date: string }) {
+  const s = useStore();
+  const toggle = useAttendance();
+  const rec = s.db.attendance_records.find((a) => a.trainee_id === traineeId && a.date === date);
+  return (
+    <button className={`att ${rec ? rec.status[0] : ''}`} title={`${fmtDate(date)}: ${rec ? `${rec.status}${rec.source === 'portal' ? ' (portal check-in)' : ''}` : 'Not marked'} — click to change`} onClick={(e) => { e.stopPropagation(); toggle(traineeId, date); }}>
+      {rec ? rec.status[0] : '·'}
+    </button>
+  );
+}
+
+export default function Trainees() {
+  const s = useStore();
+  const { db, filters } = s;
+  const [view, setView] = useState<'Performance' | 'Attendance Matrix'>('Performance');
+  const [scope, setScope] = useState<'All' | 'In Training'>('All');
+  const [anchor, setAnchor] = useState(todayStr());
+  const th = threshold(db);
+  const today = todayStr();
+  const weekStart = startOfWeek(anchor);
+  const days = [...Array(10)].map((_, i) => addDays(weekStart, i - 7 + (i >= 5 ? 2 : 0))); // previous + current work week
+  const cohorts = db.cohorts.filter((c) => filters.cohortId === 'all' || c.id === filters.cohortId).sort((a, b) => (b.start_date || '').localeCompare(a.start_date || ''));
+  const score = (v: number | null, suffix = '%') => (v === null || v === undefined ? <span className="faint">—</span> : <span style={suffix === '%' && v < th ? { color: 'var(--bad)', fontWeight: 600 } : undefined}>{v}{suffix}</span>);
+  const cols = view === 'Performance' ? 11 : days.length + 3;
+
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <h1>Trainee Tracker</h1>
+          <p>Attendance, performance and action plans by cohort. Click a trainee to open their profile. Passing threshold: {th}%.</p>
+        </div>
+        <div className="row wrap">
+          <Seg options={['All', 'In Training'] as const} value={scope} onChange={setScope} />
+          <Seg options={['Performance', 'Attendance Matrix'] as const} value={view} onChange={setView} />
+          <button className="btn" onClick={() => s.syncNow({ direction: 'inbound', entity: 'Attendance' })} disabled={s.syncing}><DownloadCloud size={14} /> Pull Portal Check-ins</button>
+          <button className="btn" onClick={() => s.openForm('cohort')}><Plus size={14} /> Cohort</button>
+          <button className="btn btn-primary" onClick={() => s.openForm('trainee')}><Plus size={14} /> Trainee</button>
+        </div>
+      </div>
+
+      {view === 'Attendance Matrix' && (
+        <div className="row mb">
+          <button className="btn btn-sm" onClick={() => setAnchor(addDays(anchor, -7))} aria-label="Previous week"><ChevronLeft size={14} /></button>
+          <button className="btn btn-sm" onClick={() => setAnchor(today)}>This week</button>
+          <button className="btn btn-sm" onClick={() => setAnchor(addDays(anchor, 7))} aria-label="Next week"><ChevronRight size={14} /></button>
+          <span className="muted small">{fmtFull(days[0])} – {fmtFull(days[days.length - 1])} · click a cell to cycle Present → Late → Absent → Excused</span>
+        </div>
+      )}
+
+      <div className="card flush">
+        <div className="table-wrap">
+          <table className="table">
+            <thead>
+              {view === 'Performance' ? (
+                <tr>
+                  <th>Trainee</th><th>Today</th><th className="num">Attendance</th><th className="num">Baseline</th><th className="num">Assessment</th><th className="num">Mock / Sim</th><th className="num">QA</th><th>Action Plan</th><th>Deployment</th><th>Status</th><th />
+                </tr>
+              ) : (
+                <tr>
+                  <th>Trainee</th>
+                  {days.map((d) => <th key={d} style={{ textAlign: 'center', color: d === today ? 'var(--accent-text)' : undefined }}>{fmtDate(d, { weekday: 'narrow' })}<br />{fmtDate(d, { month: 'numeric', day: 'numeric' })}</th>)}
+                  <th className="num">Rate</th><th />
+                </tr>
+              )}
+            </thead>
+            <tbody>
+              {cohorts.length === 0 && <tr><td colSpan={cols}><Empty action={<button className="btn" onClick={() => s.openForm('cohort')}>Add a cohort</button>}>No cohorts yet.</Empty></td></tr>}
+              {cohorts.map((c) => {
+                const list = db.trainees.filter((t) => t.cohort_id === c.id && (scope === 'All' || t.deployment_status === 'In Training'));
+                return [
+                  <tr key={`c${c.id}`} className="group">
+                    <td colSpan={cols}>
+                      <span className="row between">
+                        <span className="row wrap">
+                          {c.name} <Badge>{c.status}</Badge>
+                          {c.external_portal_id && <Badge outline title="Portal cohort ID">{c.external_portal_id}</Badge>}
+                          <span className="small muted" style={{ fontWeight: 400 }}>{fmtFull(c.start_date)} – {fmtFull(c.end_date)} · Lead: {trainerName(db, c.lead_trainer_id)} · {list.length} trainee{list.length === 1 ? '' : 's'}</span>
+                        </span>
+                        <button className="icon-btn" title="Edit cohort" onClick={() => s.openForm('cohort', c)}><Pencil size={13} /></button>
+                      </span>
+                    </td>
+                  </tr>,
+                  !list.length && <tr key={`e${c.id}`}><td colSpan={cols} className="faint">No trainees in this view.</td></tr>,
+                  ...list.map((t) => {
+                    const rate = attendanceRate(db, t.id);
+                    const plan = openPlans(db, t.id)[0];
+                    const name = (
+                      <td>
+                        <div className="strong">{t.full_name}</div>
+                        {t.external_portal_id && (
+                          <a className="badge outline" href={portalUrl(db.settings.portal_base_url, t)} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} title="Open profile in the main Portal">
+                            {t.external_portal_id} <ExternalLink size={10} />
+                          </a>
+                        )}
+                      </td>
+                    );
+                    const rateCell = <td className="num" style={rate !== null && rate < 90 ? { color: 'var(--bad)', fontWeight: 600 } : undefined}>{pct(rate)}</td>;
+                    const edit = <td><button className="icon-btn" title="Edit trainee" onClick={(e) => { e.stopPropagation(); s.openForm('trainee', t); }}><Pencil size={13} /></button></td>;
+                    return view === 'Performance' ? (
+                      <tr key={t.id} className="click" onClick={() => s.openTrainee(t.id)}>
+                        {name}
+                        <td>{t.deployment_status === 'In Training' ? <AttCell traineeId={t.id} date={today} /> : <span className="faint">—</span>}</td>
+                        {rateCell}
+                        <td className="num muted">{t.pre_training_score ?? '—'}{t.pre_training_score !== null ? '%' : ''}</td>
+                        <td className="num">{score(t.assessment_score)}</td>
+                        <td className="num">{score(t.mock_score, ' / 5')}</td>
+                        <td className="num">{score(t.qa_score)}</td>
+                        <td style={{ minWidth: 150 }}>
+                          {plan ? (
+                            <div onClick={(e) => { e.stopPropagation(); s.openPlan(plan.id); }} title={plan.title}>
+                              <Badge>{plan.status}</Badge> <Progress value={planProgress(db, plan.id)} />
+                            </div>
+                          ) : <span className="faint">—</span>}
+                        </td>
+                        <td><Badge>{t.deployment_status}</Badge></td>
+                        <td><Badge>{t.overall_status}</Badge></td>
+                        {edit}
+                      </tr>
+                    ) : (
+                      <tr key={t.id} className="click" onClick={() => s.openTrainee(t.id)}>
+                        {name}
+                        {days.map((d) => <td key={d} style={{ textAlign: 'center', padding: '6px 4px' }}><AttCell traineeId={t.id} date={d} /></td>)}
+                        {rateCell}
+                        {edit}
+                      </tr>
+                    );
+                  }),
+                ];
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </>
+  );
+}

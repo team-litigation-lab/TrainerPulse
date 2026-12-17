@@ -1,0 +1,104 @@
+import { addDays, avg, todayStr } from './util';
+
+export type Row = Record<string, any>;
+export type DB = Record<string, Row[]> & { settings: any };
+export type Filters = { cohortId: number | 'all'; range: 'YTD' | 'Q1' | 'Q2' | 'Q3' | 'Q4' | 'Custom'; year: number; from: string; to: string };
+
+export const SCHEDULE_CATS = [
+  { name: 'Training / Facilitation', cls: 'cat-training', short: 'Training', color: 'var(--cat-training)' },
+  { name: 'Admin / Grading', cls: 'cat-admin', short: 'Admin', color: 'var(--cat-admin)' },
+  { name: 'Team Meeting', cls: 'cat-team', short: 'Team Meeting', color: 'var(--cat-team)' },
+  { name: 'Management Meeting', cls: 'cat-mgmt', short: 'Management Meeting', color: 'var(--cat-mgmt)' },
+];
+export const catOf = (name: string) => SCHEDULE_CATS.find((c) => c.name === name) || SCHEDULE_CATS[1];
+
+export const byId = (rows: Row[], id: any) => rows.find((r) => r.id === Number(id));
+export const trainerName = (db: DB, id: any) => byId(db.trainers, id)?.name ?? '—';
+export const traineeName = (db: DB, id: any) => byId(db.trainees, id)?.full_name ?? 'Anonymous';
+export const cohortName = (db: DB, id: any) => byId(db.cohorts, id)?.name ?? '—';
+export const activeTrainers = (db: DB) => db.trainers.filter((t) => t.is_active);
+export const matt = (db: DB) => db.trainers.find((t) => /manager|lead/i.test(t.role || '')) || db.trainers[0];
+export const threshold = (db: DB) => Number(db.settings.passing_threshold) || 80;
+
+export function rangeBounds(f: Filters): { from: string; to: string } {
+  const y = f.year;
+  if (f.range === 'Custom') return { from: f.from || `${y}-01-01`, to: f.to || `${y}-12-31` };
+  if (f.range === 'YTD') return { from: `${y}-01-01`, to: y === new Date().getFullYear() ? todayStr() : `${y}-12-31` };
+  const q = Number(f.range[1]);
+  const end = new Date(y, q * 3, 0).getDate();
+  return { from: `${y}-${String(q * 3 - 2).padStart(2, '0')}-01`, to: `${y}-${String(q * 3).padStart(2, '0')}-${end}` };
+}
+export const inRange = (date: string | null | undefined, b: { from: string; to: string }) => !!date && date.slice(0, 10) >= b.from && date.slice(0, 10) <= b.to;
+
+// ---- attendance ---------------------------------------------------------------
+export const attendanceFor = (db: DB, traineeId: number) => db.attendance_records.filter((a) => a.trainee_id === traineeId).sort((a, b) => a.date.localeCompare(b.date));
+export function attendanceRate(db: DB, traineeId: number): number | null {
+  const recs = attendanceFor(db, traineeId).filter((a) => a.status !== 'Excused');
+  if (!recs.length) return null;
+  return (recs.filter((a) => a.status === 'Present' || a.status === 'Late').length / recs.length) * 100;
+}
+export function consecutiveAbsences(db: DB, traineeId: number): number {
+  const recs = attendanceFor(db, traineeId);
+  let n = 0;
+  for (let i = recs.length - 1; i >= 0 && recs[i].status === 'Absent'; i--) n++;
+  return n;
+}
+
+// ---- action plans & coaching --------------------------------------------------
+export const milestonesOf = (db: DB, planId: number) => db.action_plan_milestones.filter((m) => m.action_plan_id === planId).sort((a, b) => (a.due_date || '').localeCompare(b.due_date || '') || a.id - b.id);
+export function planProgress(db: DB, planId: number): number {
+  const ms = milestonesOf(db, planId);
+  return ms.length ? Math.round((ms.filter((m) => m.is_completed).length / ms.length) * 100) : 0;
+}
+export const openPlans = (db: DB, traineeId: number) => db.trainee_action_plans.filter((p) => p.trainee_id === traineeId && ['Active', 'Escalated', 'On Hold'].includes(p.status));
+export const planNeedsReview = (db: DB, p: Row) =>
+  p.status === 'Escalated' || (p.status === 'Active' && (milestonesOf(db, p.id).some((m) => !m.is_completed && m.due_date && m.due_date < todayStr()) || (p.target_date && p.target_date < todayStr())));
+export const isOverdueLog = (l: Row) => l.status !== 'Resolved' && !!l.follow_up_date && l.follow_up_date < todayStr();
+export const assigneeLabel = (db: DB, m: Row) => (m.assigned_to === 'trainee' ? 'Trainee' : trainerName(db, m.assigned_to));
+
+export function spotlight(db: DB, cohortId: number | 'all'): { trainee: Row; reasons: { text: string; tone: string }[] }[] {
+  const th = threshold(db);
+  const out: { trainee: Row; reasons: { text: string; tone: string }[] }[] = [];
+  for (const t of db.trainees) {
+    if (t.deployment_status !== 'In Training') continue;
+    if (cohortId !== 'all' && t.cohort_id !== cohortId) continue;
+    const reasons: { text: string; tone: string }[] = [];
+    if (t.overall_status === 'At Risk') reasons.push({ text: 'At Risk', tone: 'bad' });
+    const low = [['Assessment', t.assessment_score], ['QA', t.qa_score]].filter(([, v]) => v !== null && v !== undefined && v < th);
+    if (low.length) reasons.push({ text: `${low.map(([k, v]) => `${k} ${v}%`).join(' · ')} (below ${th}%)`, tone: 'warn' });
+    const abs = consecutiveAbsences(db, t.id);
+    if (abs >= 2) reasons.push({ text: `${abs} consecutive absences`, tone: 'bad' });
+    for (const p of openPlans(db, t.id)) if (planNeedsReview(db, p)) reasons.push({ text: `Plan needs review: ${p.title}`, tone: 'purple' });
+    const logs = db.coaching_logs.filter((l) => l.trainee_id === t.id && l.status !== 'Resolved');
+    if (logs.some((l) => l.needs_calibration)) reasons.push({ text: 'Needs Team Calibration', tone: 'info' });
+    if (logs.some(isOverdueLog)) reasons.push({ text: 'Overdue Follow-up', tone: 'warn' });
+    const flags = (db.trainee_flags || []).filter((f) => f.trainee_id === t.id && f.status !== 'Resolved' && ['High', 'Critical'].includes(f.severity));
+    if (flags.length) reasons.push({ text: `${flags.length} high-severity flag${flags.length > 1 ? 's' : ''}`, tone: 'bad' });
+    if (reasons.length) out.push({ trainee: t, reasons });
+  }
+  return out.sort((a, b) => b.reasons.length - a.reasons.length);
+}
+
+// ---- competency ---------------------------------------------------------------
+export function competencyDelta(db: DB, traineeId: number): { pre: number; post: number; delta: number; pctChange: number } | null {
+  const rows = db.competency_scores.filter((c) => c.trainee_id === traineeId && c.pre_score !== null);
+  if (!rows.length) return null;
+  const pre = avg(rows.map((r) => r.pre_score));
+  const post = avg(rows.map((r) => r.post_score ?? r.mid_score ?? r.pre_score));
+  return { pre, post, delta: post - pre, pctChange: pre ? ((post - pre) / pre) * 100 : 0 };
+}
+
+// ---- schedule -----------------------------------------------------------------
+export const eventsOn = (db: DB, date: string, trainerId?: number) =>
+  db.schedule_events.filter((e) => e.start_datetime.slice(0, 10) === date && (!trainerId || e.trainer_id === trainerId)).sort((a, b) => a.start_datetime.localeCompare(b.start_datetime));
+export const eventHours = (e: Row) => Math.max(0, (new Date(e.end_datetime).getTime() - new Date(e.start_datetime).getTime()) / 3600000);
+export function currentStatus(db: DB, trainerId: number): { label: string; cls: string; event?: Row } {
+  const now = new Date();
+  const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  const evs = eventsOn(db, todayStr(), trainerId);
+  const cur = evs.find((e) => e.start_datetime.slice(11, 16) <= hhmm && e.end_datetime.slice(11, 16) > hhmm) || evs.find((e) => e.start_datetime.slice(11, 16) > hhmm);
+  if (!cur) return { label: evs.length ? 'Done for today' : 'Unscheduled', cls: 'cat-admin' };
+  const c = catOf(cur.category);
+  return { label: c.short, cls: c.cls, event: cur };
+}
+export const nextWorkdayHint = (d: string) => addDays(d, 1);

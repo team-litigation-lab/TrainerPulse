@@ -1,0 +1,249 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Activity, BarChart3, CalendarDays, CheckCircle2, ChevronDown, ClipboardList, Flag, Home as HomeIcon, Link2, Menu, MessageSquareText, Moon, Plus, RefreshCw, Search, Settings2, Sun, TriangleAlert, UserPlus, Users,
+} from 'lucide-react';
+import { StoreProvider, useStore, type Toast } from './store';
+import { FormHost } from './components/forms';
+import { activeTrainers, traineeName, type Row } from './lib/metrics';
+import { fmtDate, relTime } from './lib/util';
+import Home from './pages/Home';
+import Trainees from './pages/Trainees';
+import TraineeDrawer from './pages/TraineeDrawer';
+import Coaching, { PlanModal } from './pages/Coaching';
+import Flags from './pages/Flags';
+import Operations from './pages/Operations';
+import Workspace from './pages/Workspace';
+import Analytics from './pages/Analytics';
+import Links from './pages/Links';
+import Portal from './pages/Portal';
+
+const NAV = [
+  ['/home', 'Home', HomeIcon],
+  ['/trainees', 'Trainee Tracker', Users],
+  ['/coaching', 'Coaching Logs', MessageSquareText],
+  ['/flags', 'Trainee Flags', Flag],
+  ['/operations', 'Dept. Operations', ClipboardList],
+] as const;
+const NAV2 = [
+  ['/analytics', 'YTD Analytics & Reports', BarChart3],
+  ['/links', 'Common Links', Link2],
+  ['/portal', 'Portal Sync & Settings', Settings2],
+] as const;
+
+export default function App() {
+  return (
+    <StoreProvider
+      toasts={(list: Toast[]) => (
+        <div className="toasts" role="status" aria-live="polite">
+          {list.map((t) => (
+            <div key={t.id} className={`toast ${t.kind === 'error' ? 'error' : ''}`}>
+              {t.kind === 'error' ? <TriangleAlert size={15} /> : <CheckCircle2 size={15} />} {t.msg}
+            </div>
+          ))}
+        </div>
+      )}
+    >
+      <Shell />
+    </StoreProvider>
+  );
+}
+
+function Shell() {
+  const s = useStore();
+  const [menu, setMenu] = useState(false);
+  const page = s.route.split('/')[1] || 'home';
+  useEffect(() => setMenu(false), [s.route]);
+  const openFlags = s.db.trainee_flags.filter((f) => f.status !== 'Resolved').length;
+
+  const item = ([path, label, Icon]: readonly [string, string, any], count?: number) => (
+    <button key={path} className={`nav-item ${s.route.startsWith(path) ? 'active' : ''}`} onClick={() => s.navigate(path)}>
+      <Icon size={16} /> {label} {count ? <span className="count">{count}</span> : null}
+    </button>
+  );
+
+  return (
+    <div className="app">
+      <aside className={`sidebar ${menu ? 'open' : ''}`}>
+        <div className="brand">
+          <span className="brand-logo"><Activity size={18} strokeWidth={2.6} /></span> TrainerPulse
+        </div>
+        <nav className="nav">
+          {NAV.map((n) => item(n, n[0] === '/flags' ? openFlags : 0))}
+          <div className="nav-label">Personal Workspaces</div>
+          <div className="nav-sub">
+            {activeTrainers(s.db).map((t) => (
+              <button key={t.id} className={`nav-item ${s.route === `/workspace/${t.id}` ? 'active' : ''}`} onClick={() => s.navigate(`/workspace/${t.id}`)}>
+                <span className="dot" style={{ background: t.color_code }} /> {t.name}
+              </button>
+            ))}
+            <button className="nav-item" onClick={() => s.openForm('trainer')}><UserPlus size={14} /> Add Trainer</button>
+          </div>
+          <div className="nav-label">Reporting &amp; Setup</div>
+          {NAV2.map((n) => item(n))}
+        </nav>
+        <div className="sidebar-foot">
+          <div className="grow">
+            <div className="small faint">Viewing as{s.db.settings.sso_enabled === '1' ? ' · Portal SSO' : ''}</div>
+            <select className="input sm" style={{ width: '100%' }} value={s.me} onChange={(e) => s.setMe(Number(e.target.value))} aria-label="Viewing as trainer">
+              {activeTrainers(s.db).map((t) => <option key={t.id} value={t.id}>{t.name} — {t.role}</option>)}
+            </select>
+          </div>
+          <button className="icon-btn" onClick={s.toggleTheme} title="Toggle dark / light mode" aria-label="Toggle dark / light mode">
+            {s.theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+          </button>
+        </div>
+      </aside>
+      {menu && <div className="drawer-overlay" style={{ zIndex: 44 }} onClick={() => setMenu(false)} />}
+
+      <div className="main">
+        <TopBar onMenu={() => setMenu(true)} />
+        <main className="content">
+          {page === 'home' && <Home />}
+          {page === 'trainees' && <Trainees />}
+          {page === 'coaching' && <Coaching />}
+          {page === 'flags' && <Flags />}
+          {page === 'operations' && <Operations />}
+          {page === 'workspace' && <Workspace trainerId={Number(s.route.split('/')[2])} />}
+          {page === 'analytics' && <Analytics />}
+          {page === 'links' && <Links />}
+          {page === 'portal' && <Portal />}
+        </main>
+      </div>
+
+      {s.traineeId && <TraineeDrawer id={s.traineeId} />}
+      {s.planId && <PlanModal id={s.planId} />}
+      <FormHost />
+    </div>
+  );
+}
+
+function TopBar({ onMenu }: { onMenu: () => void }) {
+  const s = useStore();
+  const { db, filters } = s;
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => tick((n) => n + 1), 30000);
+    return () => clearInterval(t);
+  }, []);
+  const lastSync = useMemo(() => db.portal_sync_logs.reduce((m, l) => (l.synced_at > m ? l.synced_at : m), ''), [db.portal_sync_logs]);
+  const connected = db.settings.portal_connected === '1';
+  const years = useMemo(() => {
+    const ys = new Set<number>([new Date().getFullYear()]);
+    db.cohorts.forEach((c) => c.start_date && ys.add(Number(c.start_date.slice(0, 4))));
+    return [...ys].sort((a, b) => b - a);
+  }, [db.cohorts]);
+
+  return (
+    <header className="topbar">
+      <button className="icon-btn menu-btn" onClick={onMenu} aria-label="Open navigation"><Menu size={18} /></button>
+      <span className="date"><CalendarDays size={14} style={{ verticalAlign: -2, marginRight: 6 }} />{new Date().toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}</span>
+      <select className="input sm" value={filters.cohortId} onChange={(e) => s.setFilters({ cohortId: e.target.value === 'all' ? 'all' : Number(e.target.value) })} aria-label="Cohort filter">
+        <option value="all">All cohorts</option>
+        {db.cohorts.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+      </select>
+      <span className="row" style={{ gap: 4 }}>
+        <select className="input sm" value={filters.range} onChange={(e) => s.setFilters({ range: e.target.value as any })} aria-label="Date range">
+          {['YTD', 'Q1', 'Q2', 'Q3', 'Q4', 'Custom'].map((r) => <option key={r}>{r}</option>)}
+        </select>
+        {filters.range === 'Custom' ? (
+          <>
+            <input type="date" className="input sm" value={filters.from} onChange={(e) => s.setFilters({ from: e.target.value })} aria-label="From" />
+            <input type="date" className="input sm" value={filters.to} onChange={(e) => s.setFilters({ to: e.target.value })} aria-label="To" />
+          </>
+        ) : (
+          <select className="input sm" value={filters.year} onChange={(e) => s.setFilters({ year: Number(e.target.value) })} aria-label="Year">
+            {years.map((y) => <option key={y}>{y}</option>)}
+          </select>
+        )}
+      </span>
+      <GlobalSearch />
+      <span style={{ marginLeft: 'auto' }} />
+      <span className="sync-pill" title={`Portal API mode: ${db.settings.portal_api_mode}`}>
+        <span className={`dot ${connected ? 'ok' : 'off'}`} />
+        <a onClick={() => s.navigate('/portal')} style={{ color: 'inherit', cursor: 'pointer' }}>
+          {connected ? 'Portal Connected' : 'Portal Disconnected'} · Last synced {relTime(lastSync)}
+        </a>
+        <button className="btn btn-sm" onClick={() => s.syncNow()} disabled={s.syncing}>
+          <RefreshCw size={12} className={s.syncing ? 'spin' : ''} /> {s.syncing ? 'Syncing…' : 'Sync Now'}
+        </button>
+      </span>
+      <QuickAction />
+    </header>
+  );
+}
+
+function useOutside(onClose: () => void) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const on = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && onClose();
+    document.addEventListener('mousedown', on);
+    return () => document.removeEventListener('mousedown', on);
+  }, [onClose]);
+  return ref;
+}
+
+function QuickAction() {
+  const s = useStore();
+  const [open, setOpen] = useState(false);
+  const ref = useOutside(() => setOpen(false));
+  const actions: [string, string][] = [
+    ['pulse', 'New Pulse Update'], ['log', 'New Log'], ['plan', 'New Action Plan'], ['task', 'New Task'], ['attendance', 'Mark Attendance'], ['feedback', 'Log Feedback'], ['flag', 'Flag Trainee Issue'],
+  ];
+  return (
+    <div className="rel" ref={ref}>
+      <button className="btn btn-primary" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open}>
+        <Plus size={15} /> Quick Action <ChevronDown size={14} />
+      </button>
+      {open && (
+        <div className="popover" role="menu">
+          {actions.map(([kind, label]) => (
+            <button key={kind} className="item" role="menuitem" onClick={() => { setOpen(false); s.openForm(kind); }}>
+              <Plus size={14} /> {label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function GlobalSearch() {
+  const s = useStore();
+  const { db } = s;
+  const [q, setQ] = useState('');
+  const [open, setOpen] = useState(false);
+  const ref = useOutside(() => setOpen(false));
+  const results = useMemo(() => {
+    const term = q.trim().toLowerCase();
+    if (term.length < 2) return [];
+    const hit = (...xs: any[]) => xs.some((x) => String(x ?? '').toLowerCase().includes(term));
+    const out: { type: string; label: string; sub?: string; go: () => void }[] = [];
+    db.trainees.filter((t) => hit(t.full_name, t.external_portal_id, t.email)).forEach((t) => out.push({ type: 'Trainee', label: t.full_name, sub: t.external_portal_id, go: () => s.openTrainee(t.id) }));
+    db.tasks.filter((t) => hit(t.title, t.description)).forEach((t) => out.push({ type: 'Task', label: t.title, sub: t.status, go: () => s.openForm('task', t) }));
+    db.trainee_action_plans.filter((p) => hit(p.title, p.target_metric)).forEach((p) => out.push({ type: 'Action Plan', label: p.title, sub: traineeName(db, p.trainee_id), go: () => s.openPlan(p.id) }));
+    db.coaching_logs.filter((l) => hit(l.observation, l.action_plan, l.focus_metric)).forEach((l) => out.push({ type: 'Coaching Log', label: `${traineeName(db, l.trainee_id)} · ${l.focus_metric}`, sub: fmtDate(l.date), go: () => s.openForm('log', l) }));
+    db.trainee_flags.filter((f) => hit(f.title, f.description, f.category)).forEach((f) => out.push({ type: 'Flag', label: f.title, sub: traineeName(db, f.trainee_id), go: () => s.openForm('flag', f) }));
+    db.resources.filter((r) => hit(r.title, r.description)).forEach((r) => out.push({ type: 'Resource', label: r.title, sub: r.category, go: () => s.navigate('/links') }));
+    db.trainers.filter((t: Row) => t.is_active && hit(t.name)).forEach((t) => out.push({ type: 'Workspace', label: t.name, sub: t.role, go: () => s.navigate(`/workspace/${t.id}`) }));
+    return out.slice(0, 12);
+  }, [q, db]);
+
+  return (
+    <div className="search" ref={ref}>
+      <Search size={14} className="lead" />
+      <input className="input sm" style={{ width: '100%' }} placeholder="Search trainees, tasks, plans, logs…" value={q} onChange={(e) => { setQ(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)} aria-label="Global search" />
+      {open && q.trim().length >= 2 && (
+        <div className="popover left">
+          {results.length === 0 && <div className="empty" style={{ padding: 14 }}>No matches for “{q}”</div>}
+          {results.map((r, i) => (
+            <button key={i} className="item" onClick={() => { r.go(); setOpen(false); setQ(''); }}>
+              <span className="badge outline">{r.type}</span>
+              <span className="grow" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.label}</span>
+              <span className="small faint">{r.sub}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
