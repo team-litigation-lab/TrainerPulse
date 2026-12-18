@@ -610,3 +610,31 @@ h1, h2, h3, .section-title, .modal-head, .card-head h2, .drawer-head h2 { text-t
 .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
 @media (max-width: 1100px) { .grid-2 { grid-template-columns: 1fr; } }
 .nocap { text-transform: none; }
+
+/* Bolder, slightly bigger type across the app */
+body { font-size: 18.5px; font-weight: 600; }
+h1 { font-size: 30px; font-weight: 800; }
+h2 { font-size: 20.5px; font-weight: 800; }
+h3 { font-size: 18.5px; font-weight: 800; }
+.eyebrow { font-size: 13px; font-weight: 800; }
+table.table { font-size: 17.5px; }
+.table td { font-weight: 600; }
+.table td b, .table td strong { font-weight: 800; }
+.table th { font-size: 13.5px; font-weight: 800; }
+.btn { font-weight: 700; font-size: 16.5px; }
+.btn-sm { font-size: 15.5px; }
+.tab, .hub-tab { font-weight: 700; font-size: 18px; }
+.input, select.input, textarea.input { font-weight: 600; }
+.sidebar .nav-item { font-size: 17px; font-weight: 700; }
+.sidebar .nav-item.active { font-weight: 800; }
+.kpi .label { font-size: 16.5px; font-weight: 700; }
+.kpi .value { font-size: 34px; font-weight: 800; }
+.kpi .hint { font-size: 16px; font-weight: 600; }
+.muted, .faint { font-weight: 600; }
+.small { font-size: 16px; }
+.badge { font-weight: 800; }
+.legend { font-weight: 700; font-size: 15.5px; }
+.donut-legend li { font-size: 15.5px; font-weight: 700; }
+.donut-center b { font-size: 28px; }
+.conclusion { font-size: 18.5px; font-weight: 600; }
+.tip { font-weight: 600; }

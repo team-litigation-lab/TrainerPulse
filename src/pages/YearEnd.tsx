@@ -12,7 +12,7 @@ import {
 } from '../lib/yearEnd';
 
 type Tab = 'outcomes' | 'challenges' | 'ratings' | 'weak' | 'summary';
-const AXIS = { tickLine: false, axisLine: false, tick: { fill: 'var(--text-3)', fontSize: 13 } } as const;
+const AXIS = { tickLine: false, axisLine: false, tick: { fill: 'var(--text-2)', fontSize: 14, fontWeight: 600 } } as const;
 const PERIODS = ['Q1', 'Q2', 'Q3', 'Q4', 'Gross'] as const;
 
 function ChartPanel({ title, legend, children }: { title: string; legend?: ReactNode; children: ReactNode }) {
@@ -175,11 +175,11 @@ export default function YearEnd() {
               <ResponsiveContainer width="100%" height={hBar(METRICS.length)}>
                 <BarChart data={compare} layout="vertical" margin={{ top: 4, right: 40, left: 8, bottom: 0 }} barGap={2} barCategoryGap="22%">
                   <XAxis type="number" hide allowDecimals={false} />
-                  <YAxis type="category" dataKey="name" width={200} {...AXIS} tick={{ fill: 'var(--text-2)', fontSize: 13, fontWeight: 600 }} />
+                  <YAxis type="category" dataKey="name" width={200} {...AXIS} tick={{ fill: 'var(--text-2)', fontSize: 14, fontWeight: 700 }} />
                   <Tooltip content={<ChartTip />} cursor={{ fill: 'var(--surface-2)' }} />
                   {[year, prevYear].map((y, i) => (
                     <Bar key={y} dataKey={String(y)} fill={SERIES[i]} radius={[0, 4, 4, 0]} maxBarSize={14} isAnimationActive={false}>
-                      <LabelList dataKey={String(y)} position="right" style={{ fill: 'var(--text)', fontSize: 12.5, fontWeight: 700 }} />
+                      <LabelList dataKey={String(y)} position="right" style={{ fill: 'var(--text)', fontSize: 13.5, fontWeight: 800 }} />
                     </Bar>
                   ))}
                 </BarChart>
@@ -205,7 +205,7 @@ export default function YearEnd() {
                 <Tooltip content={<ChartTip unit="%" />} cursor={{ fill: 'var(--surface-2)' }} />
                 {(['Retention', 'Turnover'] as const).map((k, i) => (
                   <Bar key={k} dataKey={k} fill={SERIES[i]} radius={[4, 4, 0, 0]} maxBarSize={26} isAnimationActive={false}>
-                    <LabelList dataKey={k} position="top" formatter={(v: any) => (v == null ? '' : `${v}%`)} style={{ fill: 'var(--text)', fontSize: 12.5, fontWeight: 700 }} />
+                    <LabelList dataKey={k} position="top" formatter={(v: any) => (v == null ? '' : `${v}%`)} style={{ fill: 'var(--text)', fontSize: 13.5, fontWeight: 800 }} />
                   </Bar>
                 ))}
               </BarChart>
@@ -252,11 +252,11 @@ export default function YearEnd() {
                 <ResponsiveContainer width="100%" height={hBar(ratingChart.length)}>
                   <BarChart data={ratingChart} layout="vertical" margin={{ top: 4, right: 52, left: 8, bottom: 0 }} barGap={2} barCategoryGap="22%">
                     <XAxis type="number" hide domain={[0, 100]} />
-                    <YAxis type="category" dataKey="name" width={190} {...AXIS} tick={{ fill: 'var(--text-2)', fontSize: 13, fontWeight: 600 }} />
+                    <YAxis type="category" dataKey="name" width={190} {...AXIS} tick={{ fill: 'var(--text-2)', fontSize: 14, fontWeight: 700 }} />
                     <Tooltip content={<ChartTip unit="%" digits={1} />} cursor={{ fill: 'var(--surface-2)' }} />
                     {[year, prevYear].map((y, i) => (
                       <Bar key={y} dataKey={String(y)} fill={SERIES[i]} radius={[0, 4, 4, 0]} maxBarSize={14} isAnimationActive={false}>
-                        <LabelList dataKey={String(y)} position="right" formatter={(v: any) => (v == null ? '' : `${v}%`)} style={{ fill: 'var(--text)', fontSize: 12.5, fontWeight: 700 }} />
+                        <LabelList dataKey={String(y)} position="right" formatter={(v: any) => (v == null ? '' : `${v}%`)} style={{ fill: 'var(--text)', fontSize: 13.5, fontWeight: 800 }} />
                       </Bar>
                     ))}
                   </BarChart>
