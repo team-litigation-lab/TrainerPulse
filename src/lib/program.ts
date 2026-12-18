@@ -1,0 +1,137 @@
+import type { DB, Row } from './metrics';
+import { addDays, parseDate, todayStr } from './util';
+
+/** The LSH training route, in order. Day counts are the defaults; each batch can override them. */
+export const ROUTE = [
+  { key: 'foundational', name: 'Foundational', days: 16 },
+  { key: 'litigation', name: 'Litigation', days: 8 },
+  { key: 'medsum', name: 'Medsum and Demand', days: 5 },
+  { key: 'settlement', name: 'Settlement and Liens Specialist', days: 5 },
+  { key: 'casemgmt', name: 'Case Management', days: 5 },
+  { key: 'eapa', name: 'EA/PA', days: 10 },
+] as const;
+export type StageKey = (typeof ROUTE)[number]['key'];
+
+export type Stage = { key: StageKey; name: string; days: string[]; start: string; end: string; custom: boolean };
+type Overrides = Partial<Record<StageKey, { start?: string; days?: number }>>;
+
+/* ---------- US holidays + the department's moved / extra off days ---------- */
+const ymd = (y: number, m: number, d: number) => `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+const nthDow = (y: number, m: number, dow: number, n: number) => { // n = -1 → last
+  if (n > 0) { const first = new Date(y, m - 1, 1).getDay(); return ymd(y, m, 1 + ((dow - first + 7) % 7) + (n - 1) * 7); }
+  const lastDate = new Date(y, m, 0); const back = (lastDate.getDay() - dow + 7) % 7;
+  return ymd(y, m, lastDate.getDate() - back);
+};
+const observed = (d: string) => { const w = parseDate(d).getDay(); return w === 6 ? addDays(d, -1) : w === 0 ? addDays(d, 1) : d; };
+
+/** US federal holidays as observed (Saturday → Friday, Sunday → Monday). */
+export function usHolidays(y: number): { date: string; name: string }[] {
+  return [
+    { date: observed(ymd(y, 1, 1)), name: "New Year's Day" },
+    { date: nthDow(y, 1, 1, 3), name: 'Martin Luther King Jr. Day' },
+    { date: nthDow(y, 2, 1, 3), name: "Presidents' Day" },
+    { date: nthDow(y, 5, 1, -1), name: 'Memorial Day' },
+    { date: observed(ymd(y, 6, 19)), name: 'Juneteenth' },
+    { date: observed(ymd(y, 7, 4)), name: 'Independence Day' },
+    { date: nthDow(y, 9, 1, 1), name: 'Labor Day' },
+    { date: nthDow(y, 10, 1, 2), name: 'Columbus Day' },
+    { date: observed(ymd(y, 11, 11)), name: 'Veterans Day' },
+    { date: nthDow(y, 11, 4, 4), name: 'Thanksgiving Day' },
+    { date: observed(ymd(y, 12, 25)), name: 'Christmas Day' },
+  ];
+}
+
+/** Stored in settings.off_days: US holidays the team works, and extra (moved) off days. */
+export type OffDayRules = { work: string[]; add: { date: string; name: string }[] };
+export function offRulesOf(db: DB): OffDayRules {
+  try { const r = JSON.parse((db.settings as Row)?.off_days || '{}'); return { work: r.work || [], add: r.add || [] }; } catch { return { work: [], add: [] }; }
+}
+/** Every off day (weekday) the training calendar skips, with its name. */
+export function offDaysOf(db: DB): Map<string, string> {
+  const r = offRulesOf(db);
+  const work = new Set(r.work);
+  const y = new Date().getFullYear();
+  const out = new Map<string, string>();
+  for (let yy = y - 2; yy <= y + 2; yy++) for (const h of usHolidays(yy)) if (!work.has(h.date)) out.set(h.date, h.name);
+  for (const a of r.add) out.set(a.date, a.name || 'Off Day');
+  return out;
+}
+
+let OFF: Map<string, string> = new Map();
+/** Set once per render from the store (see useOffDays) so every schedule skips the same days. */
+export const setOffDays = (m: Map<string, string>) => { OFF = m; };
+const isWorkday = (d: string) => parseDate(d).getDay() % 6 !== 0 && !OFF.has(d);
+const nextWeekday = (d: string) => { let x = d; while (!isWorkday(x)) x = addDays(x, 1); return x; };
+/** Off days that fall inside a stage's span (for the column header note). */
+export const offDaysBetween = (a: string, b: string) => [...OFF].filter(([d]) => d > a && d < b && parseDate(d).getDay() % 6 !== 0);
+
+export function overridesOf(c: Row | undefined): Overrides {
+  try { return c?.schedule ? JSON.parse(c.schedule) : {}; } catch { return {}; }
+}
+
+/** A batch's training calendar: each stage runs N weekdays, starting the weekday after the previous one ends. */
+export function scheduleOf(c: Row | undefined): Stage[] {
+  if (!c?.start_date) return [];
+  const ov = overridesOf(c);
+  const out: Stage[] = [];
+  let cursor = nextWeekday(c.start_date);
+  for (const r of ROUTE) {
+    const o = ov[r.key] || {};
+    const n = Math.max(0, Math.min(60, Number(o.days ?? r.days) || 0));
+    let d = nextWeekday(o.start || cursor);
+    const days: string[] = [];
+    for (let i = 0; i < n; i++) { days.push(d); d = nextWeekday(addDays(d, 1)); }
+    out.push({ key: r.key, name: r.name, days, start: days[0] || '', end: days[days.length - 1] || '', custom: !!(o.start || o.days !== undefined) });
+    if (days.length) cursor = d;
+  }
+  return out;
+}
+
+/** Where a batch is on a date: the stage and day number, or null before/after the route. */
+export function stageOn(c: Row | undefined, date = todayStr()): { stage: Stage; day: number } | null {
+  for (const st of scheduleOf(c)) {
+    const i = st.days.indexOf(date);
+    if (i >= 0) return { stage: st, day: i + 1 };
+  }
+  return null;
+}
+export const stageLabel = (c: Row | undefined, date = todayStr()) => {
+  const at = stageOn(c, date);
+  return at ? `${at.stage.name} · Day ${at.day} of ${at.stage.days.length}` : '';
+};
+
+/** One dropdown for the trainee's standing; each choice writes the matching tracker fields. */
+export const TRAINEE_STATUSES = ['In Training', 'Endorsed to Client', 'Endorsed to VLF', 'EOP', 'RL', 'NCNS'] as const;
+export type TraineeStatus = (typeof TRAINEE_STATUSES)[number];
+
+export function traineeStatus(t: Row): string {
+  if (t.deployment_status === 'In Training') return 'In Training';
+  if (t.exit_type) return t.exit_type;
+  if (t.outcome === 'Endorsed to VLF') return 'Endorsed to VLF';
+  if (t.deployment_status === 'Deployed') return 'Endorsed to Client';
+  if (t.outcome === 'End of Project') return 'EOP';
+  return t.deployment_status || 'In Training';
+}
+
+export function statusPatch(t: Row, c: Row | undefined, status: TraineeStatus): Row {
+  const today = todayStr();
+  const at = stageLabel(c, today) || (scheduleOf(c).filter((s) => s.end && s.end < today).pop()?.name ?? '');
+  const leave = { exit_type: status, exit_date: today, exit_stage: at };
+  switch (status) {
+    case 'In Training':
+      return { deployment_status: 'In Training', outcome: null, exit_type: null, exit_date: null, exit_stage: null };
+    case 'Endorsed to Client':
+      return { ...leave, deployment_status: 'Deployed', outcome: 'Retained & Endorsed to Client', deployment_date: t.deployment_date || today };
+    case 'Endorsed to VLF':
+      return { ...leave, deployment_status: 'Deployed', outcome: 'Endorsed to VLF', deployment_date: t.deployment_date || today };
+    case 'EOP':
+      return { ...leave, deployment_status: 'Dropped/Attrited', outcome: 'End of Project' };
+    default: // RL, NCNS
+      return { ...leave, deployment_status: 'Dropped/Attrited', outcome: 'Resigned Before Endorsement' };
+  }
+}
+
+export const statusTone = (st: string) =>
+  st === 'In Training' ? 'info' : st.startsWith('Endorsed') ? 'good' : st === 'EOP' ? 'warn' : 'bad';
+
+export const batchTrainees = (db: DB, cohortId: number) => db.trainees.filter((t) => t.cohort_id === cohortId);

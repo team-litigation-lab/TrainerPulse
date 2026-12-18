@@ -106,7 +106,9 @@ async function api(req: Request, env: Env, store: Store, path: string): Promise<
     if (!key) throw new HttpError(503, 'No sheet key yet: generate one in TrainerPulse → Portal Sync & Settings → Discord attendance sheet.');
     if (!given || !same(await sha256(given), await sha256(key))) throw new HttpError(401, 'Wrong sheet key.');
     const b = await body(req);
-    return json({ ok: true, ...(await importDiscordRows(store, b.rows, { via: 'auto-sync' })) });
+    const out = await importDiscordRows(store, b.rows, { via: 'auto-sync' });
+    await store.setSetting('discord_last_sync', new Date().toISOString()); // heartbeat: the sheet's script is running
+    return json({ ok: true, ...out });
   }
 
   // A browser on another site must not be able to sign in or make changes with a trainer's session.

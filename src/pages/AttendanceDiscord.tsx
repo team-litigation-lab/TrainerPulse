@@ -3,7 +3,7 @@ import { BellRing, Upload } from 'lucide-react';
 import { http, useStore } from '../store';
 import { Badge, Modal } from '../components/ui';
 import { cohortName, missingStamps, trainerName, type Row } from '../lib/metrics';
-import { fmtDate } from '../lib/util';
+import { fmtDate, todayStr } from '../lib/util';
 import { ORG_STATUSES, extractStamps, statusOfOrg, type SheetRow } from '../lib/attendance';
 
 /** The status dropdown for a day with no Discord time stamp: the org sheet's absences first. */
@@ -206,43 +206,24 @@ export function DiscordSheetCard() {
   const s = useStore();
   const st = s.db.settings;
   const [form, setForm] = useState({ attendance_tz: st.attendance_tz || 'America/New_York', late_after: st.late_after || '', no_stamp_after: st.no_stamp_after || '10:00' });
-  const [key, setKey] = useState('');
+  const [setup, setSetup] = useState(false);
   const [err, setErr] = useState('');
-  const hookUrl = `${window.location.origin}/api/hooks/discord-attendance`;
   const save = async () => {
     try { new Intl.DateTimeFormat('en-US', { timeZone: form.attendance_tz }); } catch { return setErr('Time zone must be an IANA name, e.g. America/New_York or Asia/Manila.'); }
     for (const k of ['late_after', 'no_stamp_after'] as const) if (form[k] && !/^([01]\d|2[0-3]):[0-5]\d$/.test(form[k])) return setErr('Times are HH:MM, 24-hour (e.g. 08:00).');
     setErr('');
     await s.saveSettings(form, 'Discord sheet settings saved');
   };
-  const generate = async () => {
-    if (st.discord_sheet_key_masked && !window.confirm('Make a new sheet key? The old key stops working, so the Google script needs the new one.')) return;
-    try {
-      const r = await http<{ key: string }>('POST', '/api/settings/discord-key');
-      setKey(r.key);
-      await s.refresh();
-    } catch (e: any) { s.toast(e.message, 'error'); }
-  };
+
   return (
     <div className="card mb">
-      <div className="card-head"><h2>Discord attendance sheet</h2>{st.discord_last_import ? <Badge t="good">Last import {new Date(st.discord_last_import).toLocaleString()}</Badge> : <Badge t="warn">Not connected yet</Badge>}</div>
+      <div className="card-head"><h2>Discord attendance sheet</h2>{st.discord_last_sync ? <Badge t="good">Auto-sync on</Badge> : st.discord_last_import ? <Badge t="warn">Manual imports only</Badge> : <Badge t="warn">Not connected yet</Badge>}</div>
       <div className="card-body">
-        <p className="small muted" style={{ marginTop: 0 }}>
-          Trainees' exact time stamps come from the Discord attendance sheet. You only need <b>view</b> access to it: a small Google script in <b>your own</b> Google account reads it every 15 minutes and sends the rows here (nothing in the sheet changes).
-          Only trainees are kept. Anyone in training with no time stamp by the cut-off is flagged on Home and Attendance so a trainer sets NCNS, RL, EOP, Sick Leave or Absent with Notif.
-        </p>
-        <ol className="small" style={{ paddingLeft: 18, lineHeight: 1.7 }}>
-          <li>Click <b>Generate sheet key</b> below and copy the key (it's shown once).</li>
-          <li>Open <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com → New project</a> and paste <a href="/discord-attendance-sync.gs" target="_blank" rel="noopener">this script</a> (it already points at the Discord sheet and at this TrainerPulse).</li>
-          <li>⚙ Project Settings → Script properties → add <code>TRAINERPULSE_KEY</code> = the key.</li>
-          <li>Run <code>setUp</code> once and allow the permissions. It syncs now, then every 15 minutes.</li>
-        </ol>
         <div className="row wrap mb">
-          <button className="btn" onClick={generate}><KeyIcon /> {st.discord_sheet_key_masked ? 'Replace Sheet Key' : 'Create Sheet Key'}</button>
-          {st.discord_sheet_key_masked && !key && <span className="small muted">Current key {st.discord_sheet_key_masked}</span>}
-          {key && <span className="row"><code style={{ userSelect: 'all', padding: '4px 8px', background: 'var(--surface-2)', borderRadius: 6 }}>{key}</code><button className="btn btn-sm" onClick={() => navigator.clipboard?.writeText(key).then(() => s.toast('Key copied'))}>Copy Key</button></span>}
+          <button className="btn btn-primary" onClick={() => setSetup(true)}>{st.discord_last_sync ? 'Reconnect Auto-Sync' : 'Turn On Auto-Sync'}</button>
+          {st.discord_last_sync && <span className="small muted">Last auto-sync {new Date(st.discord_last_sync).toLocaleString()}</span>}
+          {st.discord_sheet_key_masked && <span className="small muted">Key {st.discord_sheet_key_masked}</span>}
         </div>
-        <div className="small muted mb">The script sends to <code>{hookUrl}</code></div>
         <div className="form-grid">
           <label className="field"><span>Sheet time zone</span><input className="input" value={form.attendance_tz} onChange={(e) => setForm({ ...form, attendance_tz: e.target.value })} /></label>
           <label className="field"><span>Late after (HH:MM, blank = never)</span><input className="input" value={form.late_after} placeholder="08:00" onChange={(e) => setForm({ ...form, late_after: e.target.value })} /></label>
@@ -251,7 +232,102 @@ export function DiscordSheetCard() {
         {err && <div className="small" style={{ color: 'var(--bad)', marginTop: 8 }}>{err}</div>}
         <button className="btn btn-primary mt" onClick={save}>Save Changes</button>
       </div>
+      {setup && <AutoSyncSetup onClose={() => setSetup(false)} />}
     </div>
   );
 }
-const KeyIcon = () => <span aria-hidden>🔑</span>;
+
+// ---- Auto-sync from the Discord sheet ------------------------------------------------------------
+const ago = (iso?: string) => {
+  if (!iso) return '';
+  const m = Math.round((Date.now() - Date.parse(iso)) / 60000);
+  return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`;
+};
+
+/** Attendance page: is the Discord sheet syncing on its own, and what needs a trainer today. */
+export function AutoSyncBar({ onManual }: { onManual: () => void }) {
+  const s = useStore();
+  const { db } = s;
+  const st = db.settings;
+  const [setup, setSetup] = useState(false);
+  const last = st.discord_last_sync || '';
+  const mins = last ? (Date.now() - Date.parse(last)) / 60000 : Infinity;
+  const state = !last ? 'off' : mins <= 45 ? 'live' : 'stale';
+  const today = todayStr();
+  const inTraining = db.trainees.filter((t) => t.deployment_status === 'In Training');
+  const stamped = inTraining.filter((t) => db.attendance_records.some((a) => a.trainee_id === t.id && a.date === today && a.time_in)).length;
+  const needs = missingStamps(db).length;
+  return (
+    <>
+      <div className={`sync-bar ${state}`}>
+        <span className="sb-dot" />
+        <div className="sb-main">
+          <b>{state === 'live' ? 'Discord Auto-Sync Is Live' : state === 'stale' ? 'Discord Auto-Sync Has Stopped' : 'Discord Auto-Sync Is Off'}</b>
+          <span>
+            {state === 'live' && <>Synced {ago(last)} · runs every 15 minutes · {stamped} of {inTraining.length} trainees stamped in today</>}
+            {state === 'stale' && <>Last sync {ago(last)}. Open the Google script's Executions page to see why, or run setUp again.</>}
+            {state === 'off' && <>Time stamps come in only when someone imports them. Turn on auto-sync once and attendance fills itself in.</>}
+          </span>
+        </div>
+        {needs > 0 && <button className="sb-needs" onClick={() => document.getElementById('needs-status')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>{needs} need{needs === 1 ? 's' : ''} a status</button>}
+        {state !== 'live' && <button className="btn btn-primary" onClick={() => setSetup(true)}>{state === 'off' ? 'Turn On Auto-Sync' : 'Fix Auto-Sync'}</button>}
+        <button className="btn btn-sm" onClick={onManual}>Manual Import</button>
+      </div>
+      {setup && <AutoSyncSetup onClose={() => setSetup(false)} />}
+    </>
+  );
+}
+
+/** Three steps; the copied script already has the key and this TrainerPulse's address in it. */
+export function AutoSyncSetup({ onClose }: { onClose: () => void }) {
+  const s = useStore();
+  const [copied, setCopied] = useState('');
+  const [busy, setBusy] = useState(false);
+  const make = async () => {
+    if (s.db.settings.discord_sheet_key_masked && !window.confirm('This makes a new key, so a script set up earlier stops syncing until it gets the new copy. Continue?')) return;
+    setBusy(true);
+    try {
+      const { key } = await http<{ key: string }>('POST', '/api/settings/discord-key');
+      const src = await (await fetch('/discord-attendance-sync.gs', { cache: 'no-store' })).text();
+      const code = src
+        .replace("var KEY = '';", `var KEY = '${key}';`)
+        .replace(/var TRAINERPULSE_URL = '[^']*';/, `var TRAINERPULSE_URL = '${window.location.origin}/api/hooks/discord-attendance';`);
+      await navigator.clipboard.writeText(code);
+      setCopied(code);
+      s.toast('Script copied with the key built in');
+      s.refresh();
+    } catch (e: any) { s.toast(e.message || 'Could not copy', 'error'); }
+    setBusy(false);
+  };
+  const download = () => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([copied], { type: 'text/plain' }));
+    a.download = 'trainerpulse-discord-sync.gs';
+    a.click();
+  };
+  return (
+    <Modal title="Turn On Discord Auto-Sync" onClose={onClose} wide footer={<button className="btn btn-primary" onClick={onClose}>Close</button>}>
+      <div className="modal-body">
+        <ol className="setup-steps">
+          <li>
+            <b>Copy the ready-made script</b>
+            <span>It already has the sheet key and this TrainerPulse's address in it.</span>
+            <div className="row wrap mt">
+              <button className="btn btn-primary" onClick={make} disabled={busy}>{busy ? 'Working…' : copied ? 'Copy Again (New Key)' : 'Create Key & Copy Script'}</button>
+              {copied && <><Badge t="good">Copied</Badge><button className="btn btn-sm" onClick={download}>Download .gs</button></>}
+            </div>
+          </li>
+          <li>
+            <b>Paste it into a new Google script</b>
+            <span>Sign in to Google as an account that can open the Discord attendance sheet (for example the team litigation account), open <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com → New project</a>, select everything in the editor, paste, and click Save.</span>
+          </li>
+          <li>
+            <b>Run setUp once</b>
+            <span>Pick <code>setUp</code> in the function menu, click ▶ Run, and allow the permissions. It syncs right away, then every 15 minutes on its own. This page then shows <b>Auto-Sync Is Live</b>.</span>
+          </li>
+        </ol>
+        <p className="small muted">The script only reads the sheet. Only trainees are kept; staff rows are ignored. Trainees with no time stamp by the cut-off are flagged for a trainer to set NCNS, RL, EOP or another status.</p>
+      </div>
+    </Modal>
+  );
+}
