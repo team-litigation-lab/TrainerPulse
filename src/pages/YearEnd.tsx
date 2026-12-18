@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Bar, BarChart, CartesianGrid, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { Download, FileSpreadsheet, Pencil, Plus, Printer } from 'lucide-react';
+import { ChevronRight, Download, FileSpreadsheet, Pencil, Plus, Printer } from 'lucide-react';
 import { http, useStore } from '../store';
 import { Badge, Empty, Kpi, Tabs } from '../components/ui';
 import { ChartTip, DownloadAllCharts, DownloadChart, SERIES } from '../components/charts';
@@ -38,6 +38,10 @@ export default function YearEnd() {
   const [period, setPeriod] = useState<(typeof PERIODS)[number]>('Gross');
   const [printing, setPrinting] = useState(false);
   const [busy, setBusy] = useState(false);
+  // The selected year's quarterly table starts open, the year before closed; a click flips either.
+  const [flipped, setFlipped] = useState<number[]>([]);
+  const toggleQ = (y: number) => setFlipped((o) => (o.includes(y) ? o.filter((x) => x !== y) : [...o, y]));
+  const isOpenQ = (y: number) => printing || (y === year) !== flipped.includes(y);
   const prevYear = year - 1;
 
   useEffect(() => {
@@ -215,8 +219,9 @@ export default function YearEnd() {
           {[year, prevYear].map((y) => {
             const ys = y === year ? now : prev;
             return (
-              <section key={y} className="card mt">
-                <div className="card-head"><h2>Quarterly Statistics · {y}</h2>{ys.quarters.some((q) => q.source === 'records') ? <Badge t="good">Updates automatically</Badge> : ys.quarters.some((q) => q.source === 'entered') ? <Badge>From past reports</Badge> : null}</div>
+              <section key={y} className={`card mt fold ${isOpenQ(y) ? 'open' : ''}`}>
+                <div className="card-head fold-head" role="button" tabIndex={0} aria-expanded={isOpenQ(y)} onClick={() => toggleQ(y)} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), toggleQ(y))}><h2><ChevronRight size={18} className="fold-chev no-print" />Quarterly Statistics · {y}</h2>{ys.quarters.some((q) => q.source === 'records') ? <Badge t="good">Updates automatically</Badge> : ys.quarters.some((q) => q.source === 'entered') ? <Badge>From past reports</Badge> : null}</div>
+                {(isOpenQ(y)) && (
                 <div className="table-wrap">
                   <table className="table">
                     <thead><tr><th>New Hires</th>{PERIODS.map((p) => <th key={p} className="num">{p}</th>)}</tr></thead>
@@ -240,6 +245,7 @@ export default function YearEnd() {
                     </tbody>
                   </table>
                 </div>
+                )}
               </section>
             );
           })}
