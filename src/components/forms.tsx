@@ -10,7 +10,7 @@ import { METRICS, OUTCOMES, RATING_AREAS, SECTIONS, TURNOVER_REASONS, type Secti
 type Opt = { value: any; label: string };
 type Field = {
   name: string; label: string;
-  type?: 'text' | 'textarea' | 'date' | 'datetime-local' | 'number' | 'select' | 'checkbox' | 'url' | 'email' | 'month' | 'color';
+  type?: 'swatch' | 'text' | 'textarea' | 'date' | 'datetime-local' | 'number' | 'select' | 'checkbox' | 'url' | 'email' | 'month' | 'color';
   options?: (db: DB, row: Row) => (Opt | string)[];
   required?: boolean; full?: boolean; min?: number; max?: number; step?: number; placeholder?: string; virtual?: boolean; createOnly?: boolean; help?: string;
 };
@@ -33,6 +33,8 @@ const none = (label: string): Opt => ({ value: '', label });
 export const TRAINER_SESSION_TYPES = ['1:1 Coaching', 'Calibration Review', 'Session Observation', 'Feedback', 'Recognition'];
 export const TRAINER_FOCUS = ['Coaching Quality', 'Scoring Consistency', 'Facilitation', 'Follow-up Discipline', 'Attendance Tracking', 'Admin & Reporting', 'Other'];
 export const SHARE_OPTIONS = [{ value: 'Private', label: 'Private: only Matt (Lead)' }, { value: 'Trainer', label: 'Share with this trainer' }, { value: 'Team', label: 'Share with the whole team' }];
+/** ROYGBIV font colors for Pulse Updates (shades in styles.css stay readable in light and dark mode). */
+export const TEXT_COLORS = ['Red', 'Orange', 'Yellow', 'Green', 'Blue', 'Indigo', 'Violet'];
 export const FOCUS_METRICS = ['Communication', 'Accuracy', 'Attendance', 'Tool Mastery', 'Productivity'];
 export const PLAN_TYPES = ['Remediation / At-Risk', 'Skill Improvement', 'Attendance Recovery', 'Fast-Track / Upskill'];
 export const PLAN_STATUSES = ['Draft', 'Active', 'Completed', 'On Hold', 'Escalated'];
@@ -65,6 +67,7 @@ export const FORMS: Record<string, FormDef> = {
       { name: 'column_type', label: 'Column', type: 'select', required: true, options: () => [{ value: 'whats_new', label: "What's New" }, { value: 'whats_up', label: "What's Up (Today)" }, { value: 'whats_tomorrow', label: "What's for Tomorrow" }] },
       { name: 'author_trainer_id', label: 'Posted by', type: 'select', required: true, options: trainers },
       { name: 'content', label: 'Update', type: 'textarea', required: true, full: true, placeholder: 'Quick calibration note for the huddle…' },
+      { name: 'text_color', label: 'Font Color', type: 'swatch', full: true },
       { name: 'target_date', label: 'Target date', type: 'date', required: true },
       { name: 'is_pinned', label: 'Pin to top', type: 'checkbox' },
       { name: 'is_resolved', label: 'Mark as resolved', type: 'checkbox' },
@@ -482,8 +485,16 @@ function EntityForm({ kind, initial }: { kind: string; initial: Row }) {
                       {!f.options!(s.db, row).some((o) => typeof o !== 'string' && o.value === '') && <option value="">Select…</option>}
                       {f.options!(s.db, row).map((o) => (typeof o === 'string' ? <option key={o}>{o}</option> : <option key={o.value} value={o.value}>{o.label}</option>))}
                     </select>
+                  ) : f.type === 'swatch' ? (
+                    <div className="swatches" role="radiogroup" aria-label={f.label}>
+                      {['', ...TEXT_COLORS].map((c) => (
+                        <button key={c || 'default'} type="button" role="radio" aria-checked={(v || '') === c} className={`swatch ${(v || '') === c ? 'on' : ''}`} onClick={() => set(f.name, c)} title={c || 'Default'}>
+                          <i className={c ? `tc-${c.toLowerCase()}` : ''}>A</i>{c || 'Default'}
+                        </button>
+                      ))}
+                    </div>
                   ) : f.type === 'textarea' ? (
-                    <textarea id={`f-${f.name}`} className={cls} value={v} placeholder={f.placeholder} onChange={(e) => set(f.name, e.target.value)} />
+                    <textarea id={`f-${f.name}`} className={`${cls} ${f.name === 'content' && row.text_color ? `tc-${String(row.text_color).toLowerCase()}` : ''}`} value={v} placeholder={f.placeholder} onChange={(e) => set(f.name, e.target.value)} />
                   ) : (
                     <input id={`f-${f.name}`} className={cls} type={f.type || 'text'} value={v} min={f.min} max={f.max} step={f.step ?? (f.type === 'number' ? 'any' : undefined)} placeholder={f.placeholder} onChange={(e) => set(f.name, e.target.value)} style={f.type === 'color' ? { padding: 2, height: 34 } : undefined} />
                   )}
