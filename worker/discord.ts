@@ -1,5 +1,6 @@
 /** Attendance from the Discord attendance sheet: trainees' exact time stamps, merged into attendance_records. */
 import { extractStamps, statusForTimeIn, type SheetRow } from '../src/lib/attendance.ts';
+import { minutesLate, offDaysOf, setOffDays, shiftOn } from '../src/lib/program.ts';
 import { HttpError, lit, type Row, type Store } from './db.ts';
 
 const MAX_ROWS = 20000;
@@ -14,18 +15,29 @@ export async function importDiscordRows(store: Store, input: unknown, opts: { dr
     text: r?.text == null ? undefined : String(r.text).slice(0, 300),
     role: r?.role == null ? undefined : String(r.role).slice(0, 80),
   }));
-  const [settings, trainees] = await Promise.all([store.getSettings(), store.all('trainees')]);
+  const [settings, trainees, cohorts] = await Promise.all([store.getSettings(), store.all('trainees'), store.all('cohorts')]);
   const ex = extractStamps(rows, trainees as any, settings.attendance_tz || 'America/New_York');
   const summary = { days: ex.days.length, used: ex.used, unreadable: ex.unreadable, not_trainees: ex.notTrainees, skipped: ex.skipped.slice(0, 50), skipped_names: ex.skipped.length };
   if (opts.dryRun || !ex.days.length) return { ...summary, saved: 0 };
 
   // One statement per 200 days: a new day gets its status from the Time In; an existing day keeps the status a
   // trainer set, and its times widen to the earliest Time In and latest Time Out seen.
+  // Late is measured against the batch's shift that day (Foundational 8:00; other modules as set in Training Days),
+  // plus the grace minutes; a module with no hours set falls back to the department "late after" time.
   const lateAfter = settings.late_after || '';
+  const grace = Number(settings.late_grace) || 0;
+  setOffDays(offDaysOf({ settings } as any));
+  const cohortOf = new Map(cohorts.map((c) => [c.id, c]));
+  const traineeOf = new Map(trainees.map((t) => [t.id, t]));
+  const statusFor = (d: { trainee_id: number; date: string; time_in?: string | null }) => {
+    const sh = shiftOn(cohortOf.get(traineeOf.get(d.trainee_id)?.cohort_id), d.date);
+    if (sh?.from) return minutesLate(d.time_in || '', sh.from, grace) > 0 ? 'Late' : 'Present';
+    return statusForTimeIn(d.time_in || '', lateAfter);
+  };
   const stmts: D1PreparedStatement[] = [];
   for (let i = 0; i < ex.days.length; i += 200) {
     const values = ex.days.slice(i, i + 200).map((d) => {
-      const st = statusForTimeIn(d.time_in || '', lateAfter);
+      const st = statusFor(d as any);
       return `(${[d.trainee_id, d.date, st, st, d.time_in, d.time_out, 'discord'].map(lit).join(',')})`;
     });
     stmts.push(store.db.prepare(`INSERT INTO attendance_records (trainee_id, date, status, org_status, time_in, time_out, source) VALUES ${values.join(',')}

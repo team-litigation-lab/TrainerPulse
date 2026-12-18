@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { ChevronLeft, ChevronRight, DownloadCloud, ExternalLink, Pencil, Plus } from 'lucide-react';
+import { ChevronLeft, ChevronRight, DownloadCloud, ExternalLink, Pencil, Plus, UserPlus } from 'lucide-react';
+import { AddTrainees } from '../components/AddTrainees';
 import { useStore } from '../store';
 import { ABSENCE_CODE, fmtClock } from '../lib/attendance';
 import { Badge, Empty, Progress, Seg } from '../components/ui';
@@ -47,6 +48,7 @@ export default function Trainees() {
   const [view, setView] = useState<'Performance' | 'Attendance Matrix'>('Performance');
   const [scope, setScope] = useState<'All' | 'In Training'>('All');
   const [anchor, setAnchor] = useState(todayStr());
+  const [adding, setAdding] = useState(false);
   const th = threshold(db);
   const today = todayStr();
   const weekStart = startOfWeek(anchor);
@@ -57,6 +59,7 @@ export default function Trainees() {
 
   return (
     <>
+      {adding && <AddTrainees onClose={() => setAdding(false)} />}
       <div className="page-head">
         <div>
           <div className="eyebrow">Trainees</div>
@@ -66,6 +69,7 @@ export default function Trainees() {
           <Seg options={['All', 'In Training'] as const} value={scope} onChange={setScope} />
           <Seg options={['Performance', 'Attendance Matrix'] as const} value={view} onChange={setView} />
           <button className="btn" onClick={() => s.syncNow({ direction: 'inbound', entity: 'Attendance' })} disabled={s.syncing}><DownloadCloud size={14} /> Import Check-ins</button>
+          <button className="btn btn-primary" onClick={() => setAdding(true)}><UserPlus size={14} /> Add Trainees</button>
           <button className="btn" onClick={() => s.openForm('cohort')}><Plus size={14} /> New Batch</button>
           <button className="btn btn-primary" onClick={() => s.openForm('trainee')}><Plus size={14} /> New Trainee</button>
         </div>

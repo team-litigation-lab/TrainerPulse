@@ -7,8 +7,7 @@
  *                <prefix>attendance:<batch key>:<YYYY-MM-DD> = { rows: { <id>: { name, timeIn, timeOut, status, note } } }
  * Nothing is ever written to either.
  */
-import { lit, type Row, type Store } from '../db.ts';
-import { statusForTimeIn } from '../../src/lib/attendance.ts';
+import type { Row, Store } from '../db.ts';
 
 export interface PortalEnv { PORTAL_DB?: D1Database; COURSE_KV?: KVNamespace }
 export const hasLshPortal = (env: PortalEnv) => !!env.PORTAL_DB;
@@ -27,7 +26,7 @@ const norm = (s: string) => String(s || '').normalize('NFD').replace(/[\u0300-\u
 const batchKey = (b: string) => String(b || '').normalize('NFD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') || '_none';
 const time = (t: any) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(t || '')) ? String(t) : null);
 
-export type PortalSyncResult = { stamps: number; trainees: number; added: number; batches: number; attendance: number; skipped: number; inactive: string[]; message: string };
+export type PortalSyncResult = { trainees: number; added: number; batches: number; attendance: number; skipped: number; inactive: string[]; message: string };
 
 export async function syncLshPortal(store: Store, env: PortalEnv): Promise<PortalSyncResult> {
   if (!env.PORTAL_DB) throw new Error('The Training Portal is not connected.');
@@ -48,7 +47,7 @@ export async function syncLshPortal(store: Store, env: PortalEnv): Promise<Porta
   for (const b of [...new Set(approved.map((u) => u.batch_id as string))]) {
     if (cohortOf.has(b)) continue;
     const start = approved.filter((u) => u.batch_id === b).map((u) => u.training_start_date).filter(Boolean).sort()[0] || null;
-    const c = await store.insert('cohorts', { external_portal_id: b, name: b, program_track: 'LSH Training Route', start_date: start, end_date: start, status: 'Active', lead_trainer_id: lead?.id ?? null });
+    const c = await store.insert('cohorts', { external_portal_id: b, name: b, program_track: 'LSH Training Route', start_date: start, end_date: null, status: 'Active', lead_trainer_id: lead?.id ?? null });
     cohortOf.set(b, c);
     newBatches++;
   }
@@ -138,71 +137,9 @@ export async function syncLshPortal(store: Store, env: PortalEnv): Promise<Porta
     for (let i = 0; i < writes.length; i += 80) await store.db.batch(writes.slice(i, i + 80));
   }
 
-  // 4. Time In / Time Out from Portal log-ins and log-outs: first log-in of the day, last log-out after it.
-  const stamps = await loginStamps(store, env, settings);
-
   await store.setSetting('portal_last_sync', now);
-  const message = `${approved.length} trainee(s) in training on the Portal · ${added} new · ${newBatches} new batch(es) · ${stamps} log-in day(s) · ${attendance} attendance sheet day(s)`
+  const message = `${approved.length} trainee(s) in training on the Portal · ${added} new · ${newBatches} new batch(es) · ${attendance} Portal attendance day(s)`
     + (skipped ? ` · ${skipped} row(s) with no matching trainee` : '') + (inactive.length ? ` · no longer approved on the Portal: ${inactive.join(', ')}` : '');
-  return { stamps, trainees: approved.length, added, batches: newBatches, attendance, skipped, inactive, message };
+  return { trainees: approved.length, added, batches: newBatches, attendance, skipped, inactive, message };
 }
 
-/** Local date and HH:MM of a Portal UTC time ("2026-12-14 21:10:29") in the attendance time zone. */
-function local(utc: string, tz: string): { date: string; hm: string } {
-  const d = new Date(utc.replace(' ', 'T') + 'Z');
-  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(d).map((x) => [x.type, x.value]));
-  return { date: `${p.year}-${p.month}-${p.day}`, hm: `${p.hour}:${p.minute}` };
-}
-
-async function loginStamps(store: Store, env: PortalEnv, settings: Record<string, string>): Promise<number> {
-  const tz = settings.attendance_tz || 'America/New_York';
-  const [trainees, cohorts] = [await store.all('trainees'), await store.all('cohorts')];
-  const cohortOf = new Map(cohorts.map((c) => [c.id, c]));
-  const tracked = trainees.filter((t) => t.deployment_status === 'In Training' && t.external_portal_id);
-  if (!tracked.length) return 0;
-  const byUser = new Map(tracked.map((t) => [String(t.external_portal_id).toLowerCase(), t]));
-  const since = new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10);
-  const names = [...byUser.keys()];
-  const events: Row[] = [];
-  for (let i = 0; i < names.length; i += 80) {
-    const part = names.slice(i, i + 80);
-    events.push(...((await env.PORTAL_DB!.prepare(
-      `SELECT lower(actor_username) AS u, action, created_at FROM activity_log WHERE action IN ('login','logout') AND created_at >= ? AND lower(actor_username) IN (${part.map(() => '?').join(',')}) ORDER BY created_at`,
-    ).bind(since, ...part).all()).results as Row[]));
-  }
-  const days = new Map<string, { trainee_id: number; date: string; time_in: string | null; time_out: string | null }>();
-  for (const e of events) {
-    const t = byUser.get(e.u);
-    if (!t) continue;
-    const { date, hm } = local(e.created_at, tz);
-    const c = cohortOf.get(t.cohort_id);
-    if (c?.start_date && date < c.start_date) continue;
-    const k = `${t.id}|${date}`;
-    const d = days.get(k) || { trainee_id: t.id, date, time_in: null, time_out: null };
-    if (e.action === 'login' && (!d.time_in || hm < d.time_in)) d.time_in = hm;
-    if (e.action === 'logout' && (!d.time_out || hm > d.time_out)) d.time_out = hm;
-    days.set(k, d);
-  }
-  const list = [...days.values()].filter((d) => d.time_in).map((d) => ({ ...d, time_out: d.time_out && d.time_out > d.time_in! ? d.time_out : null }));
-  if (!list.length) return 0;
-  const lateAfter = settings.late_after || '';
-  const stmts: D1PreparedStatement[] = [];
-  for (let i = 0; i < list.length; i += 150) {
-    const values = list.slice(i, i + 150).map((d) => {
-      const st = statusForTimeIn(d.time_in || '', lateAfter);
-      return `(${[d.trainee_id, d.date, st, st, d.time_in, d.time_out, 'portal'].map(lit).join(',')})`;
-    });
-    // a new day gets its status from the Time In; a day a trainer already marked keeps its status, and only its times widen
-    stmts.push(store.db.prepare(`INSERT INTO attendance_records (trainee_id, date, status, org_status, time_in, time_out, source) VALUES ${values.join(',')}
-      ON CONFLICT(trainee_id, date) DO UPDATE SET
-        time_in = CASE WHEN attendance_records.time_in IS NULL OR excluded.time_in < attendance_records.time_in THEN excluded.time_in ELSE attendance_records.time_in END,
-        time_out = CASE WHEN excluded.time_out IS NOT NULL AND (attendance_records.time_out IS NULL OR excluded.time_out > attendance_records.time_out) THEN excluded.time_out ELSE attendance_records.time_out END`));
-  }
-  // the "no time stamp → set a status" alerts start from the first day with log-ins
-  const first = list.reduce((m, d) => (d.date < m ? d.date : m), list[0].date);
-  if (!settings.discord_since || first < settings.discord_since) stmts.push(store.settingStmt('discord_since', first));
-  stmts.push(store.settingStmt('stamps_source', 'portal'));
-  stmts.push(store.settingStmt('discord_last_sync', new Date().toISOString()));
-  await store.batch(stmts);
-  return list.length;
-}

@@ -47,7 +47,7 @@ export function ReportsPanel({ ytd }: { ytd: Section[] }) {
       <td>{strong ? <b>{r.name}</b> : r.name}</td>
       <td className="muted">{r.covers}</td>
       <td className="nowrap" style={{ textAlign: 'right' }}>
-        <button className={`btn btn-sm ${strong ? 'btn-primary' : ''}`} onClick={() => toSheets(r)} disabled={!!busy}><FileSpreadsheet size={14} /> {busy === r.id ? 'Sending…' : 'Send to Sheets'}</button>{' '}
+        {s.db.settings.sheets_script_url && <button className={`btn btn-sm ${strong ? 'btn-primary' : ''}`} onClick={() => toSheets(r)} disabled={!!busy}><FileSpreadsheet size={14} /> {busy === r.id ? 'Sending…' : 'Send to Sheets'}</button>}{' '}
         <button className="btn btn-sm" onClick={() => toCsv(r)}><Download size={14} /> Export CSV</button>
       </td>
     </tr>

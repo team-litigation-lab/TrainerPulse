@@ -4,6 +4,7 @@
  * endpoint and the key-protected hooks needs a device that has entered it.
  */
 import { hasLshPortal, syncLshPortal } from './services/lshPortal.ts';
+import { parseSaKey, pullDiscordSheet } from './services/googleSheet.ts';
 import { HttpError, Store, TABLES, type Env, type Row } from './db.ts';
 import { ensureSchema, resetAll } from './seed.ts';
 import { getPortalApi, getPortalConfig, getPortalMode } from './services/portalApi.ts';
@@ -11,7 +12,7 @@ import { importDiscordRows } from './discord.ts';
 import { applyAssessments, applyAttendance, applyFeedback, applyTrainees, runSync } from './services/sync.ts';
 import { changeLeadPin, changeTeamPassword, cookieOf, enter, hex, listDevices, revoke, same, sessionOf, setCookie, sha256 } from './auth.ts';
 
-const SECRET_KEYS = ['portal_api_token', 'portal_webhook_secret', 'discord_sheet_key', 'sheets_report_key'];
+const SECRET_KEYS = ['portal_api_token', 'portal_webhook_secret', 'discord_sheet_key', 'sheets_report_key', 'google_sa_key'];
 
 const json = (data: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers } });
@@ -144,6 +145,11 @@ async function api(req: Request, env: Env, store: Store, path: string): Promise<
     for (const [k, v] of Object.entries(await body(req))) {
       if (!/^[a-z0-9_]+$/.test(k) || k.endsWith('_masked') || k === 'portal_api_mode' || k === 'schema_version' || k === 'team_password_hash' || k === 'lead_pin_hash') continue;
       if (SECRET_KEYS.includes(k) && !v) continue; // blank secret = keep the stored one
+      if (k === 'google_sa_key') {
+        let sa;
+        try { sa = parseSaKey(String(v)); } catch (e: any) { throw new HttpError(400, e.message); }
+        stmts.push(store.settingStmt('google_sa_email', sa.client_email));
+      }
       stmts.push(store.settingStmt(k, typeof v === 'boolean' ? (v ? '1' : '0') : String(v ?? '')));
     }
     await store.batch(stmts);
@@ -166,6 +172,13 @@ async function api(req: Request, env: Env, store: Store, path: string): Promise<
     await store.setSetting('discord_sheet_key', key);
     // Shown once; after this the app only sees the masked key.
     return json({ key, settings: publicSettings(env, await store.getSettings()) });
+  }
+  if (path === '/api/discord/pull' && m === 'POST') {
+    try {
+      const r = await pullDiscordSheet(store);
+      await store.setSetting('discord_error', '');
+      return json({ ok: true, ...r, data: await bootstrap(env, store) });
+    } catch (e: any) { await store.setSetting('discord_error', String(e.message).slice(0, 300)); throw new HttpError(400, e.message); }
   }
   if (path === '/api/portal/test' && m === 'POST' && hasLshPortal(env)) {
     let ok = true, message = 'Connected to the LSH Training Portal.';
@@ -230,8 +243,12 @@ async function lshSyncLogged(store: Store, env: Env): Promise<Row> {
 
 export default {
   async scheduled(_c: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
-    if (!hasLshPortal(env)) return;
-    ctx.waitUntil((async () => { const store = new Store(env.DB); await ensureSchema(store, env.APP_TZ); await lshSyncLogged(store, env); })());
+    ctx.waitUntil((async () => {
+      const store = new Store(env.DB);
+      await ensureSchema(store, env.APP_TZ);
+      if (hasLshPortal(env)) await lshSyncLogged(store, env); // who is in training first
+      await pullDiscordSheet(store).then(() => store.setSetting('discord_error', ''), (e) => store.setSetting('discord_error', String(e?.message || e).slice(0, 300)));
+    })());
   },
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);

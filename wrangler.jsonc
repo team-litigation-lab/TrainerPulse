@@ -19,8 +19,8 @@
   ],
   // The Portal courses' KV: read-only, for attendance taken on the Portal's Attendance page.
   "kv_namespaces": [{ "binding": "COURSE_KV", "id": "b121aa911590471bbad351d03274d7f4" }],
-  // Training Portal sync every 30 minutes.
-  "triggers": { "crons": ["*/30 * * * *"] },
+  // Training Portal and Discord sheet sync every 15 minutes.
+  "triggers": { "crons": ["*/15 * * * *"] },
   "vars": {
     // "mock" simulates the trainee portal; "live" calls the REST API configured in Portal Sync & Settings.
     "PORTAL_API_MODE": "mock",
