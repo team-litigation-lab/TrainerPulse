@@ -11,7 +11,7 @@ export interface Env {
 }
 export type Row = Record<string, any>;
 
-export const SCHEMA_VERSION = '4';
+export const SCHEMA_VERSION = '5';
 export const DDL = `
 CREATE TABLE IF NOT EXISTS trainers (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -58,7 +58,9 @@ CREATE TABLE IF NOT EXISTS trainees (
   mock_score REAL,
   qa_score REAL,
   last_synced_at TEXT,
-  discord_name TEXT
+  discord_name TEXT,
+  outcome TEXT,
+  turnover_reason TEXT
 );
 CREATE TABLE IF NOT EXISTS attendance_records (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -238,6 +240,40 @@ CREATE TABLE IF NOT EXISTS trainee_flags (
   resolved_at TEXT,
   created_at TEXT DEFAULT (datetime('now'))
 );
+CREATE TABLE IF NOT EXISTS outcome_stats (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  year INTEGER NOT NULL,
+  quarter INTEGER NOT NULL,
+  endorsed INTEGER DEFAULT 0,
+  retained INTEGER DEFAULT 0,
+  still_training INTEGER DEFAULT 0,
+  resigned_after INTEGER DEFAULT 0,
+  vlf INTEGER DEFAULT 0,
+  end_of_project INTEGER DEFAULT 0,
+  resigned_before INTEGER DEFAULT 0,
+  transferred INTEGER DEFAULT 0,
+  reasons TEXT,
+  notes TEXT
+);
+CREATE TABLE IF NOT EXISTS report_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  year INTEGER NOT NULL,
+  section TEXT NOT NULL,
+  title TEXT NOT NULL,
+  focus TEXT,
+  detail TEXT,
+  action TEXT,
+  status TEXT,
+  owner_id INTEGER REFERENCES trainers(id) ON DELETE SET NULL,
+  created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS excellence_ratings (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  year INTEGER NOT NULL,
+  area TEXT NOT NULL,
+  metric TEXT NOT NULL,
+  pct REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS system_settings (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   key TEXT NOT NULL UNIQUE,
@@ -262,6 +298,7 @@ export const TABLES = [
   'trainee_action_plans', 'action_plan_milestones', 'competency_scores', 'dept_costs', 'feedback_logs',
   'tasks', 'schedule_events', 'personal_goals', 'personal_reminders', 'resources',
   'resource_acknowledgments', 'portal_sync_logs', 'trainee_flags', 'roadmap_entries',
+  'outcome_stats', 'report_items', 'excellence_ratings',
 ] as const;
 
 // Column whitelist, read from the DDL itself so there is one source of truth.

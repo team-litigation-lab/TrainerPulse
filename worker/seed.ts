@@ -1,3 +1,4 @@
+import { YEAR_END_HISTORY } from './yearEndData.ts';
 import { lit, SCHEMA_VERSION, TABLES, todayIn, type Row, type Store, DDL } from './db.ts';
 
 /**
@@ -30,16 +31,31 @@ const setSetting = (k: string, v: string) => { settingsOut[k] = v; };
 
 const ddlStatements = () => DDL.split(';').map((x) => x.trim()).filter(Boolean);
 
+/** Older databases: add any column the DDL now has but the table lacks (new tables are created above). */
+async function addMissingColumns(store: Store): Promise<void> {
+  for (const m of DDL.matchAll(/CREATE TABLE IF NOT EXISTS (\w+) \(([\s\S]*?)\n\);/g)) {
+    const have = new Set(((await store.db.prepare(`PRAGMA table_info(${m[1]})`).all()).results as Row[]).map((c) => c.name));
+    for (const line of m[2].split('\n').map((l) => l.trim())) {
+      const col = /^([a-z_]+) (INTEGER|TEXT|REAL)/.exec(line);
+      if (col && !have.has(col[1])) await store.db.prepare(`ALTER TABLE ${m[1]} ADD COLUMN ${col[1]} ${col[2]}`).run();
+    }
+  }
+}
+
 /** Creates the schema if needed and loads the sample data when the database is empty. */
 export async function ensureSchema(store: Store, tz?: string): Promise<void> {
   const db = store.db;
+  let from = 0;
   try {
     const v = await db.prepare("SELECT value FROM system_settings WHERE key = 'schema_version'").first<Row>();
     if (v?.value === SCHEMA_VERSION) return;
+    from = Number(v?.value) || 0;
   } catch { /* first run: no tables yet */ }
   await db.batch(ddlStatements().map((x) => db.prepare(x)));
+  await addMissingColumns(store);
   const n = await db.prepare('SELECT COUNT(*) AS n FROM trainers').first<Row>();
   if (!n?.n) await seed(store, tz);
+  else if (from && from < 5) await insertRows(store, YEAR_END_HISTORY); // upgrading: load the Year-End report history once
   await store.setSetting('schema_version', SCHEMA_VERSION);
 }
 
@@ -56,18 +72,8 @@ export async function seed(store: Store, tz?: string, sample = false): Promise<v
     rows = { trainers: rows.trainers.map((t) => ({ ...t, email: null, external_portal_id: null })) };
     Object.assign(settingsOut, { discord_since: '', portal_connected: '0', portal_base_url: '', portal_api_token: '', feedback_form_url: '' });
   }
-  const stmts: D1PreparedStatement[] = [];
-  for (const table of TABLES) {
-    // group rows that share the same columns so every INSERT is rectangular and column defaults still apply
-    const groups = new Map<string, Row[]>();
-    for (const r of rows[table] || []) {
-      const k = Object.keys(r).join(',');
-      groups.set(k, [...(groups.get(k) || []), r]);
-    }
-    for (const [cols, list] of groups)
-      for (let i = 0; i < list.length; i += 100)
-        stmts.push(store.db.prepare(`INSERT INTO ${table} (${cols}) VALUES ${list.slice(i, i + 100).map((r) => `(${Object.values(r).map(lit).join(',')})`).join(',')}`));
-  }
+  Object.assign(rows, YEAR_END_HISTORY); // the department's real report history, in sample and live databases alike
+  const stmts = insertStatements(store, rows);
   stmts.push(store.db.prepare(`INSERT OR REPLACE INTO system_settings (key, value) VALUES ${Object.entries(settingsOut).map(([k, v]) => `(${lit(k)},${lit(v)})`).join(',')}`));
   await store.db.batch(stmts);
 }
@@ -437,4 +443,25 @@ function run(): void {
     discord_since: D(-9),
   };
   for (const [k, v] of Object.entries(settings)) setSetting(k, v);
+}
+
+/** INSERT statements for rows keyed by table, grouping rows that share columns so column defaults still apply. */
+function insertStatements(store: Store, rows: Record<string, Row[]>): D1PreparedStatement[] {
+  const stmts: D1PreparedStatement[] = [];
+  for (const table of TABLES) {
+    // group rows that share the same columns so every INSERT is rectangular and column defaults still apply
+    const groups = new Map<string, Row[]>();
+    for (const r of rows[table] || []) {
+      const k = Object.keys(r).join(',');
+      groups.set(k, [...(groups.get(k) || []), r]);
+    }
+    for (const [cols, list] of groups)
+      for (let i = 0; i < list.length; i += 100)
+        stmts.push(store.db.prepare(`INSERT INTO ${table} (${cols}) VALUES ${list.slice(i, i + 100).map((r) => `(${Object.values(r).map(lit).join(',')})`).join(',')}`));
+  }
+  return stmts;
+}
+async function insertRows(store: Store, rows: Record<string, Row[]>): Promise<void> {
+  const stmts = insertStatements(store, rows);
+  if (stmts.length) await store.db.batch(stmts);
 }

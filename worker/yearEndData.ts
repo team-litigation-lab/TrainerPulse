@@ -1,0 +1,145 @@
+/**
+ * The Head of Training's 2025 "Planning, Strategy and Forecast" report (with 2024 for comparison),
+ * loaded so the Year-End Report starts from the department's real history.
+ */
+import type { Row } from './db.ts';
+
+const Q = (year: number, quarter: number, f: number[], reasons: string): Row => {
+  const [endorsed, retained, still_training, resigned_after, vlf, end_of_project, resigned_before, transferred] = f;
+  return { year, quarter, endorsed, retained, still_training, resigned_after, vlf, end_of_project, resigned_before, transferred, reasons };
+};
+
+// endorsed, retained, still in training, resigned after endorsement, VLF, end of project, resigned before endorsement, transferred
+const outcome_stats: Row[] = [
+  Q(2024, 1, [47, 14, 0, 3, 4, 13, 13, 0], ''),
+  Q(2024, 2, [53, 15, 0, 3, 7, 13, 14, 1], ''),
+  Q(2024, 3, [45, 18, 0, 4, 0, 12, 12, 0], ''),
+  Q(2024, 4, [38, 8, 0, 3, 1, 16, 10, 0], ''),
+  Q(2025, 1, [52, 9, 0, 1, 4, 22, 16, 0], 'Performance issues, Personal and health problems, Compliance to policies, Better opportunities, Commitment issues, Family obligation, Self-realization'),
+  Q(2025, 2, [34, 7, 0, 4, 1, 16, 6, 0], 'Performance issues, Personal and health problems, Commitment issues, Family obligation, Anxiety'),
+  Q(2025, 3, [53, 19, 4, 1, 0, 8, 22, 0], 'Performance issues, Personal and health problems, Compliance to policies, Better opportunities, Commitment issues, Family obligation, Anxiety'),
+  Q(2025, 4, [16, 1, 7, 0, 0, 0, 8, 0], 'Performance issues, Personal and health problems, Better opportunities, Commitment issues'),
+];
+
+const C = (title: string, focus: string, detail: string, action: string, status = 'Done'): Row => ({ year: 2025, section: 'Challenge', title, focus, detail, action, status });
+const report_items: Row[] = [
+  C('Admin Tasks', 'Skill set directory, task index, job descriptions and SOPs, VA packet',
+    'With the increasing burden and responsibilities of training new hires and developing new materials, some administrative tasks had been neglected.',
+    'The tasks were delegated to the HR and Accounts departments, whose roles are better suited to those tasks.'),
+  C('Personality and Learning', 'Learning style and personality type',
+    "It was growing difficult for facilitators and coaches to identify trainees' personalities and learning styles at onboarding, especially with the current materials.",
+    "Personality Type and Learning Style tests were implemented before onboarding so the department can gauge each new hire's approach to learning. HR created a directory for easier access."),
+  C('Transition to Discord', "Difficulty maximizing Discord's functions",
+    'Some facilitators and coaches had challenges using Discord when the company transitioned from Skype.',
+    'Ample time was given to trainers and coaches before fully transitioning so they know its full functionality and can facilitate more effectively.'),
+  C('Other Practice Areas', 'Estate Planning, Family Law, Business Law, Real Estate, Intellectual Property',
+    'More clients in other practice areas are looking for VAs; training materials for those areas were found lacking.',
+    'New training decks were produced for these practice areas.'),
+  C('Litigation Training', 'Trainees requesting more time for litigation activities',
+    'Due to the nature of the role, trainees need more time to work on the activities.',
+    'The current methodology was kept because it reflects realistic expectations in litigation; proper expectations are now set before the training starts.'),
+  C('EA/PA Training Deck', 'Inclusion in the standardized training',
+    'To give the leads department more time to match VAs to clients and to equip new hires with skills outside the standardized training.',
+    'The EA/PA deck was fully integrated into the standardized training to maximize the chance of getting picked and hired.'),
+  C('VA Interaction', 'Limited interaction since the move from Skype to Discord',
+    'Interaction between management and VAs was limited by the transition to Discord.',
+    'A content calendar with weekly posts boosts VA engagement and doubles as refresher knowledge for VAs no longer in training.'),
+  C('Paradigm Shift', 'Standardized training felt discussion-heavy',
+    'Trainees said the standardized training is less interactive than the upskill training and discussions are too lengthy.',
+    'The standardized training was overhauled to shift attention from facilitator to learner: reading materials, breakout sessions after discussions, process questions and AI integration.'),
+  C('PST Timezone', 'Trainees less productive late in the PST shift',
+    'Trainees performed poorly in the latter half of the PST shift since it is late in local time (PH VAs).',
+    'The training schedule moved from PST to EST; trainees are more productive and join more activities (Free Upskill Training).'),
+  C('Data Centralization', 'Hard to locate training materials',
+    'A centralized location for all training materials was needed.',
+    'All training materials for every program were uploaded to Canva, making access and updates easier.'),
+  C('Training SOP', 'Some training protocols being missed',
+    'An SOP was needed so all facilitators and coaches are on the same page when conducting sessions.',
+    'An SOP file was made for everyone to follow when facilitating, ensuring adherence to company policies and procedures.'),
+  C('Recommendation Report', 'VAs returning to training outside the regular schedule',
+    "POCs need a comprehensive report on returning VAs' strengths, weaknesses and fit for the role.",
+    'After every returning VA finishes training, a recommendation report is sent to their POC to guide further endorsement and reduce attrition.'),
+  C('Cross Training', 'Knowledge outside own training area',
+    'Coaches and facilitators should know other training materials in case their help is needed.',
+    "Coaches and facilitators join each other's discussions when able and learn each other's SOPs so anyone can take over a training."),
+  C('Shadow Buddies', 'Previous shadow buddies changed roles',
+    'Some shadow buddies are no longer available, so new ones were needed.',
+    'The official list was refreshed so every batch has access to shadowing sessions.'),
+  C('PI Mastery', 'Shift attention to other practice areas',
+    'Personal Injury materials are proven effective; other practice areas need focus.',
+    'SOPs, activities and discussions in other practice-area decks were improved to match the standardized training.'),
+  C('Outdated Materials', 'Materials needed updating during the move to Canva',
+    'Some content was found outdated.',
+    'VA interviews and research were used to update materials to reflect current workflows.'),
+  C('Logic Test', 'New hires lacking basic logic; AI can tamper with NHA results',
+    'A logic test was needed to better screen incoming new hires.',
+    'Recorded logic testing was added to the NHA.'),
+  C('Support Staff Training', 'Knowledge concerns directed to the training department',
+    'Support staff need training (at least in PI) to better support VAs and reduce the training workload.',
+    'A directory gives support staff access to training materials. Strengthening the required steps is still pending.', 'In Progress'),
+  C('Calibration', 'Quarterly check-in on policies and procedures',
+    'A matrix to calibrate coaches\' and facilitators\' performance was needed.',
+    'A training calibration matrix was drafted, with quarterly meetings for follow-through and consistency.'),
+  C('Absence of FT Coach', 'Coach Lei moved from full-time to part-time',
+    'A new full-time coach is needed for the upskill programs Lei handled.',
+    "A candidate was assessed but structural changes stopped the hire. The rest of the department covers Lei's sessions in the meantime.", 'In Progress'),
+  C('Training Internship', 'Past coaches not screened thoroughly',
+    'An assessment is needed before someone joins the department.',
+    'A new coach/facilitator assessment ensures interns have the qualities and qualifications the role demands.'),
+  C('AI Platform', 'PlayHT shutting down at year end',
+    'A replacement platform is needed.',
+    'Podcastle.ai was chosen to replace PlayHT. Account registration is pending.', 'In Progress'),
+
+  { year: 2025, section: 'Milestone', title: 'High ratings in trainer effectiveness', detail: 'Engaging 78.2%, knowledgeable 87.2%, clear explanations 83.3%, responsiveness 84.6%, overall trainer rating 85.9% Excellent.', status: 'Done' },
+  { year: 2025, section: 'Milestone', title: 'Consistently strong training materials', detail: 'Informative 78.2%, visually appealing 70.5%, easy to understand 74.4%, well-organized 75.6%, overall 78.2% Excellent. Free Upskill remained strong (80.8%).', status: 'Done' },
+  { year: 2025, section: 'Milestone', title: 'Practical and transferable legal VA skills', detail: 'Real-life examples/demos 83.3% Excellent; trainees valued practical walkthroughs for drafting, tools and communication, and actionable tips for daily tasks.', status: 'Done' },
+  { year: 2025, section: 'Milestone', title: 'Communication and support remain strong', detail: 'Trainers showed high patience, adaptability and clear communication, frequently praised in trainee comments.', status: 'Done' },
+
+  { year: 2025, section: 'Weakness', title: 'Feedback delays', focus: 'Improved from 76% → 78.2%', detail: 'Slight improvement, but still one of the lowest scores. The 48-hour action plan remains essential.', status: 'Slight Improvement' },
+  { year: 2025, section: 'Weakness', title: 'Limited topic coverage (PI focus)', focus: 'Still observed', detail: 'Some overview discussions were added, but trainees want deeper modules.', status: 'Still Observed' },
+  { year: 2025, section: 'Weakness', title: 'Tettra access issues', focus: 'Still a major gap · 55.1% Excellent', detail: 'Access to VLF Tettra is still restricted; migration to LSH Tettra is partial. Materials are provided as downloads, but LSH Tettra has limited content and few simultaneous users.', status: 'Still Observed' },
+  { year: 2025, section: 'Weakness', title: 'Tool underutilization', focus: 'No significant improvement', detail: 'Same root cause: SA navigation. Simultaneous users are limited; an additional account would help hands-on learners.', status: 'No Change' },
+  { year: 2025, section: 'Weakness', title: 'Interaction gaps', focus: 'Slight improvement via new activities', detail: 'Still room for improvement; many comments request more engagement.', status: 'Slight Improvement' },
+  { year: 2025, section: 'Weakness', title: 'Materials clarity and visual design', focus: 'Improved 69% → 70.5% visually appealing', detail: 'Scores increased slightly.', status: 'Improved' },
+
+  { year: 2025, section: 'Threat', title: 'Disengagement due to feedback delays', detail: 'Slow feedback can lower motivation and slow competency-building.', action: 'Better feedback turnaround for written assessments (needs an additional team member).', status: 'Watch' },
+  { year: 2025, section: 'Threat', title: 'Knowledge gaps in non-PI roles', detail: 'Trainees handling non-PI clients may feel unprepared without expanded topic coverage.', action: 'Deepen modules and upskill trainings for other areas of law.', status: 'Mitigating' },
+  { year: 2025, section: 'Threat', title: 'Trainee retention issues', detail: 'Limited interaction may reduce satisfaction, especially during long training weeks.', action: 'More learner-led, creative activities during sessions.', status: 'Watch' },
+
+  { year: 2025, section: 'Comparison', title: 'Trainer knowledge and engagement', detail: 'Stayed high with a small improvement.', status: 'Improved' },
+  { year: 2025, section: 'Comparison', title: 'Training materials', detail: 'Improved in visual appeal and clarity.', status: 'Improved' },
+  { year: 2025, section: 'Comparison', title: 'Interaction level', detail: 'Improved slightly with revised facilitation styles.', status: 'Improved' },
+  { year: 2025, section: 'Comparison', title: 'Topic coverage outside PI law', detail: 'Expected to change now that decks cover other practice areas.', status: 'Stayed the Same' },
+  { year: 2025, section: 'Comparison', title: 'Pacing during heavy topics', detail: 'Expected to change with the learner-focused modules and breakout sessions.', status: 'Stayed the Same' },
+  { year: 2025, section: 'Comparison', title: 'Tettra learning and accessibility', detail: 'Still the lowest score in both years.', status: 'Declined' },
+  { year: 2025, section: 'Comparison', title: 'Feedback timeliness', detail: 'Improved but still far below ideal.', status: 'Declined' },
+  { year: 2025, section: 'Comparison', title: 'Time allocation', detail: 'Remained low at 66.7% Excellent.', status: 'Declined' },
+
+  { year: 2025, section: 'Plan', title: 'Timeliness', detail: 'Implement a better feedback turnaround system for written assessments (needs an additional team member).', status: 'Planned' },
+  { year: 2025, section: 'Plan', title: 'Interaction', detail: 'Improve engagement with more creative ways for trainees to lead their own learning.', status: 'Planned' },
+  { year: 2025, section: 'Plan', title: 'Tettra and SA', detail: 'Move relevant articles from VLF Tettra to LSH Tettra; create an additional SA training account for CMS navigation practice.', status: 'Planned' },
+  { year: 2025, section: 'Plan', title: 'Other practice areas', detail: 'Deepen modules on other legal fields and add upskill trainings for trainees without a client or with non-PI clients.', status: 'Planned' },
+];
+
+const R = (year: number, area: string, metric: string, pct: number): Row => ({ year, area, metric, pct });
+const excellence_ratings: Row[] = [
+  R(2025, 'Trainer Effectiveness', 'Engaging', 78.2),
+  R(2025, 'Trainer Effectiveness', 'Knowledgeable', 87.2),
+  R(2025, 'Trainer Effectiveness', 'Clear explanations', 83.3),
+  R(2025, 'Trainer Effectiveness', 'Responsiveness', 84.6),
+  R(2025, 'Trainer Effectiveness', 'Overall trainer rating', 85.9),
+  R(2025, 'Trainer Effectiveness', 'Feedback timeliness', 78.2),
+  R(2024, 'Trainer Effectiveness', 'Feedback timeliness', 76),
+  R(2025, 'Training Materials', 'Informative', 78.2),
+  R(2025, 'Training Materials', 'Visually appealing', 70.5),
+  R(2024, 'Training Materials', 'Visually appealing', 69),
+  R(2025, 'Training Materials', 'Easy to understand', 74.4),
+  R(2025, 'Training Materials', 'Well-organized', 75.6),
+  R(2025, 'Training Materials', 'Overall training materials', 78.2),
+  R(2025, 'Program', 'Free Upskill', 80.8),
+  R(2025, 'Program', 'Real-life examples / demos', 83.3),
+  R(2025, 'Program', 'Tettra access', 55.1),
+  R(2025, 'Program', 'Time allocation', 66.7),
+];
+
+export const YEAR_END_HISTORY: Record<string, Row[]> = { outcome_stats, report_items, excellence_ratings };

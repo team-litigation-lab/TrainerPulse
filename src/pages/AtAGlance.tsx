@@ -10,7 +10,7 @@ import { fmtMonth } from '../lib/util';
    always assigned in the same order; text stays in text colors; every chart has a hover tooltip and
    visible values so color is never the only cue. */
 
-const AXIS = { tickLine: false, axisLine: false, tick: { fill: 'var(--text-3)', fontSize: 13 } } as const;
+const AXIS = { tickLine: false, axisLine: false, tick: { fill: 'var(--text-2)', fontSize: 14, fontWeight: 600 } } as const;
 const ATT = ['Present', 'Late', 'Absent', 'Excused'] as const;
 const KINDS = ['Training', 'Check-in', 'Coaching', 'Other'] as const;
 
@@ -102,7 +102,7 @@ export default function AtAGlance() {
             <YAxis domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} unit="%" {...AXIS} />
             <Tooltip content={<ChartTip unit="%" digits={1} />} cursor={{ stroke: 'var(--border-strong)' }} />
             <Line type="monotone" dataKey="Rate" stroke={SERIES[0]} strokeWidth={2} dot={{ r: 4, fill: SERIES[0], stroke: 'var(--surface)', strokeWidth: 2 }} activeDot={{ r: 6 }} isAnimationActive={false} connectNulls>
-              <LabelList dataKey="Rate" position="top" formatter={(v: any) => (v == null ? '' : `${v}%`)} style={{ fill: 'var(--text-2)', fontSize: 12, fontWeight: 600 }} />
+              <LabelList dataKey="Rate" position="top" formatter={(v: any) => (v == null ? '' : `${v}%`)} style={{ fill: 'var(--text-2)', fontSize: 13, fontWeight: 700 }} />
             </Line>
           </LineChart>
         </ResponsiveContainer>
@@ -112,10 +112,10 @@ export default function AtAGlance() {
         <ResponsiveContainer width="100%" height={hBarHeight(outcomes.length)}>
           <BarChart data={outcomes} layout="vertical" margin={{ top: 4, right: 36, left: 8, bottom: 0 }} barCategoryGap="28%">
             <XAxis type="number" hide allowDecimals={false} />
-            <YAxis type="category" dataKey="name" width={130} {...AXIS} tick={{ fill: 'var(--text-2)', fontSize: 13.5, fontWeight: 600 }} />
+            <YAxis type="category" dataKey="name" width={130} {...AXIS} tick={{ fill: 'var(--text-2)', fontSize: 14.5, fontWeight: 700 }} />
             <Tooltip content={<ChartTip />} cursor={{ fill: 'var(--surface-2)' }} />
             <Bar dataKey="Trainees" fill={SERIES[0]} radius={[0, 4, 4, 0]} maxBarSize={22} isAnimationActive={false}>
-              <LabelList dataKey="Trainees" position="right" style={{ fill: 'var(--text)', fontSize: 13, fontWeight: 700 }} />
+              <LabelList dataKey="Trainees" position="right" style={{ fill: 'var(--text)', fontSize: 14, fontWeight: 800 }} />
             </Bar>
           </BarChart>
         </ResponsiveContainer>
@@ -126,11 +126,11 @@ export default function AtAGlance() {
         <ResponsiveContainer width="100%" height={hBarHeight(byFac.length)}>
           <BarChart data={byFac} layout="vertical" margin={{ top: 4, right: 36, left: 8, bottom: 0 }} barCategoryGap="28%">
             <XAxis type="number" hide allowDecimals={false} />
-            <YAxis type="category" dataKey="name" width={90} {...AXIS} tick={{ fill: 'var(--text-2)', fontSize: 13.5, fontWeight: 600 }} />
+            <YAxis type="category" dataKey="name" width={90} {...AXIS} tick={{ fill: 'var(--text-2)', fontSize: 14.5, fontWeight: 700 }} />
             <Tooltip content={<ChartTip />} cursor={{ fill: 'var(--surface-2)' }} />
             {KINDS.map((k, i) => (
               <Bar key={k} dataKey={k} stackId="s" fill={SERIES[i]} stroke="var(--surface)" strokeWidth={2} maxBarSize={22} isAnimationActive={false} radius={i === KINDS.length - 1 ? [0, 4, 4, 0] : 0}>
-                {i === KINDS.length - 1 && <LabelList dataKey="total" position="right" style={{ fill: 'var(--text)', fontSize: 13, fontWeight: 700 }} />}
+                {i === KINDS.length - 1 && <LabelList dataKey="total" position="right" style={{ fill: 'var(--text)', fontSize: 14, fontWeight: 800 }} />}
               </Bar>
             ))}
           </BarChart>
@@ -142,13 +142,13 @@ export default function AtAGlance() {
         <ResponsiveContainer width="100%" height={hBarHeight(flagCats.length)}>
           <BarChart data={flagCats} layout="vertical" margin={{ top: 4, right: 36, left: 8, bottom: 0 }} barGap={2} barCategoryGap="24%">
             <XAxis type="number" hide allowDecimals={false} />
-            <YAxis type="category" dataKey="name" width={130} {...AXIS} tick={{ fill: 'var(--text-2)', fontSize: 13.5, fontWeight: 600 }} />
+            <YAxis type="category" dataKey="name" width={130} {...AXIS} tick={{ fill: 'var(--text-2)', fontSize: 14.5, fontWeight: 700 }} />
             <Tooltip content={<ChartTip />} cursor={{ fill: 'var(--surface-2)' }} />
             <Bar dataKey="Flags" name="All flags" fill={SERIES[0]} radius={[0, 4, 4, 0]} maxBarSize={14} isAnimationActive={false}>
-              <LabelList dataKey="Flags" position="right" style={{ fill: 'var(--text)', fontSize: 12.5, fontWeight: 700 }} />
+              <LabelList dataKey="Flags" position="right" style={{ fill: 'var(--text)', fontSize: 13.5, fontWeight: 800 }} />
             </Bar>
             <Bar dataKey="Open" name="Still open" fill={SERIES[1]} radius={[0, 4, 4, 0]} maxBarSize={14} isAnimationActive={false}>
-              <LabelList dataKey="Open" position="right" style={{ fill: 'var(--text)', fontSize: 12.5, fontWeight: 700 }} />
+              <LabelList dataKey="Open" position="right" style={{ fill: 'var(--text)', fontSize: 13.5, fontWeight: 800 }} />
             </Bar>
           </BarChart>
         </ResponsiveContainer>
@@ -162,7 +162,7 @@ export default function AtAGlance() {
             <YAxis allowDecimals={false} {...AXIS} />
             <Tooltip content={<ChartTip />} cursor={{ fill: 'var(--surface-2)' }} />
             <Bar dataKey="Logs" fill={SERIES[0]} radius={[4, 4, 0, 0]} maxBarSize={28} isAnimationActive={false}>
-              <LabelList dataKey="Logs" position="top" style={{ fill: 'var(--text)', fontSize: 12.5, fontWeight: 700 }} />
+              <LabelList dataKey="Logs" position="top" style={{ fill: 'var(--text)', fontSize: 13.5, fontWeight: 800 }} />
             </Bar>
           </BarChart>
         </ResponsiveContainer>

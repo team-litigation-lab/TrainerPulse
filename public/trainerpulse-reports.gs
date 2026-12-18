@@ -35,11 +35,11 @@ var BRAND = {
   gold: '#f5c451', orange: '#f97316',
   band: '#f4f6fb', line: '#dbe2ef', ink: '#0f1a33', muted: '#c9d3e8',
 };
-var GOOD = ['Present', 'Resolved', 'Done', 'Completed', 'Deployed', 'On Track', 'Closed', 'Retained', 'Graduated', 'Active'];
+var GOOD = ['Present', 'Resolved', 'Done', 'Completed', 'Deployed', 'On Track', 'Closed', 'Retained', 'Graduated', 'Active', 'Improved', 'Slight Improvement', 'Mitigating', 'Planned'];
 var WARN = ['Late', 'Late with Notif', 'Medium', 'In Progress', 'Needs Support', 'Monitoring', 'On Hold', 'Excused', 'Pending', 'Normal',
-  'Early Out - POC Approved', 'Undertime - POC Approved', 'Sick Leave', 'RL', 'Absent with Notif'];
+  'Early Out - POC Approved', 'Undertime - POC Approved', 'Sick Leave', 'RL', 'Absent with Notif', 'Still Observed', 'No Change', 'Stayed the Same', 'Watch'];
 var BAD = ['Absent', 'NCNS', 'High', 'Critical', 'Urgent', 'At Risk', 'Overdue', 'Escalated', 'Open', 'Dropped', 'Terminated',
-  'Undertime - No Approval', 'EOP', 'To Do'];
+  'Undertime - No Approval', 'EOP', 'To Do', 'Declined'];
 
 function doGet() {
   return ContentService.createTextOutput('TrainerPulse reports script is running.');
