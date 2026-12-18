@@ -9,6 +9,9 @@ const Err = ({ msg }: { msg: string }) => (msg ? <div style={{ color: 'var(--bad
 
 /** The only gate: the shared team password. The device then stays signed in until it is signed out in Settings. */
 export function TeamPassword({ onDone }: { onDone: () => void }) {
+  // Trainers sign in with their Training Portal username and password; the team password is for admins.
+  const [mode, setMode] = useState<'portal' | 'team'>('portal');
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -16,9 +19,14 @@ export function TeamPassword({ onDone }: { onDone: () => void }) {
     e.preventDefault();
     setBusy(true);
     setErr('');
-    try { await http('POST', '/api/auth/enter', { password }); onDone(); } catch (x: any) { setErr(x.message); }
+    try {
+      if (mode === 'portal') await http('POST', '/api/auth/portal', { username, password });
+      else await http('POST', '/api/auth/enter', { password });
+      onDone();
+    } catch (x: any) { setErr(x.message); }
     setBusy(false);
   };
+  const flip = () => { setMode(mode === 'portal' ? 'team' : 'portal'); setErr(''); setPassword(''); };
   return (
     <div className="gate-page">
       <form className="card gate-card" onSubmit={submit}>
@@ -26,19 +34,36 @@ export function TeamPassword({ onDone }: { onDone: () => void }) {
           <span className="brand-plate gate"><img src="/lsh-mark.png" alt="LSH" /></span>
           <span className="brand-title dark"><span className="bt-top">Legal Support Help</span><span className="bt-main">TrainerPulse</span></span>
         </div>
-        <label className="field" style={{ marginBottom: 12 }}>
-          <span>Team password</span>
-          <input className="input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" autoFocus required />
-        </label>
+        {mode === 'portal' ? (
+          <>
+            <div className="muted" style={{ marginBottom: 12 }}>Use your Training Portal log in.</div>
+            <label className="field" style={{ marginBottom: 12 }}>
+              <span>Portal Username</span>
+              <input className="input" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" autoFocus required />
+            </label>
+            <label className="field" style={{ marginBottom: 12 }}>
+              <span>Portal Password</span>
+              <input className="input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />
+            </label>
+          </>
+        ) : (
+          <label className="field" style={{ marginBottom: 12 }}>
+            <span>Team password</span>
+            <input className="input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" autoFocus required />
+          </label>
+        )}
         <Err msg={err} />
-        <button className="btn btn-primary" style={{ width: '100%', justifyContent: 'center', padding: 10 }} disabled={busy}>{busy ? 'Unlocking…' : 'Unlock TrainerPulse'}</button>
+        <button className="btn btn-primary" style={{ width: '100%', justifyContent: 'center', padding: 10 }} disabled={busy}>{busy ? 'Signing in…' : 'Sign In'}</button>
+        <button type="button" className="btn btn-ghost btn-sm" style={{ width: '100%', justifyContent: 'center', marginTop: 10 }} onClick={flip}>
+          {mode === 'portal' ? 'Admin? Use the team password' : 'Trainer? Use your Portal log in'}
+        </button>
       </form>
     </div>
   );
 }
 
 export async function signOut() {
-  if (!window.confirm('Sign this device out? The team password will be needed to open TrainerPulse again.')) return;
+  if (!window.confirm('Sign out of TrainerPulse on this device?')) return;
   await http('POST', '/api/auth/logout').catch(() => {});
   window.location.reload();
 }
@@ -78,7 +103,7 @@ export function TeamAccess() {
           {(devices || []).map((d) => (
             <div key={d.id} className="device">
               <MonitorSmartphone size={20} className="faint" />
-              <div className="grow"><b>{d.device || 'Device'}</b> {d.current && <Badge t="good">This device</Badge>}<div className="small muted">Last used {d.last_seen ? relTime(d.last_seen) : '—'}</div></div>
+              <div className="grow"><b>{d.who || 'Device'}</b> <span className="muted">· {d.device || 'Device'}</span> {d.current && <Badge t="good">This device</Badge>}<div className="small muted">Last used {d.last_seen ? relTime(d.last_seen) : '—'}</div></div>
               {!d.current && <button className="btn btn-sm" onClick={() => signOutDevice(d.id, d.device || 'this device')}><LogOut size={13} /> Sign Out</button>}
             </div>
           ))}

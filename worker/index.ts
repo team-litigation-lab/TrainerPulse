@@ -10,7 +10,7 @@ import { ensureSchema, resetAll } from './seed.ts';
 import { getPortalApi, getPortalConfig, getPortalMode } from './services/portalApi.ts';
 import { importDiscordRows } from './discord.ts';
 import { applyAssessments, applyAttendance, applyFeedback, applyTrainees, runSync } from './services/sync.ts';
-import { changeLeadPin, changeTeamPassword, cookieOf, enter, hex, listDevices, revoke, same, sessionOf, setCookie, sha256, setTrainingRate } from './auth.ts';
+import { changeLeadPin, changeTeamPassword, cookieOf, enter, hex, listDevices, revoke, same, sessionOf, setCookie, sha256, portalSignIn, sessionTrainer, setTrainingRate } from './auth.ts';
 
 const SECRET_KEYS = ['portal_api_token', 'portal_webhook_secret', 'discord_sheet_key', 'sheets_report_key', 'google_sa_key'];
 
@@ -119,10 +119,11 @@ async function api(req: Request, env: Env, store: Store, path: string): Promise<
     if (origin && origin !== new URL(req.url).origin) throw new HttpError(403, 'Cross-site request refused');
   }
   if (path === '/api/auth/enter' && m === 'POST') return json({ ok: true }, 200, { 'Set-Cookie': await enter(req, store, await body(req)) });
+  if (path === '/api/auth/portal' && m === 'POST') return json({ ok: true }, 200, { 'Set-Cookie': await portalSignIn(req, store, env, await body(req)) });
 
   // Everything else needs a device that has entered the team password.
   const session = await sessionOf(req, env, store);
-  if (!session) throw new HttpError(401, 'Enter the team password.', { code: 'signin' });
+  if (!session) throw new HttpError(401, 'Sign in to TrainerPulse.', { code: 'signin', portal: !!env.PORTAL_DB });
   if (path === '/api/auth/logout' && m === 'POST') {
     await store.db.prepare('DELETE FROM team_sessions WHERE token_hash = ?').bind(session).run();
     return json({ ok: true }, 200, { 'Set-Cookie': setCookie('', 0) });
@@ -138,7 +139,7 @@ async function api(req: Request, env: Env, store: Store, path: string): Promise<
   if (path === '/api/bootstrap' && m === 'GET') {
     // Renew the cookie on every visit so a signed-in device never runs out on its own.
     const token = cookieOf(req);
-    return json(await bootstrap(env, store), 200, session !== 'dev' && token ? { 'Set-Cookie': setCookie(token) } : {});
+    return json({ ...(await bootstrap(env, store)), signed_in_as: await sessionTrainer(store, session) }, 200, session !== 'dev' && token ? { 'Set-Cookie': setCookie(token) } : {});
   }
 
   if (path === '/api/settings' && m === 'PUT') {

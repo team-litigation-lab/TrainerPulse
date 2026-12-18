@@ -91,12 +91,16 @@ function Shell() {
           {NAV2.map((n) => item(n))}
         </nav>
         <div className="sidebar-foot">
+          {s.db.signed_in_as ? (
+            <div className="grow"><div className="small faint">Signed in as</div><b>{s.db.trainers.find((t) => t.id === s.me)?.name || 'Trainer'}</b></div>
+          ) : (<>
           <div className="small faint" style={{ width: '100%' }} >Viewing as:</div>
           <div className="grow">
             <select className="input sm" style={{ width: '100%' }} value={s.me} onChange={(e) => s.setMe(Number(e.target.value))} aria-label="Viewing as trainer">
               {activeTrainers(s.db).map((t) => <option key={t.id} value={t.id}>{t.name} — {t.role}</option>)}
             </select>
           </div>
+          </>)}
           <button className="icon-btn" onClick={s.toggleTheme} title="Toggle dark / light mode" aria-label="Toggle dark / light mode">
             {s.theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
           </button>
