@@ -13,7 +13,7 @@ export interface Env {
 }
 export type Row = Record<string, any>;
 
-export const SCHEMA_VERSION = '9';
+export const SCHEMA_VERSION = '10';
 export const DDL = `
 CREATE TABLE IF NOT EXISTS trainers (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -33,6 +33,7 @@ CREATE TABLE IF NOT EXISTS daily_pulse_updates (
   target_date TEXT NOT NULL,
   is_pinned INTEGER DEFAULT 0,
   is_resolved INTEGER DEFAULT 0,
+  text_color TEXT,
   created_at TEXT DEFAULT (datetime('now'))
 );
 CREATE TABLE IF NOT EXISTS cohorts (

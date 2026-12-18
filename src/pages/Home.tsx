@@ -50,7 +50,7 @@ export default function Home() {
 
   const Note = ({ u }: { u: Row }) => (
     <div className={`pulse-note ${u.is_pinned ? 'pinned' : ''} ${u.is_resolved ? 'resolved' : ''}`}>
-      <div className="txt">{u.content}</div>
+      <div className={`txt ${u.text_color ? `tc-${String(u.text_color).toLowerCase()}` : ''}`}>{u.content}</div>
       <div className="row between" style={{ marginTop: 6 }}>
         <span className="row small muted"><Avatar name={trainerName(db, u.author_trainer_id)} color={byId(db.trainers, u.author_trainer_id)?.color_code} /> {trainerName(db, u.author_trainer_id)} · {fmtDate(u.target_date)}</span>
         <span className="row" style={{ gap: 0 }}>
