@@ -1,91 +1,131 @@
 import { useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Pencil, Plus } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Circle, CircleCheck, Flame, ListTodo, Loader, OctagonAlert, Pencil, Plus, Users } from 'lucide-react';
 import { useStore } from '../store';
 import { Avatar, Badge, Empty, Seg } from '../components/ui';
 import { TASK_STATUSES } from '../components/forms';
-import { activeTrainers, byId, catOf, matt, SCHEDULE_CATS, trainerName, type Row } from '../lib/metrics';
-import { addDays, fmtDate, fmtDow, fmtTime, parseDate, startOfWeek, todayStr } from '../lib/util';
+import { activeTrainers, byId, catOf, SCHEDULE_CATS, trainerName, type Row } from '../lib/metrics';
+import { addDays, fmtDate, fmtDow, fmtTime, initials, parseDate, startOfWeek, todayStr } from '../lib/util';
 
 /** Dept. Tasks: delegate and track the department's tasks. */
 export default function Operations() {
-  const s = useStore();
-  return (
-    <>
-      <div className="page-head">
-        <div>
-          <div className="eyebrow">Team</div>
-          <h1>Dept. Tasks</h1>
-        </div>
-        <div className="row">
-          <button className="btn btn-primary" onClick={() => s.openForm('task')}><Plus size={14} /> New Task</button>
-        </div>
-      </div>
-      <Tasks />
-    </>
-  );
-}
-
-/** Trainer Schedule: the whole training team's calendar in one place. */
-export function TrainerSchedule() {
-  const s = useStore();
-  return (
-    <>
-      <div className="page-head">
-        <div>
-          <div className="eyebrow">Team</div>
-          <h1>Trainer Schedule</h1>
-        </div>
-        <div className="row">
-          <button className="btn btn-primary" onClick={() => s.openForm('event')}><Plus size={14} /> New Schedule Block</button>
-        </div>
-      </div>
-      <Schedule />
-    </>
-  );
+  return <Tasks />;
 }
 
 const PRI: Record<string, number> = { Urgent: 0, High: 1, Normal: 2 };
+const COL: Record<string, { icon: typeof Circle; cls: string; hint: string }> = {
+  'To Do': { icon: Circle, cls: 'todo', hint: 'Nothing waiting. Add a task to get started.' },
+  'In Progress': { icon: Loader, cls: 'doing', hint: 'Drag a task here when work starts.' },
+  Blocked: { icon: OctagonAlert, cls: 'blocked', hint: 'Nothing is stuck.' },
+  Done: { icon: CircleCheck, cls: 'done', hint: 'Finished tasks land here.' },
+};
+const dayDiff = (a: string, b: string) => Math.round((parseDate(a).getTime() - parseDate(b).getTime()) / 864e5);
 
 function Tasks() {
   const s = useStore();
   const { db } = s;
-  const [view, setView] = useState<'Kanban' | 'Table'>('Kanban');
-  const [who, setWho] = useState('');
+  const [view, setView] = useState<'Board' | 'Table'>('Board');
+  const [who, setWho] = useState(0);
   const [over, setOver] = useState('');
   const today = todayStr();
-  const lead = matt(db);
-  const tasks = db.tasks.filter((t) => !who || t.assigned_to_id === Number(who)).sort((a, b) => PRI[a.priority] - PRI[b.priority] || (a.due_date || '').localeCompare(b.due_date || ''));
+  const weekEnd = addDays(startOfWeek(today), 6);
+  const trainers = activeTrainers(db);
+  const all = db.tasks;
+  const tasks = all.filter((t) => !who || t.assigned_to_id === who).sort((a, b) => PRI[a.priority] - PRI[b.priority] || (a.due_date || '9').localeCompare(b.due_date || '9'));
+  const open = tasks.filter((t) => t.status !== 'Done');
+  const overdue = open.filter((t) => t.due_date && t.due_date < today).length;
+  const dueToday = open.filter((t) => t.due_date === today).length;
+  const urgent = open.filter((t) => t.priority === 'Urgent').length;
+  const doneN = tasks.filter((t) => t.status === 'Done').length;
   const move = (id: number, status: string) => {
     const t = byId(db.tasks, id);
     if (t && t.status !== status) s.update('tasks', id, { status }, { toast: `Moved to ${status}` });
   };
-  const due = (t: Row) => <span className="small muted nowrap">Due {fmtDate(t.due_date)} {t.status !== 'Done' && t.due_date < today && <Badge t="bad">Overdue</Badge>}</span>;
+  const add = (status = 'To Do') => s.openForm('task', { status, ...(who ? { assigned_to_id: who } : {}) });
+  const due = (t: Row) => {
+    if (!t.due_date) return <span className="due">No due date</span>;
+    if (t.status === 'Done') return <span className="due">{fmtDate(t.due_date)}</span>;
+    const d = dayDiff(t.due_date, today);
+    return d < 0 ? <span className="due bad">Overdue {-d}d</span> : d === 0 ? <span className="due warn">Due today</span> : d === 1 ? <span className="due info">Tomorrow</span> : <span className="due">{fmtDate(t.due_date)}</span>;
+  };
 
   return (
     <>
-      <div className="row wrap mb">
-        <Seg options={['Kanban', 'Table'] as const} value={view} onChange={setView} />
-        <select className="input sm" value={who} onChange={(e) => setWho(e.target.value)} aria-label="Filter by assignee"><option value="">All assignees</option>{activeTrainers(db).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
+      <div className="ws-hero">
+        <div className="ws-hero-top">
+          <span className="ws-avatar home-mark"><ListTodo size={30} /></span>
+          <div className="grow">
+            <div className="ws-eyebrow">Team · {fmtDate(today, { weekday: 'long', month: 'long', day: 'numeric' })}</div>
+            <h1>Department Tasks</h1>
+            <div className="ws-role">{open.length} open{who ? ` for ${trainerName(db, who)}` : ' across the team'} · {open.filter((t) => t.due_date && t.due_date <= weekEnd).length} due this week</div>
+          </div>
+          <div className="ws-actions">
+            <button className="btn ws-gold" onClick={() => add()}><Plus size={16} /> New Task</button>
+          </div>
+        </div>
+        <div className="ws-stats">
+          <div className="ws-stat"><div className="ws-stat-n">{open.length}</div><div className="ws-stat-l">Open</div></div>
+          <div className={`ws-stat ${dueToday ? 'warn' : ''}`}><div className="ws-stat-n">{dueToday}</div><div className="ws-stat-l">Due Today</div></div>
+          <div className={`ws-stat ${overdue ? 'bad' : 'good'}`}><div className="ws-stat-n">{overdue}</div><div className="ws-stat-l">Overdue</div></div>
+          <div className={`ws-stat ${urgent ? 'bad' : ''}`}><div className="ws-stat-n">{urgent}</div><div className="ws-stat-l">Urgent</div></div>
+          <div className="ws-stat">
+            <div className="ws-stat-n">{doneN}<small>/{tasks.length}</small></div>
+            <div className="ws-stat-l">Done</div>
+            <div className="ws-meter"><i style={{ width: `${tasks.length ? (doneN / tasks.length) * 100 : 0}%` }} /></div>
+          </div>
+        </div>
       </div>
-      {view === 'Kanban' ? (
+
+      <div className="team-load mb">
+        <button className={`load-card ${!who ? 'on' : ''}`} onClick={() => setWho(0)}>
+          <span className="tr-avatar"><Users size={18} /></span>
+          <span className="grow"><b>Everyone</b><span className="small faint">{all.filter((t) => t.status !== 'Done').length} open</span></span>
+        </button>
+        {trainers.map((t) => {
+          const mine = all.filter((x) => x.assigned_to_id === t.id);
+          const o = mine.filter((x) => x.status !== 'Done');
+          const late = o.filter((x) => x.due_date && x.due_date < today).length;
+          return (
+            <button key={t.id} className={`load-card ${who === t.id ? 'on' : ''}`} style={{ ['--me' as any]: t.color_code || '#e8b54a' }} onClick={() => setWho(who === t.id ? 0 : t.id)}>
+              <span className="tr-avatar">{initials(t.name)}</span>
+              <span className="grow" style={{ minWidth: 0 }}>
+                <b>{t.name}</b>
+                <span className="small faint">{o.length} open{late ? <> · <span style={{ color: 'var(--bad)', fontWeight: 800 }}>{late} overdue</span></> : ''}</span>
+                <span className="load-bar">{TASK_STATUSES.map((st) => { const n = mine.filter((x) => x.status === st).length; return n ? <i key={st} className={COL[st].cls} style={{ flex: n }} title={`${n} ${st}`} /> : null; })}</span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="row wrap mb">
+        <Seg options={['Board', 'Table'] as const} value={view} onChange={setView} />
+        <span className="grow" />
+        <span className="small faint">Drag a card between columns to change its status</span>
+      </div>
+
+      {view === 'Board' ? (
         <div className="kanban">
           {TASK_STATUSES.map((st) => {
             const list = tasks.filter((t) => t.status === st);
+            const C = COL[st];
             return (
-              <div key={st} className={`kan-col ${over === st ? 'over' : ''}`} onDragOver={(e) => { e.preventDefault(); setOver(st); }} onDragLeave={() => setOver('')} onDrop={(e) => { setOver(''); move(Number(e.dataTransfer.getData('text/task')), st); }}>
-                <div className="row between"><b>{st}</b><span className="badge">{list.length}</span></div>
-                {!list.length && <div className="empty small">Drop a task here</div>}
-                {list.map((t) => (
-                  <div key={t.id} className={`kan-card ${t.priority === 'Urgent' ? 'urgent' : ''}`} draggable onDragStart={(e) => e.dataTransfer.setData('text/task', String(t.id))} onClick={() => s.openForm('task', t)}>
-                    <div className="row between"><Badge t={t.priority === 'Normal' ? '' : undefined}>{t.priority}</Badge>{due(t)}</div>
-                    <div className="strong" style={{ margin: '6px 0 2px' }}>{t.title}</div>
-                    {t.description && <div className="small muted clamp">{t.description}</div>}
-                    <div className="row between" style={{ marginTop: 8 }}>
-                      <span className="row small"><Avatar name={trainerName(db, t.assigned_to_id)} color={byId(db.trainers, t.assigned_to_id)?.color_code} /> {trainerName(db, t.assigned_to_id)}</span>
-                      <span className="small faint">by {trainerName(db, t.assigned_by_id)}</span>
+              <div key={st} className={`kan-col ${C.cls} ${over === st ? 'over' : ''}`} onDragOver={(e) => { e.preventDefault(); setOver(st); }} onDragLeave={() => setOver('')} onDrop={(e) => { setOver(''); move(Number(e.dataTransfer.getData('text/task')), st); }}>
+                <div className="kan-head"><C.icon size={17} /><b className="grow">{st}</b><span className="ws-count">{list.length}</span><button className="icon-btn" title={`Add to ${st}`} onClick={() => add(st)}><Plus size={15} /></button></div>
+                {!list.length && <div className="kan-empty"><C.icon size={26} /><span>{C.hint}</span>{st === 'To Do' && <button className="btn btn-sm" onClick={() => add()}><Plus size={13} /> Add Task</button>}</div>}
+                {list.map((t) => {
+                  const tr = byId(db.trainers, t.assigned_to_id);
+                  return (
+                    <div key={t.id} className={`kan-card p-${String(t.priority || 'Normal').toLowerCase()}`} draggable onDragStart={(e) => e.dataTransfer.setData('text/task', String(t.id))} onClick={() => s.openForm('task', t)}>
+                      <div className="row between">{t.priority !== 'Normal' ? <span className={`prio ${t.priority === 'Urgent' ? 'bad' : 'warn'}`}>{t.priority === 'Urgent' && <Flame size={12} />}{t.priority}</span> : <span />}{due(t)}</div>
+                      <div className="kan-title">{t.title}</div>
+                      {t.description && <div className="small muted clamp">{t.description}</div>}
+                      <div className="kan-foot">
+                        <span className="row small"><span className="mini-av" style={{ background: tr?.color_code || '#1d3f86' }}>{initials(tr?.name || '?')}</span><b>{tr?.name || 'Unassigned'}</b></span>
+                        <span className="small faint">from {trainerName(db, t.assigned_by_id)}</span>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             );
           })}
