@@ -11,7 +11,7 @@ export interface Env {
 }
 export type Row = Record<string, any>;
 
-export const SCHEMA_VERSION = '5';
+export const SCHEMA_VERSION = '6';
 export const DDL = `
 CREATE TABLE IF NOT EXISTS trainers (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -41,7 +41,8 @@ CREATE TABLE IF NOT EXISTS cohorts (
   start_date TEXT,
   end_date TEXT,
   status TEXT DEFAULT 'Active',
-  lead_trainer_id INTEGER REFERENCES trainers(id) ON DELETE SET NULL
+  lead_trainer_id INTEGER REFERENCES trainers(id) ON DELETE SET NULL,
+  schedule TEXT
 );
 CREATE TABLE IF NOT EXISTS trainees (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -60,7 +61,10 @@ CREATE TABLE IF NOT EXISTS trainees (
   last_synced_at TEXT,
   discord_name TEXT,
   outcome TEXT,
-  turnover_reason TEXT
+  turnover_reason TEXT,
+  exit_type TEXT,
+  exit_date TEXT,
+  exit_stage TEXT
 );
 CREATE TABLE IF NOT EXISTS attendance_records (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

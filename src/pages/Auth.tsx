@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { KeyRound, LogOut, MonitorSmartphone } from 'lucide-react';
 import { http, useStore } from '../store';
-import { Badge } from '../components/ui';
+import { Badge, Modal } from '../components/ui';
 import { relTime } from '../lib/util';
 import type { Row } from '../lib/metrics';
 
@@ -46,83 +46,86 @@ export const SignOutButton = () => (
   <button className="icon-btn" onClick={signOut} title="Sign this device out" aria-label="Sign this device out"><LogOut size={16} /></button>
 );
 
-/** Portal Sync & Settings: signed-in devices (sign any of them out) and the team password. */
+/** Portal Sync & Settings: who is signed in, plus two buttons to change the password or the Lead PIN. */
 export function TeamAccess() {
   const s = useStore();
   const [devices, setDevices] = useState<Row[] | null>(null);
-  const [pw, setPw] = useState<Row>({ pin: '', password: '', confirm: '' });
-  const [pinF, setPinF] = useState<Row>({ current: '', pin: '', confirm: '' });
-  const [pinErr, setPinErr] = useState('');
-  const [err, setErr] = useState('');
-  useEffect(() => { http<Row[]>('GET', '/api/auth/devices').then(setDevices).catch((e) => setErr(e.message)); }, []);
+  const [dialog, setDialog] = useState<'' | 'password' | 'pin'>('');
+  useEffect(() => { http<Row[]>('GET', '/api/auth/devices').then(setDevices).catch(() => setDevices([])); }, []);
 
   const signOutDevice = async (device: string, label: string) => {
     const pin = window.prompt(`Sign out ${label}?\n\nEnter the Lead PIN to confirm:`);
     if (!pin) return;
     try { setDevices(await http<Row[]>('POST', '/api/auth/revoke', { device, pin })); s.toast('Signed out'); } catch (x: any) { s.toast(x.message, 'error'); }
   };
-  const change = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setErr('');
-    if (pw.password !== pw.confirm) return setErr('The two new passwords are different.');
-    try {
-      await http('POST', '/api/auth/team-password', { pin: pw.pin, password: pw.password });
-      setPw({ pin: '', password: '', confirm: '' });
-      setDevices(await http<Row[]>('GET', '/api/auth/devices'));
-      s.toast('Team password changed. Every other device is signed out.');
-    } catch (x: any) { setErr(x.message); }
-  };
-  const changePin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setPinErr('');
-    if (pinF.pin !== pinF.confirm) return setPinErr('The two new PINs are different.');
-    try { await http('POST', '/api/auth/lead-pin', { current: pinF.current, pin: pinF.pin }); setPinF({ current: '', pin: '', confirm: '' }); s.toast('Lead PIN changed'); } catch (x: any) { setPinErr(x.message); }
-  };
   const others = (devices || []).filter((d) => !d.current).length;
 
   return (
     <div className="card mb">
-      <div className="card-head"><h2><MonitorSmartphone size={17} /> Team access</h2></div>
-      <div className="card-body">
-        <div className="section-head row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
-          <b>Signed-in devices</b>
-          {others > 0 && <button className="btn btn-sm" onClick={() => signOutDevice('others', `all ${others} other device(s)`)}>Revoke All Others</button>}
-        </div>
-        <div className="table-wrap mb">
-          <table className="table">
-            <thead><tr><th>Device</th><th>Signed in</th><th>Last used</th><th /></tr></thead>
-            <tbody>
-              {(devices || []).map((d) => (
-                <tr key={d.id}>
-                  <td><b>{d.device || 'Device'}</b> {d.current && <Badge t="good">This device</Badge>}</td>
-                  <td>{d.created_at ? new Date(d.created_at).toLocaleString() : '—'}</td>
-                  <td className="muted">{d.last_seen ? relTime(d.last_seen) : '—'}</td>
-                  <td className="nowrap">{!d.current && <button className="btn btn-sm" onClick={() => signOutDevice(d.id, d.device || 'this device')}>Revoke</button>}</td>
-                </tr>
-              ))}
-              {devices && !devices.length && <tr><td colSpan={4} className="muted">No devices signed in (sign-in is off on this test server).</td></tr>}
-            </tbody>
-          </table>
-        </div>
-
-        <div className="section-head" style={{ marginBottom: 8 }}><b><KeyRound size={15} /> Change the team password</b></div>
-        <form onSubmit={change} className="form-grid">
-          <label className="field"><span>Lead PIN</span><input className="input" type="password" inputMode="numeric" value={pw.pin} onChange={(e) => setPw({ ...pw, pin: e.target.value })} autoComplete="off" required /></label>
-          <label className="field"><span>New password (10+ characters)</span><input className="input" type="password" value={pw.password} onChange={(e) => setPw({ ...pw, password: e.target.value })} autoComplete="new-password" required /></label>
-          <label className="field"><span>New password again</span><input className="input" type="password" value={pw.confirm} onChange={(e) => setPw({ ...pw, confirm: e.target.value })} autoComplete="new-password" required /></label>
-          {err && <div className="full" style={{ color: 'var(--bad)', fontWeight: 600 }}>{err}</div>}
-          <div className="full"><button className="btn btn-primary">Update Password</button></div>
-        </form>
-
-        <div className="section-head" style={{ margin: '22px 0 8px' }}><b><KeyRound size={15} /> Change the Lead PIN</b></div>
-        <form onSubmit={changePin} className="form-grid">
-          <label className="field"><span>Current Lead PIN</span><input className="input" type="password" inputMode="numeric" value={pinF.current} onChange={(e) => setPinF({ ...pinF, current: e.target.value })} autoComplete="off" required /></label>
-          <label className="field"><span>New Lead PIN (8–12 digits)</span><input className="input" type="password" inputMode="numeric" value={pinF.pin} onChange={(e) => setPinF({ ...pinF, pin: e.target.value })} autoComplete="off" required /></label>
-          <label className="field"><span>New Lead PIN again</span><input className="input" type="password" inputMode="numeric" value={pinF.confirm} onChange={(e) => setPinF({ ...pinF, confirm: e.target.value })} autoComplete="off" required /></label>
-          {pinErr && <div className="full" style={{ color: 'var(--bad)', fontWeight: 600 }}>{pinErr}</div>}
-          <div className="full"><button className="btn btn-primary">Update PIN</button></div>
-        </form>
+      <div className="card-head">
+        <h2><MonitorSmartphone size={17} /> Team Access</h2>
+        <span className="row">
+          <button className="btn btn-sm" onClick={() => setDialog('password')}><KeyRound size={14} /> Change Password</button>
+          <button className="btn btn-sm" onClick={() => setDialog('pin')}><KeyRound size={14} /> Change Lead PIN</button>
+        </span>
       </div>
+      <div className="card-body">
+        <div className="row between mb">
+          <b>{devices ? `${devices.length} device${devices.length === 1 ? '' : 's'} signed in` : 'Loading…'}</b>
+          {others > 0 && <button className="btn btn-sm" onClick={() => signOutDevice('others', `all ${others} other device(s)`)}>Sign Out All Others</button>}
+        </div>
+        <div className="device-list">
+          {(devices || []).map((d) => (
+            <div key={d.id} className="device">
+              <MonitorSmartphone size={20} className="faint" />
+              <div className="grow"><b>{d.device || 'Device'}</b> {d.current && <Badge t="good">This device</Badge>}<div className="small muted">Last used {d.last_seen ? relTime(d.last_seen) : '—'}</div></div>
+              {!d.current && <button className="btn btn-sm" onClick={() => signOutDevice(d.id, d.device || 'this device')}><LogOut size={13} /> Sign Out</button>}
+            </div>
+          ))}
+          {devices && !devices.length && <div className="muted">No devices signed in.</div>}
+        </div>
+      </div>
+      {dialog && <ChangeSecret kind={dialog} onClose={() => setDialog('')} onDone={async () => { setDialog(''); setDevices(await http<Row[]>('GET', '/api/auth/devices').catch(() => [])); }} />}
     </div>
+  );
+}
+
+/** One small dialog for either secret: the Lead PIN to approve, then the new value (with a show toggle instead of typing it twice). */
+function ChangeSecret({ kind, onClose, onDone }: { kind: 'password' | 'pin'; onClose: () => void; onDone: () => void }) {
+  const s = useStore();
+  const [pin, setPin] = useState('');
+  const [next, setNext] = useState('');
+  const [show, setShow] = useState(false);
+  const [err, setErr] = useState('');
+  const isPw = kind === 'password';
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErr('');
+    try {
+      if (isPw) await http('POST', '/api/auth/team-password', { pin, password: next });
+      else await http('POST', '/api/auth/lead-pin', { current: pin, pin: next });
+      s.toast(isPw ? 'Team password changed. Other devices must sign in again.' : 'Lead PIN changed');
+      onDone();
+    } catch (x: any) { setErr(x.message); }
+  };
+  return (
+    <Modal title={isPw ? 'Change Team Password' : 'Change Lead PIN'} onClose={onClose}>
+      <form className="modal-body" onSubmit={submit}>
+        <label className="field mb"><span>Current Lead PIN</span><input className="input" type="password" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value)} autoComplete="off" autoFocus required /></label>
+        <label className="field mb">
+          <span>{isPw ? 'New team password (10+ characters)' : 'New Lead PIN (8–12 digits)'}</span>
+          <span className="row" style={{ flexWrap: 'nowrap' }}>
+            <input className="input" type={show ? 'text' : 'password'} inputMode={isPw ? undefined : 'numeric'} value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" required />
+            <button type="button" className="btn" onClick={() => setShow(!show)}>{show ? 'Hide' : 'Show'}</button>
+          </span>
+        </label>
+        {isPw && <p className="small muted">Every other device will need the new password.</p>}
+        <Err msg={err} />
+        <div className="row" style={{ justifyContent: 'flex-end' }}>
+          <button type="button" className="btn" onClick={onClose}>Cancel</button>
+          <button className="btn btn-primary">{isPw ? 'Save Password' : 'Save PIN'}</button>
+        </div>
+      </form>
+    </Modal>
   );
 }

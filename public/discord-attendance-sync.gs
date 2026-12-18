@@ -6,19 +6,20 @@
    TrainerPulse keeps trainees only (names that match a trainee); staff
    rows are ignored.
 
-   Set up (once, in your own Google account):
-     1. Go to https://script.google.com → New project. Paste this whole
-        file in place of what's there. Click 💾 Save.
-     2. In TrainerPulse → Portal Sync & Settings → Discord attendance sheet,
-        click "Generate sheet key" and copy the key.
-     3. Here: ⚙ Project Settings → Script properties → Add script property:
-          Property  TRAINERPULSE_KEY   Value  <the key>
-     4. Back in the editor, choose the function "setUp" and click ▶ Run.
-        Allow the permissions Google asks for (read the sheet, connect to
-        TrainerPulse, run on its own). It syncs now, then every 15 minutes.
+   Set up (once, signed in to a Google account that can open the sheet):
+     1. In TrainerPulse → Attendance → Turn On Auto-Sync, click
+        "Create Key & Copy Script". The copied script has the key built in.
+     2. Go to https://script.google.com → New project. Select everything
+        in the editor, paste, and click 💾 Save.
+     3. Choose the function "setUp" and click ▶ Run. Allow the permissions
+        Google asks for (read the sheet, connect to TrainerPulse, run on its
+        own). It syncs now, then every 15 minutes.
+   (Using this file without the button? Put the sheet key from TrainerPulse
+   in KEY below, or in a script property named TRAINERPULSE_KEY.)
    "syncNow" syncs at any time; "stopSync" turns the 15-minute sync off.
    The Executions page (left bar) shows each run and what TrainerPulse said.
    ============================================================ */
+var KEY = '';                          // filled in by "Create Key & Copy Script"
 var SHEET_ID = '1s2919BfaxPvt3y5EeEfuxJeWpvn2Z0NVoo_tAXOfNOs';
 var SHEET_GID = 564695155;              // the tab (the #gid= in the sheet's link)
 var TRAINERPULSE_URL = 'https://trainerpulse.legalsupporthelp.workers.dev/api/hooks/discord-attendance';
@@ -44,8 +45,8 @@ function stopSync() {
 }
 
 function syncNow() {
-  var key = PropertiesService.getScriptProperties().getProperty('TRAINERPULSE_KEY');
-  if (!key) throw new Error('Add the TRAINERPULSE_KEY script property first (⚙ Project Settings → Script properties).');
+  var key = KEY || PropertiesService.getScriptProperties().getProperty('TRAINERPULSE_KEY');
+  if (!key) throw new Error('No key: use "Create Key & Copy Script" in TrainerPulse → Attendance, or add the TRAINERPULSE_KEY script property.');
   var ss = SpreadsheetApp.openById(SHEET_ID);
   var sh = ss.getSheets().filter(function (s) { return s.getSheetId() === SHEET_GID; })[0] || ss.getSheets()[0];
   var tz = ss.getSpreadsheetTimeZone();
