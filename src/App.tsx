@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  BarChart3, CalendarCheck, CalendarRange, CalendarDays, CheckCircle2, ChevronDown, ClipboardList, Flag, Home as HomeIcon, Link2, Menu, MessageSquareText, Moon, Plus, RefreshCw, Search, Settings2, Sun, TriangleAlert, UserPlus, Users,
-} from 'lucide-react';
+  BarChart3, CalendarCheck, CalendarRange, CalendarDays, CheckCircle2, ChevronDown, ClipboardList, Flag, Home as HomeIcon, Link2, Menu, MessageSquareText, Moon, Plus, RefreshCw, Search, Settings2, Sun, TriangleAlert, UserPlus, Users, FileText } from 'lucide-react';
 import { StoreProvider, useStore, type Toast } from './store';
 import { FormHost } from './components/forms';
 import { SignOutButton } from './pages/Auth';
@@ -18,6 +17,7 @@ import Analytics from './pages/Analytics';
 import Links from './pages/Links';
 import Portal from './pages/Portal';
 import Roadmap from './pages/Roadmap';
+import YearEnd from './pages/YearEnd';
 
 const NAV = [
   ['/home', 'Home', HomeIcon],
@@ -29,6 +29,7 @@ const NAV = [
 ] as const;
 const NAV2 = [
   ['/analytics', 'YTD Analytics & Reports', BarChart3],
+  ['/year-end', 'Year-End Report', FileText],
   ['/links', 'Common Links', Link2],
   ['/portal', 'Portal Sync & Settings', Settings2],
 ] as const;
@@ -118,6 +119,7 @@ function Shell() {
           {page === 'roadmap' && <Roadmap />}
           {page === 'workspace' && <Workspace trainerId={Number(s.route.split('/')[2])} />}
           {page === 'analytics' && <Analytics />}
+          {page === 'year-end' && <YearEnd />}
           {page === 'links' && <Links />}
           {page === 'portal' && <Portal />}
         </main>

@@ -5,6 +5,7 @@ import { activeTrainers, type DB, type Row } from '../lib/metrics';
 import { addDays, todayStr } from '../lib/util';
 import { Modal } from './ui';
 import { ORG_STATUSES, statusOfOrg } from '../lib/attendance';
+import { METRICS, OUTCOMES, RATING_AREAS, SECTIONS, TURNOVER_REASONS, type SectionKey } from '../lib/yearEnd';
 
 type Opt = { value: any; label: string };
 type Field = {
@@ -259,6 +260,8 @@ export const FORMS: Record<string, FormDef> = {
       { name: 'deployment_status', label: 'Deployment Status', type: 'select', required: true, options: () => ['In Training', 'Graduated', 'Deployed', 'Dropped/Attrited'] },
       { name: 'deployment_date', label: 'Deployment Date', type: 'date' },
       { name: 'retained_90_days', label: 'Retained 90 days?', type: 'select', options: () => [none('— Not yet known —'), { value: 1, label: 'Yes' }, { value: 0, label: 'No' }] },
+      { name: 'outcome', label: 'Year-End Outcome', type: 'select', options: () => [none('— From deployment status —'), ...OUTCOMES] },
+      { name: 'turnover_reason', label: 'Reason for Leaving', type: 'select', options: () => [none('—'), ...TURNOVER_REASONS] },
     ],
     defaults: (s) => ({ overall_status: 'On Track', deployment_status: 'In Training', cohort_id: s.filters.cohortId === 'all' ? '' : s.filters.cohortId }),
     validate: (r) => (r.deployment_status === 'Deployed' && !r.deployment_date ? 'Add a deployment date for deployed trainees' : null),
@@ -307,6 +310,45 @@ export const FORMS: Record<string, FormDef> = {
       { name: 'is_done', label: 'Done', type: 'checkbox' },
     ],
     defaults: (s) => ({ trainer_id: s.me }),
+  },
+  outcomeStat: {
+    table: 'outcome_stats', noun: 'Quarter Figures',
+    fields: [
+      { name: 'year', label: 'Year', type: 'number', required: true, min: 2015, max: 2100 },
+      { name: 'quarter', label: 'Quarter', type: 'select', required: true, options: () => [1, 2, 3, 4].map((q) => ({ value: q, label: `Q${q}` })) },
+      ...METRICS.map((m): Field => ({ name: m.key, label: m.label, type: 'number', min: 0, step: 1 })),
+      { name: 'reasons', label: 'Turnover Reasons', type: 'textarea', full: true, placeholder: 'Performance issues, personal and health problems, …' },
+      { name: 'notes', label: 'Notes', type: 'textarea', full: true },
+    ],
+    validate: (r) => {
+      const left = ['retained', 'still_training', 'resigned_after', 'vlf', 'end_of_project', 'resigned_before', 'transferred'].reduce((a, k) => a + (Number(r[k]) || 0), 0);
+      return left > (Number(r.endorsed) || 0) ? `The outcomes add up to ${left}, more than the ${r.endorsed || 0} endorsed to training` : null;
+    },
+  },
+  reportItem: {
+    table: 'report_items', noun: 'Report Entry',
+    fields: [
+      { name: 'section', label: 'Section', type: 'select', required: true, options: () => Object.entries(SECTIONS).map(([k, v]) => ({ value: k, label: v.label })) },
+      { name: 'year', label: 'Year', type: 'number', required: true, min: 2015, max: 2100 },
+      { name: 'title', label: 'Title', required: true, full: true, placeholder: 'e.g. Transition to Discord' },
+      { name: 'focus', label: 'Summary / Trend', full: true, placeholder: 'One line, e.g. Improved from 76% → 78.2%' },
+      { name: 'detail', label: 'Details / Challenge', type: 'textarea', full: true },
+      { name: 'action', label: 'Action Plan / Solution', type: 'textarea', full: true },
+      { name: 'status', label: 'Status', type: 'select', options: (_db, row) => [none('—'), ...(SECTIONS[row.section as SectionKey]?.statuses || [])] },
+      { name: 'owner_id', label: 'Owner', type: 'select', options: (db) => [none('— Department —'), ...trainers(db)] },
+    ],
+    defaults: () => ({ year: new Date().getFullYear(), section: 'Challenge', status: 'Open' }),
+    onChange: (row, name) => (name === 'section' ? { ...row, status: SECTIONS[row.section as SectionKey]?.statuses[0] || '' } : row),
+  },
+  rating: {
+    table: 'excellence_ratings', noun: 'Rating',
+    fields: [
+      { name: 'year', label: 'Year', type: 'number', required: true, min: 2015, max: 2100 },
+      { name: 'area', label: 'Area', type: 'select', required: true, options: () => RATING_AREAS },
+      { name: 'metric', label: 'Metric', required: true, placeholder: 'e.g. Knowledgeable' },
+      { name: 'pct', label: '% Excellent', type: 'number', required: true, min: 0, max: 100, step: 0.1 },
+    ],
+    defaults: () => ({ year: new Date().getFullYear(), area: 'Trainer Effectiveness' }),
   },
   competency: {
     table: 'competency_scores', noun: 'Competency Score',
