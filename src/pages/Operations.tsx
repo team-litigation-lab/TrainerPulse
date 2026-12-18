@@ -124,7 +124,23 @@ const H0 = 7, H1 = 19, SLOT = 24; // 30-minute slots, 24px tall
 const mins = (dt: string) => Number(dt.slice(11, 13)) * 60 + Number(dt.slice(14, 16));
 const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 
-function Schedule() {
+/** Roadmap sessions with times, as blocks on their facilitators' calendars (weekdays only). */
+function roadmapBlocks(db: Row): Row[] {
+  const out: Row[] = [];
+  for (const r of db.roadmap_entries || []) {
+    if (r.status === 'Cancelled' || !r.start_time || !r.end_time) continue;
+    const who = [r.facilitator_id, r.co_facilitator_id].filter(Boolean);
+    const end = r.end_date || r.start_date;
+    for (let d = r.start_date, n = 0; d <= end && n < 120; d = addDays(d, 1), n++) {
+      const wd = parseDate(d).getDay();
+      if (wd === 0 || wd === 6) continue;
+      for (const tid of who) out.push({ id: `rm${r.id}|${d}|${tid}`, _rm: r, trainer_id: tid, title: r.headline, category: 'Training / Facilitation', start_datetime: `${d}T${r.start_time}`, end_datetime: `${d}T${r.end_time}`, notes: `From the Training Roadmap · ${r.kind}${r.status && r.status !== 'Scheduled' ? ` · ${r.status}` : ''}` });
+    }
+  }
+  return out;
+}
+
+export function Schedule({ onRoadmap }: { onRoadmap?: (r: Row) => void } = {}) {
   const s = useStore();
   const { db } = s;
   const trainers = activeTrainers(db);
@@ -135,7 +151,8 @@ function Schedule() {
   const [weekends, setWeekends] = useState(false);
   const today = todayStr();
   const shown = trainers.filter((t) => !hidden.includes(t.id));
-  const events = useMemo(() => db.schedule_events.filter((e) => shown.some((t) => t.id === e.trainer_id)), [db.schedule_events, hidden, trainers.length]);
+  const events = useMemo(() => [...db.schedule_events, ...roadmapBlocks(db)].filter((e) => shown.some((t) => t.id === e.trainer_id)), [db.schedule_events, db.roadmap_entries, hidden, trainers.length]);
+  const openEv = (e: Row) => (e._rm ? onRoadmap?.(e._rm) : s.openForm('event', e));
 
   const step = (dir: number) => {
     if (view === 'Month') {
@@ -185,7 +202,7 @@ function Schedule() {
       </div>
 
       {view === 'Month' ? (
-        <MonthGrid anchor={anchor} events={events} over={over} setOver={setOver} onMove={moveEvent} onAdd={(d) => addAt(d, 9 * 60)} />
+        <MonthGrid anchor={anchor} events={events} onOpen={openEv} over={over} setOver={setOver} onMove={moveEvent} onAdd={(d) => addAt(d, 9 * 60)} />
       ) : !columns.length ? (
         <div className="card"><Empty>Select at least one trainer to show the schedule.</Empty></div>
       ) : (
@@ -235,11 +252,11 @@ function Schedule() {
                     return (
                       <div
                         key={e.id}
-                        className={`cal-ev ${catOf(e.category).cls}`}
+                        className={`cal-ev ${catOf(e.category).cls} ${e._rm ? 'from-rm' : ''}`}
                         style={{ top, height, left: `calc(${(lane / lanes) * 100}% + 2px)`, width: `calc(${100 / lanes}% - 4px)` }}
-                        draggable
+                        draggable={!e._rm}
                         onDragStart={(ev) => ev.dataTransfer.setData('text/event', String(e.id))}
-                        onClick={(ev) => { ev.stopPropagation(); s.openForm('event', e); }}
+                        onClick={(ev) => { ev.stopPropagation(); openEv(e); }}
                         title={`${e.title}\n${tr?.name} · ${e.category}\n${fmtTime(e.start_datetime)} – ${fmtTime(e.end_datetime)}${e.notes ? `\n${e.notes}` : ''}`}
                       >
                         {height > 34 ? (
@@ -263,7 +280,7 @@ function Schedule() {
   );
 }
 
-function MonthGrid({ anchor, events, over, setOver, onMove, onAdd }: { anchor: string; events: Row[]; over: string; setOver: (k: string) => void; onMove: (id: number, date: string) => void; onAdd: (date: string) => void }) {
+function MonthGrid({ anchor, events, onOpen, over, setOver, onMove, onAdd }: { anchor: string; events: Row[]; onOpen: (e: Row) => void; over: string; setOver: (k: string) => void; onMove: (id: number, date: string) => void; onAdd: (date: string) => void }) {
   const s = useStore();
   const today = todayStr();
   const first = `${anchor.slice(0, 7)}-01`;
@@ -290,7 +307,7 @@ function MonthGrid({ anchor, events, over, setOver, onMove, onAdd }: { anchor: s
               <span className="dnum">{Number(d.slice(8))}</span>
               {huddle && <span className="small faint"> · huddle</span>}
               {list.slice(0, 4).map((e) => (
-                <div key={e.id} className={`cal-chip ${catOf(e.category).cls}`} draggable onDragStart={(ev) => ev.dataTransfer.setData('text/event', String(e.id))} onClick={(ev) => { ev.stopPropagation(); s.openForm('event', e); }} title={`${e.title} · ${trainerName(s.db, e.trainer_id)} · ${fmtTime(e.start_datetime)}`}>
+                <div key={e.id} className={`cal-chip ${catOf(e.category).cls} ${e._rm ? 'from-rm' : ''}`} draggable={!e._rm} onDragStart={(ev) => ev.dataTransfer.setData('text/event', String(e.id))} onClick={(ev) => { ev.stopPropagation(); onOpen(e); }} title={`${e.title} · ${trainerName(s.db, e.trainer_id)} · ${fmtTime(e.start_datetime)}`}>
                   {fmtTime(e.start_datetime).replace(':00', '').replace(' ', '').toLowerCase()} {trainerName(s.db, e.trainer_id)}: {e.title}
                 </div>
               ))}

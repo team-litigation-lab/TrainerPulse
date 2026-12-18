@@ -943,3 +943,4 @@ table.table { font-size: 17.5px; }
 .ws-ico.bad { background: var(--bad-bg); color: var(--bad); }
 .auto-head { font-size: 12.5px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--text-3); margin: 8px 0 4px; }
 .pulse-panel .pulse-note { border-radius: 10px; }
+.cal-ev.from-rm, .cal-chip.from-rm { border-style: dashed; border-width: 1.5px 1.5px 1.5px 3px; cursor: pointer; background-image: repeating-linear-gradient(135deg, transparent 0 6px, rgba(255,255,255,.35) 6px 9px); }

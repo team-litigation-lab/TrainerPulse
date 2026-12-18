@@ -11,20 +11,19 @@ import TraineesHub from './pages/TraineesHub';
 import Attendance from './pages/Attendance';
 import TraineeDrawer from './pages/TraineeDrawer';
 import Coaching, { PlanModal } from './pages/Coaching';
-import Operations, { TrainerSchedule } from './pages/Operations';
+import Operations from './pages/Operations';
+import TrainingSchedule from './pages/TrainingSchedule';
 import Workspace from './pages/Workspace';
 import Analytics from './pages/Analytics';
 import Links from './pages/Links';
 import Portal from './pages/Portal';
-import Roadmap from './pages/Roadmap';
 import YearEnd from './pages/YearEnd';
 
 const NAV = [
   ['/home', 'Home', HomeIcon],
-  ['/roadmap', 'Training Roadmap', CalendarRange],
   ['/trainees', 'Trainees', Users],
   ['/attendance', 'Attendance', CalendarCheck],
-  ['/schedule', 'Trainer Schedule', CalendarDays],
+  ['/schedule', 'Training Schedule', CalendarRange],
   ['/operations', 'Dept. Tasks', ClipboardList],
 ] as const;
 const NAV2 = [
@@ -63,7 +62,7 @@ function Shell() {
   const missing = missingStamps(s.db).length;
 
   const item = ([path, label, Icon]: readonly [string, string, any], count?: number) => (
-    <button key={path} className={`nav-item ${s.route.startsWith(path) ? 'active' : ''}`} onClick={() => s.navigate(path)}>
+    <button key={path} className={`nav-item ${s.route.startsWith(path) || (path === '/schedule' && s.route.startsWith('/roadmap')) ? 'active' : ''}`} onClick={() => s.navigate(path)}>
       <Icon size={16} /> {label} {count ? <span className="count">{count}</span> : null}
     </button>
   );
@@ -114,9 +113,8 @@ function Shell() {
           {page === 'coaching' && <TraineesHub tab="coaching" />}
           {page === 'flags' && <TraineesHub tab="flags" />}
           {page === 'attendance' && <Attendance />}
-          {page === 'operations' && (s.route === '/operations/schedule' ? <TrainerSchedule /> : <Operations />)}
-          {page === 'schedule' && <TrainerSchedule />}
-          {page === 'roadmap' && <Roadmap />}
+          {page === 'operations' && (s.route === '/operations/schedule' ? <TrainingSchedule view="Trainer Calendar" /> : <Operations />)}
+          {(page === 'schedule' || page === 'roadmap') && <TrainingSchedule key="ts" view={page === 'roadmap' ? 'Roadmap' : 'Trainer Calendar'} />}
           {page === 'workspace' && <Workspace trainerId={Number(s.route.split('/')[2])} />}
           {page === 'analytics' && <Analytics />}
           {page === 'year-end' && <YearEnd />}
