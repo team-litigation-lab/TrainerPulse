@@ -6,7 +6,7 @@ import { HttpError, lit, type Row, type Store } from './db.ts';
 const MAX_ROWS = 20000;
 
 /** Reads sheet rows, keeps trainees only, and saves one Time In / Time Out per trainee per day. */
-export async function importDiscordRows(store: Store, input: unknown, opts: { dryRun?: boolean; via: string }): Promise<Row> {
+export async function importDiscordRows(store: Store, input: unknown, opts: { dryRun?: boolean; via: string; replaceTimes?: boolean }): Promise<Row> {
   if (!Array.isArray(input)) throw new HttpError(400, 'Send rows: [{ name, timestamp, text?, role? }]');
   if (input.length > MAX_ROWS) throw new HttpError(400, `Too many rows (${input.length}); send at most ${MAX_ROWS} at a time.`);
   const rows: SheetRow[] = input.map((r: any) => ({
@@ -41,9 +41,13 @@ export async function importDiscordRows(store: Store, input: unknown, opts: { dr
       return `(${[d.trainee_id, d.date, st, st, d.time_in, d.time_out, 'discord'].map(lit).join(',')})`;
     });
     stmts.push(store.db.prepare(`INSERT INTO attendance_records (trainee_id, date, status, org_status, time_in, time_out, source) VALUES ${values.join(',')}
-      ON CONFLICT(trainee_id, date) DO UPDATE SET
+      ON CONFLICT(trainee_id, date) DO UPDATE SET ${opts.replaceTimes ? `
+        time_in = COALESCE(excluded.time_in, attendance_records.time_in),
+        time_out = COALESCE(excluded.time_out, attendance_records.time_out),
+        status = CASE WHEN attendance_records.org_status IS NULL OR attendance_records.org_status IN ('', 'Present', 'Late') THEN excluded.status ELSE attendance_records.status END,
+        org_status = CASE WHEN attendance_records.org_status IS NULL OR attendance_records.org_status IN ('', 'Present', 'Late') THEN excluded.org_status ELSE attendance_records.org_status END` : `
         time_in = CASE WHEN attendance_records.time_in IS NULL OR excluded.time_in < attendance_records.time_in THEN excluded.time_in ELSE attendance_records.time_in END,
-        time_out = CASE WHEN excluded.time_out IS NOT NULL AND (attendance_records.time_out IS NULL OR excluded.time_out > attendance_records.time_out) THEN excluded.time_out ELSE attendance_records.time_out END`));
+        time_out = CASE WHEN excluded.time_out IS NOT NULL AND (attendance_records.time_out IS NULL OR excluded.time_out > attendance_records.time_out) THEN excluded.time_out ELSE attendance_records.time_out END`}`));
   }
   const first = ex.days.reduce((m, d) => (d.date < m ? d.date : m), ex.days[0].date);
   if (!settings.discord_since || first < settings.discord_since) stmts.push(store.settingStmt('discord_since', first));
