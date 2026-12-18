@@ -36,7 +36,7 @@ export function NeedsStatusPanel({ limit }: { limit?: number }) {
   if (!db.settings.discord_since) {
     return (
       <div className="card mb" style={{ borderLeft: '3px solid var(--info)', padding: '12px 14px' }}>
-        <div className="row wrap"><BellRing size={16} /> <b>Discord time stamps are not connected yet.</b>
+        <div className="row wrap"><BellRing size={16} /> <b>{db.settings.portal_api_mode === 'lsh' ? 'Waiting for the first Training Portal log-ins.' : 'Discord time stamps are not connected yet.'}</b>
         </div>
       </div>
     );
@@ -51,7 +51,7 @@ export function NeedsStatusPanel({ limit }: { limit?: number }) {
       <div className="row between wrap mb">
         <div className="row wrap">
           <BellRing size={16} color="var(--bad)" />
-          <b>{items.length} trainee day{items.length === 1 ? '' : 's'} with no Discord time stamp — set a status</b>
+          <b>{items.length} trainee day{items.length === 1 ? '' : 's'} with no {db.settings.portal_api_mode === 'lsh' ? 'Portal log-in' : 'Discord time stamp'} — set a status</b>
           {mine.length > 0 && <Badge t="bad">{mine.length} in your cohorts</Badge>}
         </div>
       </div>
@@ -252,7 +252,8 @@ export function AutoSyncBar({ onManual }: { onManual: () => void }) {
   const [setup, setSetup] = useState(false);
   const last = st.discord_last_sync || '';
   const mins = last ? (Date.now() - Date.parse(last)) / 60000 : Infinity;
-  const state = !last ? 'off' : mins <= 45 ? 'live' : 'stale';
+  const portal = st.portal_api_mode === 'lsh';
+  const state = !last ? 'off' : mins <= (portal ? 75 : 45) ? 'live' : 'stale';
   const today = todayStr();
   const inTraining = db.trainees.filter((t) => t.deployment_status === 'In Training');
   const stamped = inTraining.filter((t) => db.attendance_records.some((a) => a.trainee_id === t.id && a.date === today && a.time_in)).length;
@@ -262,15 +263,19 @@ export function AutoSyncBar({ onManual }: { onManual: () => void }) {
       <div className={`sync-bar ${state}`}>
         <span className="sb-dot" />
         <div className="sb-main">
-          <b>{state === 'live' ? 'Discord Auto-Sync Is Live' : state === 'stale' ? 'Discord Auto-Sync Has Stopped' : 'Discord Auto-Sync Is Off'}</b>
+          <b>{portal ? (state === 'live' ? 'Log-Ins Sync Automatically From The Training Portal' : state === 'stale' ? 'Training Portal Sync Has Stopped' : 'Waiting For The First Training Portal Sync')
+            : state === 'live' ? 'Discord Auto-Sync Is Live' : state === 'stale' ? 'Discord Auto-Sync Has Stopped' : 'Discord Auto-Sync Is Off'}</b>
           <span>
-            {state === 'live' && <>Synced {ago(last)} · runs every 15 minutes · {stamped} of {inTraining.length} trainees stamped in today</>}
-            {state === 'stale' && <>Last sync {ago(last)}. Open the Google script's Executions page to see why, or run setUp again.</>}
-            {state === 'off' && <>Time stamps come in only when someone imports them. Turn on auto-sync once and attendance fills itself in.</>}
+            {portal && state !== 'stale' && <>{last ? `Synced ${ago(last)} · ` : ''}every 30 minutes · Time In = first Portal log-in, Time Out = last log-out · {stamped} of {inTraining.length} trainees logged in today</>}
+            {portal && state === 'stale' && <>Last sync {ago(last)}. Press Sync Portal at the top to run it now.</>}
+            {!portal && state === 'live' && <>Synced {ago(last)} · runs every 15 minutes · {stamped} of {inTraining.length} trainees stamped in today</>}
+            {!portal && state === 'stale' && <>Last sync {ago(last)}. Open the Google script's Executions page to see why, or run setUp again.</>}
+            {!portal && state === 'off' && <>Time stamps come in only when someone imports them. Turn on auto-sync once and attendance fills itself in.</>}
           </span>
         </div>
         {needs > 0 && <button className="sb-needs" onClick={() => document.getElementById('needs-status')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>{needs} need{needs === 1 ? 's' : ''} a status</button>}
-        {state !== 'live' && <button className="btn btn-primary" onClick={() => setSetup(true)}>{state === 'off' ? 'Turn On Auto-Sync' : 'Fix Auto-Sync'}</button>}
+        {portal && state !== 'live' && <button className="btn btn-primary" onClick={() => s.syncNow()} disabled={s.syncing}>Sync Portal Now</button>}
+        {!portal && state !== 'live' && <button className="btn btn-primary" onClick={() => setSetup(true)}>{state === 'off' ? 'Turn On Auto-Sync' : 'Fix Auto-Sync'}</button>}
         <button className="btn btn-sm" onClick={onManual}>Manual Import</button>
       </div>
       {setup && <AutoSyncSetup onClose={() => setSetup(false)} />}

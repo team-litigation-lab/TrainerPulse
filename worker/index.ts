@@ -3,6 +3,7 @@
  * Internal platform: one shared team password (see auth.ts). Every API call except health, the password
  * endpoint and the key-protected hooks needs a device that has entered it.
  */
+import { hasLshPortal, syncLshPortal } from './services/lshPortal.ts';
 import { HttpError, Store, TABLES, type Env, type Row } from './db.ts';
 import { ensureSchema, resetAll } from './seed.ts';
 import { getPortalApi, getPortalConfig, getPortalMode } from './services/portalApi.ts';
@@ -166,6 +167,15 @@ async function api(req: Request, env: Env, store: Store, path: string): Promise<
     // Shown once; after this the app only sees the masked key.
     return json({ key, settings: publicSettings(env, await store.getSettings()) });
   }
+  if (path === '/api/portal/test' && m === 'POST' && hasLshPortal(env)) {
+    let ok = true, message = 'Connected to the LSH Training Portal.';
+    try { await env.PORTAL_DB!.prepare('SELECT 1 FROM users LIMIT 1').first(); } catch (e: any) { ok = false; message = `The Training Portal could not be read: ${e.message}`; }
+    await store.setSetting('portal_connected', ok ? '1' : '0');
+    return json({ ok, message, mode: getPortalMode(env), settings: publicSettings(env, await store.getSettings()) });
+  }
+  if (path === '/api/portal/sync' && m === 'POST' && hasLshPortal(env)) {
+    return json({ logs: [await lshSyncLogged(store, env)], data: await bootstrap(env, store) });
+  }
   if (path === '/api/portal/test' && m === 'POST') {
     const settings = await store.getSettings();
     const result = await getPortalApi(env, store, settings).testConnection();
@@ -205,7 +215,24 @@ async function api(req: Request, env: Env, store: Store, path: string): Promise<
   throw new HttpError(404, `Unknown resource: ${path}`);
 }
 
+/** Runs the Training Portal sync and records it in the sync log. */
+async function lshSyncLogged(store: Store, env: Env): Promise<Row> {
+  const synced_at = new Date().toISOString();
+  try {
+    const r = await syncLshPortal(store, env);
+    await store.setSetting('portal_connected', '1');
+    return await store.insert('portal_sync_logs', { direction: 'inbound', entity_type: 'Trainees & Attendance', records_processed: r.trainees + r.attendance, status: r.inactive.length || r.skipped ? 'partial' : 'success', message: r.message, synced_at });
+  } catch (e: any) {
+    console.error(e);
+    return await store.insert('portal_sync_logs', { direction: 'inbound', entity_type: 'Trainees & Attendance', records_processed: 0, status: 'error', message: String(e?.message || e), synced_at });
+  }
+}
+
 export default {
+  async scheduled(_c: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    if (!hasLshPortal(env)) return;
+    ctx.waitUntil((async () => { const store = new Store(env.DB); await ensureSchema(store, env.APP_TZ); await lshSyncLogged(store, env); })());
+  },
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(req);

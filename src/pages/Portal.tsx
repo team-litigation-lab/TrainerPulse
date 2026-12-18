@@ -26,11 +26,13 @@ export default function Portal() {
   const [filter, setFilter] = useState('');
   const logs = [...db.portal_sync_logs].filter((l) => !filter || l.status === filter || l.direction === filter).sort((a, b) => b.synced_at.localeCompare(a.synced_at));
   const connected = st.portal_connected === '1';
-  const live = st.portal_api_mode === 'live';
+  const live = st.portal_api_mode !== 'mock';
+  const lsh = st.portal_api_mode === 'lsh';
+  const [ignore, setIgnore] = useState<string>(st.portal_ignore ?? 'matt, mitch, matt2, lei2');
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!/^https?:\/\/\S+$/i.test(form.portal_base_url.trim())) return setErr('Portal Base URL must be a valid http(s) URL.');
+    if (!lsh && !/^https?:\/\/\S+$/i.test(form.portal_base_url.trim())) return setErr('Portal Base URL must be a valid http(s) URL.');
     const th = Number(form.passing_threshold);
     if (!(th >= 0 && th <= 100)) return setErr('Passing threshold must be between 0 and 100.');
     if (!form.currency_symbol.trim()) return setErr('Currency symbol is required.');
@@ -48,7 +50,7 @@ export default function Portal() {
         </div>
         <div className="row">
           <Badge t={connected ? 'good' : 'bad'}>{connected ? '● Connected' : '● Disconnected'}</Badge>
-          <Badge t={live ? 'purple' : 'warn'} title="Set PORTAL_API_MODE to live in wrangler.jsonc to switch">{live ? 'Live API mode' : 'Mock adapter mode'}</Badge>
+          <Badge t={live ? 'purple' : 'warn'} title="Set PORTAL_API_MODE to live in wrangler.jsonc to switch">{lsh ? 'LSH Training Portal' : live ? 'Live API mode' : 'Mock adapter mode'}</Badge>
           <button className="btn" onClick={s.testConnection} disabled={s.syncing}><PlugZap size={14} /> Check Connection</button>
           <button className="btn btn-primary" onClick={() => s.syncNow()} disabled={s.syncing}><RefreshCw size={14} className={s.syncing ? 'spin' : ''} /> {s.syncing ? 'Syncing…' : 'Sync Portal'}</button>
         </div>
@@ -62,9 +64,11 @@ export default function Portal() {
       <div className="grid g2 mb">
         <Card title="Connection & Auth" icon={<KeyRound size={15} />}>
           <form className="form-grid" onSubmit={save} noValidate>
+            {!lsh && <>
             <div className="field full"><label htmlFor="p-url">Portal Base URL</label><input id="p-url" className="input" value={form.portal_base_url} onChange={(e) => setForm({ ...form, portal_base_url: e.target.value })} placeholder="https://portal.yourcompany.com" /></div>
             <div className="field"><label htmlFor="p-tok">API Key / Bearer Token</label><input id="p-tok" className="input" type="password" autoComplete="new-password" value={form.portal_api_token} onChange={(e) => setForm({ ...form, portal_api_token: e.target.value })} placeholder={st.portal_api_token_masked || 'Not set'} /></div>
             <div className="field"><label htmlFor="p-sec">Webhook Secret</label><input id="p-sec" className="input" type="password" autoComplete="new-password" value={form.portal_webhook_secret} onChange={(e) => setForm({ ...form, portal_webhook_secret: e.target.value })} placeholder={st.portal_webhook_secret_masked || 'Not set'} /></div>
+            </>}
             <div className="field"><label htmlFor="p-th">Passing threshold (%)</label><input id="p-th" className="input" type="number" min={0} max={100} value={form.passing_threshold} onChange={(e) => setForm({ ...form, passing_threshold: e.target.value })} /></div>
             <div className="field"><label htmlFor="p-cur">Currency symbol</label><input id="p-cur" className="input" maxLength={4} value={form.currency_symbol} onChange={(e) => setForm({ ...form, currency_symbol: e.target.value })} /></div>
             {err && <div className="full" style={{ color: 'var(--bad)' }} role="alert">{err}</div>}
@@ -75,6 +79,18 @@ export default function Portal() {
           </form>
         </Card>
 
+        {lsh ? (
+          <Card title="LSH Training Portal" icon={<RotateCw size={15} />}>
+            <p style={{ marginTop: 0 }}>Every approved trainee on the Training Portal is tracked here, in a batch named by their Batch ID. Attendance taken on the Portal's Attendance page comes in too. It syncs every 30 minutes, or press <b>Sync Portal</b>. Nothing is ever written back to the Portal.</p>
+            <div className="field"><label htmlFor="p-ign">Portal logins to leave out (trainer test accounts)</label>
+              <div className="row" style={{ flexWrap: 'nowrap' }}>
+                <input id="p-ign" className="input" value={ignore} onChange={(e) => setIgnore(e.target.value)} placeholder="usernames, separated by commas" />
+                <button className="btn" onClick={() => s.saveSettings({ portal_ignore: ignore }, 'Saved. Sync Portal to apply.')}><Save size={14} /> Save</button>
+              </div>
+            </div>
+            {st.portal_last_sync && <p className="small muted">Last synced {new Date(st.portal_last_sync).toLocaleString()}</p>}
+          </Card>
+        ) : (
         <Card title="Two-Way Sync Rules" icon={<RotateCw size={15} />}>
           {(['Inbound (Portal → TrainerPulse)', 'Outbound (TrainerPulse → Portal)'] as const).map((dir) => (
             <div key={dir} style={{ marginBottom: 10 }}>
@@ -88,6 +104,7 @@ export default function Portal() {
             </div>
           ))}
         </Card>
+        )}
       </div>
 
       <Card

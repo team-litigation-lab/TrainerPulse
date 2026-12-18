@@ -25,7 +25,7 @@
  */
 import { todayIn, type Env, type Row, type Store } from '../db.ts';
 
-export type PortalMode = 'mock' | 'live';
+export type PortalMode = 'mock' | 'live' | 'lsh';
 
 export interface PortalCohort { external_portal_id: string; name: string; program_track?: string; start_date?: string; end_date?: string; status?: string }
 export interface PortalTrainee { external_portal_id: string; cohort_external_id: string; full_name: string; email?: string; pre_training_score?: number }
@@ -66,7 +66,7 @@ export function getPortalConfig(env: Env, s: Record<string, string>): PortalConf
   };
 }
 
-export const getPortalMode = (env: Env): PortalMode => (env.PORTAL_API_MODE === 'live' ? 'live' : 'mock');
+export const getPortalMode = (env: Env): PortalMode => ((env as any).PORTAL_DB ? 'lsh' : env.PORTAL_API_MODE === 'live' ? 'live' : 'mock');
 
 // ---------------------------------------------------------------------------
 // Mock adapter — mirrors the local database as if it were the portal.

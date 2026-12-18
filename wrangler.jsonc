@@ -13,8 +13,14 @@
     "run_worker_first": ["/api/*"]
   },
   "d1_databases": [
-    { "binding": "DB", "database_name": "trainerpulse", "database_id": "59dad956-a911-4577-b947-cc06dd7d4292" }
+    { "binding": "DB", "database_name": "trainerpulse", "database_id": "59dad956-a911-4577-b947-cc06dd7d4292" },
+    // The LSH Training Portal's logins database: read-only, for who is in training (approved trainees and batch IDs).
+    { "binding": "PORTAL_DB", "database_name": "lshcasemanagementtraining-trainingcrmlogins", "database_id": "9b1afc1b-a26f-4fc2-aadf-acb9e704b75f" }
   ],
+  // The Portal courses' KV: read-only, for attendance taken on the Portal's Attendance page.
+  "kv_namespaces": [{ "binding": "COURSE_KV", "id": "b121aa911590471bbad351d03274d7f4" }],
+  // Training Portal sync every 30 minutes.
+  "triggers": { "crons": ["*/30 * * * *"] },
   "vars": {
     // "mock" simulates the trainee portal; "live" calls the REST API configured in Portal Sync & Settings.
     "PORTAL_API_MODE": "mock",
