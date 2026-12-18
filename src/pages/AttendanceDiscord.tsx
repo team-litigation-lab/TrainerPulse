@@ -267,7 +267,7 @@ export function AutoSyncBar({ onManual }: { onManual: () => void }) {
           <span>
             {state === 'live' && <>Read {ago(last)} · every 15 minutes · {stamped} of {inTraining.length} trainees stamped in today</>}
             {state === 'stale' && <>{st.discord_error || `Last read ${ago(last)}.`}</>}
-            {state === 'off' && <>{st.discord_error || 'TrainerPulse reads each trainee\'s Time In and Time Out from the Discord sheet\'s time stamps tab on its own, every 15 minutes.'}</>}
+            {state === 'off' && <>{st.discord_error || 'Add TrainerPulse\'s robot email to the Discord sheet as a Viewer once; it then reads each trainee\'s Time In and Time Out every 15 minutes.'}</>}
           </span>
         </div>
         {needs > 0 && <button className="sb-needs" onClick={() => document.getElementById('needs-status')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>{needs} need{needs === 1 ? 's' : ''} a status</button>}
@@ -300,7 +300,7 @@ export function AutoSyncSetup({ onClose }: { onClose: () => void }) {
     setErr(''); setResult(''); setBusy(true);
     try {
       const r = await http<any>('POST', '/api/discord/pull');
-      setResult(`Read ${r.rows} row(s): ${r.saved} trainee-day time stamp(s) saved${r.skipped_names ? `, ${r.skipped_names} non-trainee name(s) skipped` : ''}.`);
+      setResult(`${r.tab ? `Read the "${r.tab}" tab, ` : 'Read '}${r.rows} row(s): ${r.saved} trainee-day time stamp(s) saved${r.skipped_names ? `, ${r.skipped_names} non-trainee name(s) skipped` : ''}.`);
       await s.refresh();
     } catch (e: any) { setErr(e.message); }
     setBusy(false);
@@ -308,38 +308,30 @@ export function AutoSyncSetup({ onClose }: { onClose: () => void }) {
   return (
     <Modal title="Connect The Discord Sheet" onClose={onClose} wide footer={<button className="btn btn-primary" onClick={onClose}>Close</button>}>
       <div className="modal-body">
+        <p style={{ marginTop: 0 }}>The sheet stays private. TrainerPulse reads it as a read-only Google robot account that you add to the sheet as a <b>Viewer</b>, like adding a person.</p>
         <ol className="setup-steps">
           <li>
-            <b>One time: let TrainerPulse read the sheet</b>
-            <span>Someone who can edit the Discord sheet (the team litigation account) opens it → <i>Share</i> → General access: <b>Anyone with the link</b> → <b>Viewer</b> → Done. That's all: TrainerPulse reads it every 15 minutes from then on. No script, no copying.</span>
-            <div className="row wrap mt"><a className="btn btn-sm" href={sheetUrl} target="_blank" rel="noopener">Open Discord Sheet</a><button className="btn btn-primary btn-sm" onClick={pull} disabled={busy}>{busy ? 'Reading…' : 'Check Now'}</button></div>
-            {result && <div className="mt"><Badge t="good">Connected</Badge> {result}</div>}
-          </li>
-        </ol>
-        <details className="mt"><summary className="small strong" style={{ cursor: 'pointer' }}>Keep the sheet private instead (service account)</summary>
-        <ol className="setup-steps mt">
-          <li>
-            <b>Save a Google service account key</b>
-            {email ? <span>Saved: <code>{email}</code>. Paste a new key only to replace it.</span>
-              : <span>A service account is a robot Google account. In Google Cloud: create one, turn on the Google Sheets API, then <i>Keys → Add key → JSON</i>. The Training Portal's service account key works too.</span>}
+            <b>Paste the robot account's key</b>
+            {email ? <span><Badge t="good">Saved</Badge> <code>{email}</code>. Paste a new key only to replace it.</span>
+              : <span>In Google Cloud (console.cloud.google.com): turn on the <i>Google Sheets API</i>, then <i>IAM &amp; Admin → Service Accounts → Create</i>, open it → <i>Keys → Add key → JSON</i>. Open the downloaded file in Notepad, copy everything, paste it here. The Training Portal's key file works too.</span>}
             <textarea className="input mt" rows={3} placeholder='{"type": "service_account", ...}' value={key} onChange={(e) => setKey(e.target.value)} style={{ fontFamily: 'monospace', fontSize: 13 }} />
-            <div className="row mt"><button className="btn" onClick={saveKey} disabled={busy || !key.trim()}>Save Key</button></div>
+            <div className="row mt"><button className="btn btn-primary btn-sm" onClick={saveKey} disabled={busy || !key.trim()}>Save Key</button></div>
           </li>
           <li>
-            <b>Share the Discord sheet with it, as Viewer</b>
-            <span>The team litigation account (an editor) opens the sheet, clicks <i>Share</i>, adds {email ? <code>{email}</code> : 'the service account email'} as <b>Viewer</b>, and unticks "Notify people".</span>
+            <b>Add its email to the Discord sheet as Viewer</b>
+            <span>The team litigation account opens the sheet → <i>Share</i> → pastes {email ? <code>{email}</code> : 'the email shown after step 1'} → <b>Viewer</b> → untick "Notify people" → Share. General access stays Restricted.</span>
             <div className="row wrap mt">
-              <a className="btn btn-sm" href={sheetUrl} target="_blank" rel="noopener">Open Discord Sheet</a>
               {email && <button className="btn btn-sm" onClick={() => navigator.clipboard.writeText(email).then(() => s.toast('Email copied'))}>Copy Email</button>}
+              <a className="btn btn-sm" href={sheetUrl} target="_blank" rel="noopener">Open Discord Sheet</a>
             </div>
           </li>
           <li>
-            <b>Read it now</b>
-            <span>After this, TrainerPulse reads it every 15 minutes on its own.</span>
-            <div className="row wrap mt"><button className="btn btn-primary" onClick={pull} disabled={busy || !email}>{busy ? 'Reading…' : 'Read Discord Sheet Now'}</button></div>
+            <b>Check it</b>
+            <span>After this, TrainerPulse reads the time stamps tab every 15 minutes on its own.</span>
+            <div className="row wrap mt"><button className="btn btn-primary btn-sm" onClick={pull} disabled={busy || !email}>{busy ? 'Reading…' : 'Check Now'}</button></div>
+            {result && <div className="mt"><Badge t="good">Connected</Badge> {result}</div>}
           </li>
         </ol>
-        </details>
         {err && <div style={{ color: 'var(--bad)', fontWeight: 700 }}>{err}</div>}
         <p className="small muted">Read-only: TrainerPulse never changes the sheet. Only trainees are kept; staff rows are ignored.</p>
       </div>

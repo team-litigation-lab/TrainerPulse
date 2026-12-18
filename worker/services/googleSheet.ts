@@ -51,7 +51,7 @@ async function accessToken(sa: Sa): Promise<string> {
 async function gget(url: string, token: string): Promise<any> {
   const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
   const out: any = await res.json().catch(() => ({}));
-  if (res.status === 403 || res.status === 404) throw new Error('The service account cannot open the Discord sheet yet. Share the sheet with its email as a Viewer.');
+  if (res.status === 403 || res.status === 404) throw new Error('The robot account cannot open the Discord sheet yet. Add its email to the sheet as a Viewer (Share → paste the email → Viewer).');
   if (!res.ok) throw new Error(`Google Sheets: ${out?.error?.message || res.status}`);
   return out;
 }
@@ -88,7 +88,7 @@ async function publicTabs(id: string): Promise<Tab[]> {
 
 async function publicCsv(id: string, gid: number): Promise<Grid> {
   const res = await fetch(`https://docs.google.com/spreadsheets/d/${id}/export?format=csv&gid=${gid}`, { redirect: 'follow' });
-  if (!res.ok || !/csv/.test(res.headers.get('content-type') || '')) throw new Error('The Discord sheet is private. An editor opens it → Share → General access: "Anyone with the link" → Viewer. TrainerPulse then reads it on its own.');
+  if (!res.ok || !/csv/.test(res.headers.get('content-type') || '')) throw new Error('TrainerPulse cannot open the Discord sheet yet. Click "How To Connect": save the robot account key, then add its email to the sheet as a Viewer.');
   const t = parseCsv(await res.text());
   return { vals: t, disp: t };
 }
