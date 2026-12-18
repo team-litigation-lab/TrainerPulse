@@ -71,7 +71,7 @@ export default function TraineeDrawer({ id }: { id: number }) {
           </div>
 
           <div className="card chart-card">
-            <div className="card-head"><h2>Performance score trend by competency</h2><button className="btn btn-sm" onClick={() => s.openForm('competency', { trainee_id: id })}><Plus size={13} /> Score</button></div>
+            <div className="card-head"><h2>Performance score trend by competency</h2><button className="btn btn-sm" onClick={() => s.openForm('competency', { trainee_id: id })}><Plus size={13} /> Record Score</button></div>
             <div className="card-body">
               {comps.length ? (
                 <>
@@ -120,7 +120,7 @@ export default function TraineeDrawer({ id }: { id: number }) {
                     </div>
                   ))}
                 </div>
-              ) : <Empty action={<button className="btn btn-sm" onClick={() => s.openForm('attendance', { trainee_id: id })}>Mark attendance</button>}>No attendance logged yet.</Empty>}
+              ) : <Empty action={<button className="btn btn-sm" onClick={() => s.openForm('attendance', { trainee_id: id })}>Log Attendance</button>}>No attendance logged yet.</Empty>}
             </div>
           </div>
         </div>
@@ -195,7 +195,7 @@ export default function TraineeDrawer({ id }: { id: number }) {
 
       {tab === 'Flags' && (
         <div className="col">
-          <div className="row" style={{ justifyContent: 'flex-end' }}><button className="btn btn-primary btn-sm" onClick={() => s.openForm('flag', { trainee_id: id })}><Plus size={13} /> Add Red Flag</button></div>
+          <div className="row" style={{ justifyContent: 'flex-end' }}><button className="btn btn-primary btn-sm" onClick={() => s.openForm('flag', { trainee_id: id })}><Plus size={13} /> New Red Flag</button></div>
           {!flags.length && <Empty>No tech, tools, compliance or other issues flagged for this trainee.</Empty>}
           {flags.map((f) => (
             <div key={f.id} className="card" style={{ cursor: 'pointer' }} onClick={() => s.openForm('flag', f)}>

@@ -264,7 +264,7 @@ export const FORMS: Record<string, FormDef> = {
     validate: (r) => (r.deployment_status === 'Deployed' && !r.deployment_date ? 'Add a deployment date for deployed trainees' : null),
   },
   cohort: {
-    table: 'cohorts', noun: 'Cohort',
+    table: 'cohorts', noun: 'Batch',
     fields: [
       { name: 'name', label: 'Cohort / Batch Name', required: true, full: true },
       { name: 'program_track', label: 'Program Track', required: true },
@@ -430,7 +430,7 @@ function EntityForm({ kind, initial }: { kind: string; initial: Row }) {
             </button>
           )}
           <button type="button" className="btn" onClick={s.closeForm}>Cancel</button>
-          <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : editing ? 'Save changes' : `Add ${def.noun}`}</button>
+          <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : editing ? 'Save Changes' : `Create ${def.noun}`}</button>
         </div>
       </form>
     </Modal>

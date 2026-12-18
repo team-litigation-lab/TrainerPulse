@@ -3,9 +3,10 @@ import { Bar, BarChart, CartesianGrid, ComposedChart, Line, LineChart, Responsiv
 import { Copy, Download, ExternalLink, Pencil, Plus, Printer, RefreshCw, Save } from 'lucide-react';
 import { useStore } from '../store';
 import { ReportsPanel } from './Reports';
+import AtAGlance from './AtAGlance';
 import { ytdSections } from '../lib/reports';
 import { Badge, Card, Empty, Kpi, Stars, Tabs } from '../components/ui';
-import { ChartTip, Legend, SERIES } from '../components/charts';
+import { ChartTip, DownloadChart, Legend, SERIES } from '../components/charts';
 import { COST_CATEGORIES } from '../components/forms';
 import { activeTrainers, attendanceRate, byId, cohortName, competencyDelta, eventHours, inRange, rangeBounds, traineeName, trainerName, type Row } from '../lib/metrics';
 import { avg, downloadCsv, fmtDate, fmtFull, fmtMonth, money, pct, sum, todayStr } from '../lib/util';
@@ -152,9 +153,10 @@ export default function Analytics() {
         </div>
         <div className="row no-print">
           <button className="btn" onClick={exportAll}><Download size={14} /> Export CSV</button>
-          <button className="btn btn-primary" onClick={() => setPrinting(true)}><Printer size={14} /> Print EOY Report</button>
+          <button className="btn btn-primary" onClick={() => setPrinting(true)}><Printer size={14} /> Print Year-End Report</button>
         </div>
       </div>
+      <AtAGlance />
       <ReportsPanel ytd={ytdSections({ ...k, totalCost: d.totalCost }, d, sym)} />
       <Tabs tabs={[['overview', 'Executive Overview'], ['reports', 'Specific YTD Reports'], ['feedback', `Trainee Feedback Logs (${d.feedback.length})`]] as const} value={tab} onChange={setTab} />
 
@@ -225,7 +227,7 @@ export default function Analytics() {
             title="Table 3 · Department Costs & ROI Report"
             rows={d.costRows}
             onExport={() => csv('department-costs-roi', d.costRows)}
-            actions={<button className="btn btn-sm btn-primary" onClick={() => s.openForm('cost')}><Plus size={12} /> Add Cost Entry</button>}
+            actions={<button className="btn btn-sm btn-primary" onClick={() => s.openForm('cost')}><Plus size={12} /> New Expense</button>}
             fmt={{ Month: fmtMonth, Budgeted: (v) => money(v, sym), Actual: (v) => money(v, sym), Variance: (v) => <span style={{ color: v < 0 ? 'var(--bad)' : 'var(--good)' }}>{v < 0 ? '-' : '+'}{money(Math.abs(v), sym)}</span> }}
             onEdit={(r) => s.openForm('cost', r._row)}
             footer={
@@ -262,7 +264,7 @@ export default function Analytics() {
 function ChartCard({ title, legend, extraLegend, empty, children }: { title: string; legend: string[]; extraLegend?: ReactNode; empty: boolean; children: React.ReactElement }) {
   return (
     <section className="card chart-card">
-      <div className="card-head"><h2>{title}</h2></div>
+      <div className="card-head"><h2>{title}</h2>{!empty && <DownloadChart name={title} />}</div>
       <div className="card-body">
         {empty ? <Empty>No data in the selected range.</Empty> : (
           <>
@@ -322,13 +324,13 @@ function FeedbackBanner() {
           <div className="row wrap">
             <button className="btn btn-sm" onClick={copy} disabled={!saved}><Copy size={12} /> Copy Link</button>
             <a className="btn btn-sm" href={saved || undefined} target="_blank" rel="noreferrer"><ExternalLink size={12} /> Open Form</a>
-            <button className="btn btn-sm" onClick={() => s.syncNow({ direction: 'inbound', entity: 'Feedback' })} disabled={s.syncing}><RefreshCw size={12} className={s.syncing ? 'spin' : ''} /> Sync Portal Responses</button>
-            <button className="btn btn-sm btn-primary" onClick={() => s.openForm('feedback')}><Plus size={12} /> Log Manual Feedback</button>
+            <button className="btn btn-sm" onClick={() => s.syncNow({ direction: 'inbound', entity: 'Feedback' })} disabled={s.syncing}><RefreshCw size={12} className={s.syncing ? 'spin' : ''} /> Import Responses</button>
+            <button className="btn btn-sm btn-primary" onClick={() => s.openForm('feedback')}><Plus size={12} /> Log Feedback</button>
           </div>
         </div>
         <div className="row">
           <input className={`input ${err ? 'invalid' : ''}`} value={url} onChange={(e) => setUrl(e.target.value)} aria-label="Feedback form URL" placeholder="https://portal.yourcompany.com/forms/training-feedback" />
-          <button className="btn" onClick={save} disabled={url.trim() === saved}><Save size={14} /> Save</button>
+          <button className="btn" onClick={save} disabled={url.trim() === saved}><Save size={14} /> Save Changes</button>
         </div>
         {err && <span style={{ color: 'var(--bad)' }} className="small">{err}</span>}
       </div>

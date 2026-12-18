@@ -65,16 +65,16 @@ export default function Trainees() {
         <div className="row wrap">
           <Seg options={['All', 'In Training'] as const} value={scope} onChange={setScope} />
           <Seg options={['Performance', 'Attendance Matrix'] as const} value={view} onChange={setView} />
-          <button className="btn" onClick={() => s.syncNow({ direction: 'inbound', entity: 'Attendance' })} disabled={s.syncing}><DownloadCloud size={14} /> Pull Portal Check-ins</button>
-          <button className="btn" onClick={() => s.openForm('cohort')}><Plus size={14} /> Cohort</button>
-          <button className="btn btn-primary" onClick={() => s.openForm('trainee')}><Plus size={14} /> Trainee</button>
+          <button className="btn" onClick={() => s.syncNow({ direction: 'inbound', entity: 'Attendance' })} disabled={s.syncing}><DownloadCloud size={14} /> Import Check-ins</button>
+          <button className="btn" onClick={() => s.openForm('cohort')}><Plus size={14} /> New Batch</button>
+          <button className="btn btn-primary" onClick={() => s.openForm('trainee')}><Plus size={14} /> New Trainee</button>
         </div>
       </div>
 
       {view === 'Attendance Matrix' && (
         <div className="row mb">
           <button className="btn btn-sm" onClick={() => setAnchor(addDays(anchor, -7))} aria-label="Previous week"><ChevronLeft size={14} /></button>
-          <button className="btn btn-sm" onClick={() => setAnchor(today)}>This week</button>
+          <button className="btn btn-sm" onClick={() => setAnchor(today)}>Today</button>
           <button className="btn btn-sm" onClick={() => setAnchor(addDays(anchor, 7))} aria-label="Next week"><ChevronRight size={14} /></button>
           <span className="muted small">{fmtFull(days[0])} – {fmtFull(days[days.length - 1])}</span>
         </div>
@@ -97,7 +97,7 @@ export default function Trainees() {
               )}
             </thead>
             <tbody>
-              {cohorts.length === 0 && <tr><td colSpan={cols}><Empty action={<button className="btn" onClick={() => s.openForm('cohort')}>Add a cohort</button>}>No cohorts yet.</Empty></td></tr>}
+              {cohorts.length === 0 && <tr><td colSpan={cols}><Empty action={<button className="btn" onClick={() => s.openForm('cohort')}>New Batch</button>}>No cohorts yet.</Empty></td></tr>}
               {cohorts.map((c) => {
                 const list = db.trainees.filter((t) => t.cohort_id === c.id && (scope === 'All' || t.deployment_status === 'In Training'));
                 return [

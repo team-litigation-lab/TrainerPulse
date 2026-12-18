@@ -85,7 +85,7 @@ function Shell() {
                 <span className="dot" style={{ background: t.color_code }} /> {t.name}
               </button>
             ))}
-            <button className="nav-item" onClick={() => s.openForm('trainer')}><UserPlus size={14} /> Add Trainer</button>
+            <button className="nav-item" onClick={() => s.openForm('trainer')}><UserPlus size={14} /> New Trainer</button>
           </div>}
           <div className="nav-label">Reporting &amp; Setup</div>
           {NAV2.map((n) => item(n))}
@@ -177,7 +177,7 @@ function TopBar({ onMenu }: { onMenu: () => void }) {
           {connected ? 'Portal Connected' : 'Portal Disconnected'} · Last synced {relTime(lastSync)}
         </a>
         <button className="btn btn-sm" onClick={() => s.syncNow()} disabled={s.syncing}>
-          <RefreshCw size={12} className={s.syncing ? 'spin' : ''} /> {s.syncing ? 'Syncing…' : 'Sync Now'}
+          <RefreshCw size={12} className={s.syncing ? 'spin' : ''} /> {s.syncing ? 'Syncing…' : 'Sync Portal'}
         </button>
       </span>
       <QuickAction />
@@ -200,12 +200,12 @@ function QuickAction() {
   const [open, setOpen] = useState(false);
   const ref = useOutside(() => setOpen(false));
   const actions: [string, string][] = [
-    ['pulse', 'New Pulse Update'], ['log', 'New Log'], ['plan', 'New Action Plan'], ['task', 'New Task'], ['attendance', 'Mark Attendance'], ['feedback', 'Log Feedback'], ['flag', 'Add Red Flag'],
+    ['pulse', 'New Huddle Update'], ['log', 'New Coaching Log'], ['plan', 'New Action Plan'], ['task', 'New Task'], ['attendance', 'Log Attendance'], ['feedback', 'Log Feedback'], ['flag', 'New Red Flag'],
   ];
   return (
     <div className="rel" ref={ref}>
       <button className="btn btn-primary" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open}>
-        <Plus size={15} /> Quick Action <ChevronDown size={14} />
+        <Plus size={15} /> Create <ChevronDown size={14} />
       </button>
       {open && (
         <div className="popover" role="menu">

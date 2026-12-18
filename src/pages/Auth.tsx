@@ -31,7 +31,7 @@ export function TeamPassword({ onDone }: { onDone: () => void }) {
           <input className="input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" autoFocus required />
         </label>
         <Err msg={err} />
-        <button className="btn btn-primary" style={{ width: '100%', justifyContent: 'center', padding: 10 }} disabled={busy}>{busy ? 'Opening…' : 'Open TrainerPulse'}</button>
+        <button className="btn btn-primary" style={{ width: '100%', justifyContent: 'center', padding: 10 }} disabled={busy}>{busy ? 'Unlocking…' : 'Unlock TrainerPulse'}</button>
       </form>
     </div>
   );
@@ -86,7 +86,7 @@ export function TeamAccess() {
       <div className="card-body">
         <div className="section-head row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
           <b>Signed-in devices</b>
-          {others > 0 && <button className="btn btn-sm" onClick={() => signOutDevice('others', `all ${others} other device(s)`)}>Sign out all other devices</button>}
+          {others > 0 && <button className="btn btn-sm" onClick={() => signOutDevice('others', `all ${others} other device(s)`)}>Revoke All Others</button>}
         </div>
         <div className="table-wrap mb">
           <table className="table">
@@ -97,7 +97,7 @@ export function TeamAccess() {
                   <td><b>{d.device || 'Device'}</b> {d.current && <Badge t="good">This device</Badge>}</td>
                   <td>{d.created_at ? new Date(d.created_at).toLocaleString() : '—'}</td>
                   <td className="muted">{d.last_seen ? relTime(d.last_seen) : '—'}</td>
-                  <td className="nowrap">{!d.current && <button className="btn btn-sm" onClick={() => signOutDevice(d.id, d.device || 'this device')}>Sign out</button>}</td>
+                  <td className="nowrap">{!d.current && <button className="btn btn-sm" onClick={() => signOutDevice(d.id, d.device || 'this device')}>Revoke</button>}</td>
                 </tr>
               ))}
               {devices && !devices.length && <tr><td colSpan={4} className="muted">No devices signed in (sign-in is off on this test server).</td></tr>}
@@ -111,7 +111,7 @@ export function TeamAccess() {
           <label className="field"><span>New password (10+ characters)</span><input className="input" type="password" value={pw.password} onChange={(e) => setPw({ ...pw, password: e.target.value })} autoComplete="new-password" required /></label>
           <label className="field"><span>New password again</span><input className="input" type="password" value={pw.confirm} onChange={(e) => setPw({ ...pw, confirm: e.target.value })} autoComplete="new-password" required /></label>
           {err && <div className="full" style={{ color: 'var(--bad)', fontWeight: 600 }}>{err}</div>}
-          <div className="full"><button className="btn btn-primary">Change team password</button></div>
+          <div className="full"><button className="btn btn-primary">Update Password</button></div>
         </form>
 
         <div className="section-head" style={{ margin: '22px 0 8px' }}><b><KeyRound size={15} /> Change the Lead PIN</b></div>
@@ -120,7 +120,7 @@ export function TeamAccess() {
           <label className="field"><span>New Lead PIN (8–12 digits)</span><input className="input" type="password" inputMode="numeric" value={pinF.pin} onChange={(e) => setPinF({ ...pinF, pin: e.target.value })} autoComplete="off" required /></label>
           <label className="field"><span>New Lead PIN again</span><input className="input" type="password" inputMode="numeric" value={pinF.confirm} onChange={(e) => setPinF({ ...pinF, confirm: e.target.value })} autoComplete="off" required /></label>
           {pinErr && <div className="full" style={{ color: 'var(--bad)', fontWeight: 600 }}>{pinErr}</div>}
-          <div className="full"><button className="btn btn-primary">Change Lead PIN</button></div>
+          <div className="full"><button className="btn btn-primary">Update PIN</button></div>
         </form>
       </div>
     </div>

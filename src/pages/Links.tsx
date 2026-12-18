@@ -37,7 +37,7 @@ export default function Links() {
             <Search size={14} className="lead" />
             <input className="input sm" style={{ width: '100%' }} placeholder="Search resources…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search resources" />
           </div>
-          <button className="btn btn-primary" onClick={() => s.openForm('resource')}><Plus size={14} /> Add Resource</button>
+          <button className="btn btn-primary" onClick={() => s.openForm('resource')}><Plus size={14} /> New Resource</button>
         </div>
       </div>
 
@@ -47,7 +47,7 @@ export default function Links() {
             .filter((r) => r.category === cat && (!term || `${r.title} ${r.description} ${r.url}`.toLowerCase().includes(term)))
             .sort((a, b) => b.is_pinned - a.is_pinned || a.title.localeCompare(b.title));
           return (
-            <Card key={cat} title={label} icon={<Icon size={15} />} actions={<button className="btn btn-sm" onClick={() => s.openForm('resource', { category: cat })}><Plus size={12} /> Add</button>}>
+            <Card key={cat} title={label} icon={<Icon size={15} />} actions={<button className="btn btn-sm" onClick={() => s.openForm('resource', { category: cat })}><Plus size={12} /> New</button>}>
               {!list.length && <Empty>{term ? `No ${label.toLowerCase()} match “${q}”.` : `No ${label.toLowerCase()} yet.`}</Empty>}
               {list.map((r) => {
                 const acks = db.resource_acknowledgments.filter((a) => a.resource_id === r.id);

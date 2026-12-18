@@ -47,8 +47,8 @@ export function ReportsPanel({ ytd }: { ytd: Section[] }) {
       <td>{strong ? <b>{r.name}</b> : r.name}</td>
       <td className="muted">{r.covers}</td>
       <td className="nowrap" style={{ textAlign: 'right' }}>
-        <button className={`btn btn-sm ${strong ? 'btn-primary' : ''}`} onClick={() => toSheets(r)} disabled={!!busy}><FileSpreadsheet size={14} /> {busy === r.id ? 'Building…' : 'Google Sheets'}</button>{' '}
-        <button className="btn btn-sm" onClick={() => toCsv(r)}><Download size={14} /> CSV</button>
+        <button className={`btn btn-sm ${strong ? 'btn-primary' : ''}`} onClick={() => toSheets(r)} disabled={!!busy}><FileSpreadsheet size={14} /> {busy === r.id ? 'Sending…' : 'Send to Sheets'}</button>{' '}
+        <button className="btn btn-sm" onClick={() => toCsv(r)}><Download size={14} /> Export CSV</button>
       </td>
     </tr>
   );
@@ -104,14 +104,14 @@ export function SheetsReportsCard() {
           <li>Deploy → New deployment → Web app (Execute as: Me · Who has access: Anyone) → copy the URL into the box below → Save.</li>
         </ol>
         <div className="row wrap mb">
-          <button className="btn" onClick={generate}>{st.sheets_report_key_masked ? 'Make a new report key' : 'Generate report key'}</button>
-          {key && <span className="row"><code style={{ userSelect: 'all', padding: '4px 8px', background: 'var(--surface-2)', borderRadius: 6 }}>{key}</code><button className="btn btn-sm" onClick={() => navigator.clipboard?.writeText(key).then(() => s.toast('Key copied'))}>Copy</button></span>}
+          <button className="btn" onClick={generate}>{st.sheets_report_key_masked ? 'Replace Report Key' : 'Create Report Key'}</button>
+          {key && <span className="row"><code style={{ userSelect: 'all', padding: '4px 8px', background: 'var(--surface-2)', borderRadius: 6 }}>{key}</code><button className="btn btn-sm" onClick={() => navigator.clipboard?.writeText(key).then(() => s.toast('Key copied'))}>Copy Key</button></span>}
           {!key && st.sheets_report_key_masked && <span className="small muted">Key {st.sheets_report_key_masked}</span>}
         </div>
         <div className="row wrap">
           <input className="input grow" style={{ minWidth: 320 }} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://script.google.com/macros/s/…/exec" aria-label="Web app URL" />
-          <button className="btn btn-primary" onClick={save}>Save</button>
-          <button className="btn" onClick={test} disabled={!sheetsReady(st)}>Test</button>
+          <button className="btn btn-primary" onClick={save}>Save Changes</button>
+          <button className="btn" onClick={test} disabled={!sheetsReady(st)}>Check Connection</button>
           {st.sheets_book_url && <a className="btn" href={st.sheets_book_url} target="_blank" rel="noopener"><ExternalLink size={14} /> Open trainers' sheet</a>}
         </div>
       </div>

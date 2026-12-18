@@ -91,8 +91,8 @@ export default function Roadmap() {
             <b>{monthLabel(ym)}</b>
             <button className="icon-btn" onClick={() => setYm(shiftMonth(ym, 1))} aria-label="Next month"><ChevronRight size={18} /></button>
           </div>
-          {ym !== today.slice(0, 7) && <button className="btn" onClick={() => setYm(today.slice(0, 7))}>This month</button>}
-          <button className="btn btn-primary" onClick={() => book(today)}><Plus size={15} /> Book</button>
+          {ym !== today.slice(0, 7) && <button className="btn" onClick={() => setYm(today.slice(0, 7))}>Today</button>}
+          <button className="btn btn-primary" onClick={() => book(today)}><Plus size={15} /> Book Session</button>
         </div>
       </div>
 
@@ -220,7 +220,7 @@ function Booking({ entry, onClose }: { entry: Row; onClose: () => void }) {
         {e.id && <button className="btn" onClick={remove}><Trash2 size={14} /> Delete</button>}
         <span className="grow" />
         <button className="btn" onClick={onClose}>Cancel</button>
-        <button className="btn btn-primary" onClick={save}>{e.id ? 'Save' : 'Book'}</button>
+        <button className="btn btn-primary" onClick={save}>{e.id ? 'Save Changes' : 'Book Session'}</button>
       </>}>
       <div className="modal-body">
         <div className="form-grid">
@@ -233,7 +233,7 @@ function Booking({ entry, onClose }: { entry: Row; onClose: () => void }) {
               </select>
             ) : (
               <span className="row"><input className="input grow" value={e.headline || ''} onChange={(x) => set('headline', x.target.value)} placeholder="Type the new headline" autoFocus />
-                <button type="button" className="btn btn-sm" onClick={() => { setCustom(false); set('headline', ''); }}>Pick from list</button></span>
+                <button type="button" className="btn btn-sm" onClick={() => { setCustom(false); set('headline', ''); }}>Choose from List</button></span>
             )}
           </label>
           <div className="field full"><span>Type</span>

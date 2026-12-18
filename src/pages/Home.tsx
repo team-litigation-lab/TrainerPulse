@@ -63,7 +63,7 @@ export default function Home() {
       <section className={`card pulse-col ${cls}`}>
         <div className="card-head">
           <h2>{icon}{title}</h2>
-          <button className="btn btn-sm" onClick={() => s.openForm('pulse', { column_type: col, target_date: date })}><Plus size={13} /> Add</button>
+          <button className="btn btn-sm" onClick={() => s.openForm('pulse', { column_type: col, target_date: date })}><Plus size={13} /> New</button>
         </div>
         <div className="card-body col">
           {list.map((u) => <Note key={u.id} u={u} />)}
@@ -139,7 +139,7 @@ export default function Home() {
         <h2>Attendance Snapshot · Today</h2>
         <div className="row">
           {streaks.map(({ t, n }) => <a key={t.id} className="badge bad" style={{ cursor: 'pointer' }} onClick={() => s.openTrainee(t.id)}><AlertTriangle size={12} /> {t.full_name}: {n} consecutive absences</a>)}
-          <button className="btn btn-sm" onClick={() => s.openForm('attendance')}><Plus size={13} /> Mark Attendance</button>
+          <button className="btn btn-sm" onClick={() => s.openForm('attendance')}><Plus size={13} /> Log Attendance</button>
         </div>
       </div>
       <div className="kpi-strip mb">

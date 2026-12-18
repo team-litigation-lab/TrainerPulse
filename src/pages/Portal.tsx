@@ -49,8 +49,8 @@ export default function Portal() {
         <div className="row">
           <Badge t={connected ? 'good' : 'bad'}>{connected ? '● Connected' : '● Disconnected'}</Badge>
           <Badge t={live ? 'purple' : 'warn'} title="Set PORTAL_API_MODE to live in wrangler.jsonc to switch">{live ? 'Live API mode' : 'Mock adapter mode'}</Badge>
-          <button className="btn" onClick={s.testConnection} disabled={s.syncing}><PlugZap size={14} /> Test Connection</button>
-          <button className="btn btn-primary" onClick={() => s.syncNow()} disabled={s.syncing}><RefreshCw size={14} className={s.syncing ? 'spin' : ''} /> {s.syncing ? 'Syncing…' : 'Sync Now'}</button>
+          <button className="btn" onClick={s.testConnection} disabled={s.syncing}><PlugZap size={14} /> Check Connection</button>
+          <button className="btn btn-primary" onClick={() => s.syncNow()} disabled={s.syncing}><RefreshCw size={14} className={s.syncing ? 'spin' : ''} /> {s.syncing ? 'Syncing…' : 'Sync Portal'}</button>
         </div>
       </div>
 
@@ -70,7 +70,7 @@ export default function Portal() {
             {err && <div className="full" style={{ color: 'var(--bad)' }} role="alert">{err}</div>}
             <div className="full row between">
               <span />
-              <button className="btn btn-primary" type="submit"><Save size={14} /> Save Settings</button>
+              <button className="btn btn-primary" type="submit"><Save size={14} /> Save Changes</button>
             </div>
           </form>
         </Card>
@@ -103,7 +103,7 @@ export default function Portal() {
           <table className="table">
             <thead><tr><th>Timestamp</th><th>Direction</th><th>Entity Type</th><th className="num">Records Synced</th><th>Status</th><th>Details</th><th /></tr></thead>
             <tbody>
-              {!logs.length && <tr><td colSpan={7}><Empty>No sync activity yet — press Sync Now to run the first sync.</Empty></td></tr>}
+              {!logs.length && <tr><td colSpan={7}><Empty>No sync activity yet — press Sync Portal to run the first sync.</Empty></td></tr>}
               {logs.map((l) => (
                 <tr key={l.id}>
                   <td className="nowrap">{fmtStamp(l.synced_at)} <span className="small faint">· {relTime(l.synced_at)}</span></td>
@@ -112,7 +112,7 @@ export default function Portal() {
                   <td className="num">{l.records_processed}</td>
                   <td><Badge t={{ success: 'good', partial: 'warn', error: 'bad' }[l.status as string]}>{l.status[0].toUpperCase() + l.status.slice(1)}</Badge></td>
                   <td style={l.status === 'error' ? { color: 'var(--bad)' } : undefined}>{l.message}</td>
-                  <td>{l.status !== 'success' && <button className="btn btn-sm" disabled={s.syncing} onClick={() => s.syncNow(undefined, l.id)}><RotateCw size={12} /> Retry</button>}</td>
+                  <td>{l.status !== 'success' && <button className="btn btn-sm" disabled={s.syncing} onClick={() => s.syncNow(undefined, l.id)}><RotateCw size={12} /> Retry Sync</button>}</td>
                 </tr>
               ))}
             </tbody>
