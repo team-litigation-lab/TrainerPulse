@@ -7,6 +7,7 @@
  */
 import type { Row, Store } from '../db.ts';
 import { importDiscordRows } from '../discord.ts';
+import { parseStamp } from '../../src/lib/attendance.ts';
 
 export const DISCORD_SHEET_ID = '1s2919BfaxPvt3y5EeEfuxJeWpvn2Z0NVoo_tAXOfNOs';
 export const DISCORD_SHEET_GID = 564695155;
@@ -68,32 +69,130 @@ function serialToIso(serial: number, tz: string): string {
   return `${wall.toISOString().slice(0, 19)}${sign}${String(Math.floor(a / 60)).padStart(2, '0')}:${String(a % 60).padStart(2, '0')}`;
 }
 
-/** Reads the newest rows of the Discord sheet and saves trainee Time Ins / Time Outs. */
+type Tab = { gid: number; title: string };
+type Grid = { vals: any[][]; disp: any[][] };
+
+/**
+ * The tabs of a sheet shared "Anyone with the link": read from the sheet's public HTML view (no key needed).
+ */
+async function publicTabs(id: string): Promise<Tab[]> {
+  const res = await fetch(`https://docs.google.com/spreadsheets/d/${id}/htmlview`, { redirect: 'follow' });
+  if (!res.ok || !/html/.test(res.headers.get('content-type') || '')) return [];
+  const html = await res.text();
+  const tabs = new Map<number, string>();
+  const unq = (t: string) => t.replace(/\\x([0-9a-f]{2})/gi, (_, h) => String.fromCharCode(parseInt(h, 16))).replace(/\\(.)/g, "$1").replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&quot;/g, '"').trim();
+  for (const m of html.matchAll(/name:\s*"((?:[^"\\]|\\.)*)"[^}]*?gid:\s*"(\d+)"/g)) tabs.set(Number(m[2]), unq(m[1]));
+  for (const m of html.matchAll(/id="sheet-button-(\d+)"[^>]*>(?:\s*<a[^>]*>)?([^<]+)/g)) if (!tabs.has(Number(m[1]))) tabs.set(Number(m[1]), unq(m[2]));
+  return [...tabs].map(([gid, title]) => ({ gid, title }));
+}
+
+async function publicCsv(id: string, gid: number): Promise<Grid> {
+  const res = await fetch(`https://docs.google.com/spreadsheets/d/${id}/export?format=csv&gid=${gid}`, { redirect: 'follow' });
+  if (!res.ok || !/csv/.test(res.headers.get('content-type') || '')) throw new Error('The Discord sheet is private. An editor opens it → Share → General access: "Anyone with the link" → Viewer. TrainerPulse then reads it on its own.');
+  const t = parseCsv(await res.text());
+  return { vals: t, disp: t };
+}
+
+/**
+ * Reads the Discord sheet file and saves trainee Time Ins / Time Outs.
+ * Prefers the tab that already lists a Time In and a Time Out per trainee per day (found by its column headers,
+ * remembered once found); falls back to the raw Discord log tab when the file has no such tab.
+ */
 export async function pullDiscordSheet(store: Store): Promise<Row> {
   const settings = await store.getSettings();
   const id = settings.discord_sheet_id || DISCORD_SHEET_ID;
-  const gid = Number(settings.discord_sheet_gid || DISCORD_SHEET_GID);
+  const logGid = Number(settings.discord_sheet_gid || DISCORD_SHEET_GID);
+  let tz = settings.attendance_tz || 'America/New_York';
+  let tabs: Tab[];
+  let read: (t: Tab) => Promise<Grid>;
   if (!settings.google_sa_key) {
-    // No key: read the sheet the way a browser would when it is shared "Anyone with the link → Viewer".
-    const res = await fetch(`https://docs.google.com/spreadsheets/d/${id}/export?format=csv&gid=${gid}`, { redirect: 'follow' });
-    const type = res.headers.get('content-type') || '';
-    if (!res.ok || !/csv/.test(type)) throw new Error('The Discord sheet is private. An editor opens it → Share → General access: "Anyone with the link" → Viewer. TrainerPulse then reads it on its own.');
-    const table = parseCsv(await res.text());
-    return importTable(store, table, table, settings.attendance_tz || 'America/New_York');
+    tabs = await publicTabs(id);
+    read = (t) => publicCsv(id, t.gid);
+    if (!tabs.length) await publicCsv(id, logGid); // throws the "share it" message when the file is private
+  } else {
+    const token = await accessToken(parseSaKey(settings.google_sa_key));
+    const meta = await gget(`https://sheets.googleapis.com/v4/spreadsheets/${id}?fields=properties.timeZone,sheets.properties(sheetId,title)`, token);
+    tz = meta.properties?.timeZone || tz;
+    tabs = (meta.sheets || []).map((x: any) => ({ gid: x.properties.sheetId, title: String(x.properties.title) }));
+    read = async (t) => {
+      const base = `https://sheets.googleapis.com/v4/spreadsheets/${id}/values/${encodeURIComponent(`'${t.title.replace(/'/g, "''")}'`)}`;
+      const [raw, shown] = await Promise.all([
+        gget(`${base}?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER`, token),
+        gget(`${base}?valueRenderOption=FORMATTED_VALUE`, token),
+      ]);
+      return { vals: raw.values || [], disp: shown.values || [] };
+    };
   }
-  const sa = parseSaKey(settings.google_sa_key);
-  const token = await accessToken(sa);
-  const meta = await gget(`https://sheets.googleapis.com/v4/spreadsheets/${id}?fields=properties.timeZone,sheets.properties(sheetId,title)`, token);
-  const tab = (meta.sheets || []).find((x: any) => x.properties.sheetId === gid) || meta.sheets?.[0];
-  if (!tab) throw new Error('The Discord sheet has no tabs.');
-  const tz = meta.properties?.timeZone || settings.attendance_tz || 'America/New_York';
-  const range = encodeURIComponent(`'${String(tab.properties.title).replace(/'/g, "''")}'`);
-  const base = `https://sheets.googleapis.com/v4/spreadsheets/${id}/values/${range}`;
-  const [raw, shown] = await Promise.all([
-    gget(`${base}?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER`, token),
-    gget(`${base}?valueRenderOption=FORMATTED_VALUE`, token),
-  ]);
-  return importTable(store, raw.values || [], shown.values || [], tz);
+
+  // The time stamps tab: the remembered one first, then every other tab except the raw log.
+  const known = Number(settings.timesheet_gid);
+  const order = [...tabs.filter((t) => t.gid === known), ...tabs.filter((t) => t.gid !== known && t.gid !== logGid)];
+  for (const t of order.slice(0, 25)) {
+    let g: Grid;
+    try { g = await read(t); } catch { continue; }
+    const cols = timesheetColumns(g.disp);
+    if (!cols) continue;
+    if (t.gid !== known || settings.timesheet_tab !== t.title) {
+      await store.setSetting('timesheet_gid', String(t.gid));
+      await store.setSetting('timesheet_tab', t.title);
+    }
+    return importTimesheet(store, g.disp, cols, t.title);
+  }
+  if (settings.timesheet_tab) await store.setSetting('timesheet_tab', '');
+  const log = tabs.find((t) => t.gid === logGid) || { gid: logGid, title: '' };
+  const g = await read(log);
+  return importTable(store, g.vals, g.disp, tz);
+}
+
+// ---- The time stamps tab: one row per trainee per day with a Time In and a Time Out ----
+const TS = {
+  name: /^(trainee'?s? ?)?(full ?)?name$|^trainee$|display ?name|discord ?name|^member$|^va$|^employee$/i,
+  date: /^(shift ?|work ?|log ?)?(date|day)$/i,
+  in: /^(time|clock(ed)?|log(ged)?|sign(ed)?)[ _-]?in$|^in$|^log[ -]?in( time)?$|^first (stamp|log ?in)$|^start$/i,
+  out: /^(time|clock(ed)?|log(ged)?|sign(ed)?)[ _-]?out$|^out$|^log[ -]?out( time)?$|^last (stamp|log ?out)$|^end$/i,
+};
+type TsCols = { head: number; name: number; date: number; in: number; out: number };
+export function timesheetColumns(disp: any[][]): TsCols | null {
+  for (let r = 0; r < Math.min(10, disp.length); r++) {
+    const h = (disp[r] || []).map((x: any) => String(x ?? '').trim().replace(/\s+/g, ' '));
+    const f = (re: RegExp) => h.findIndex((x) => re.test(x));
+    const c = { head: r, name: f(TS.name), date: f(TS.date), in: f(TS.in), out: f(TS.out) };
+    if (c.name >= 0 && c.in >= 0 && c.out >= 0) return c;
+  }
+  return null;
+}
+/** A date cell ("12/18/2026", "2026-12-18", "Dec 18, 2026", "Friday, December 18, 2026") as YYYY-MM-DD. */
+export function dayOf(cell: string): string | null {
+  const s = cell.trim();
+  if (!s) return null;
+  const st = parseStamp(`${s} 00:00`) || parseStamp(s);
+  return st ? st.date : null;
+}
+/** A time cell, alone ("8:02 AM") or with its date ("12/18/2026 8:02:15"), as a stamp string parseStamp reads. */
+export function stampOf(cell: string, day: string | null): string | null {
+  const s = cell.trim();
+  if (!s || /^[-–—]+$|^n\/?a$/i.test(s)) return null;
+  if (parseStamp(s)) return s;
+  return day && /^\d{1,2}:\d{2}/.test(s) ? `${day} ${s}` : null;
+}
+
+async function importTimesheet(store: Store, disp: any[][], c: TsCols, title: string): Promise<Row> {
+  const rows: Row[] = [];
+  let lastDay: string | null = null;
+  for (let r = Math.max(c.head + 1, disp.length - LAST_ROWS); r < disp.length; r++) {
+    const cell = (i: number) => (i >= 0 ? String(disp[r]?.[i] ?? '') : '');
+    const name = cell(c.name).trim();
+    const d = c.date >= 0 ? dayOf(cell(c.date)) : null;
+    if (d) lastDay = d; // a date written once above a block of names
+    const day = d || lastDay;
+    if (!name) continue;
+    const tin = stampOf(cell(c.in), day), tout = stampOf(cell(c.out), day);
+    if (tin) rows.push({ name, timestamp: tin, text: 'time in' });
+    if (tout) rows.push({ name, timestamp: tout, text: 'time out' });
+  }
+  const out = await importDiscordRows(store, rows, { via: `"${title}" tab`, replaceTimes: true });
+  await store.setSetting('discord_last_sync', new Date().toISOString());
+  return { ...out, rows: rows.length, tab: title };
 }
 
 async function importTable(store: Store, vals: any[][], disp: any[][], tz: string): Promise<Row> {

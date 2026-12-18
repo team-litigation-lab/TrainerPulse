@@ -55,7 +55,7 @@ export default function Portal() {
 
         <Card title="Discord Attendance Sheet" icon={<RotateCw size={15} />} actions={<Badge t={discordOk ? 'good' : 'warn'}>{discordOk ? 'Reading automatically' : 'Not readable yet'}</Badge>}>
           {discordOk
-            ? <p style={{ marginTop: 0 }}>Log-ins and log-outs are read every 15 minutes. Last read {relTime(st.discord_last_sync)}.</p>
+            ? <p style={{ marginTop: 0 }}>Time In and Time Out are read every 15 minutes{st.timesheet_tab ? <> from the <b>{st.timesheet_tab}</b> tab</> : ''}. Last read {relTime(st.discord_last_sync)}.</p>
             : <div className="watch-note" style={{ margin: '0 0 12px', borderRadius: 8 }}>{st.discord_error || 'Not read yet.'}</div>}
           <div className="form-grid">
             <label className="field"><span>Sheet time zone</span><input className="input" value={dis.attendance_tz} onChange={(e) => setDis({ ...dis, attendance_tz: e.target.value })} /></label>

@@ -267,7 +267,7 @@ export function AutoSyncBar({ onManual }: { onManual: () => void }) {
           <span>
             {state === 'live' && <>Read {ago(last)} · every 15 minutes · {stamped} of {inTraining.length} trainees stamped in today</>}
             {state === 'stale' && <>{st.discord_error || `Last read ${ago(last)}.`}</>}
-            {state === 'off' && <>{st.discord_error || 'TrainerPulse reads log-ins and log-outs from the Discord sheet on its own, every 15 minutes.'}</>}
+            {state === 'off' && <>{st.discord_error || 'TrainerPulse reads each trainee\'s Time In and Time Out from the Discord sheet\'s time stamps tab on its own, every 15 minutes.'}</>}
           </span>
         </div>
         {needs > 0 && <button className="sb-needs" onClick={() => document.getElementById('needs-status')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>{needs} need{needs === 1 ? 's' : ''} a status</button>}
