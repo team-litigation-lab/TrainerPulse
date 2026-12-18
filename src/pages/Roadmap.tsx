@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ArrowRight, CalendarDays, CalendarRange, Check, ChevronLeft, ChevronRight, ClipboardCheck, Clock, Compass, FileCheck2, GraduationCap, Layers, MessagesSquare, Plus, Sparkles, StickyNote, Trash2, TriangleAlert, UserRound, Users, UsersRound, X, type LucideIcon } from 'lucide-react';
 import { useStore } from '../store';
 import { Badge } from '../components/ui';
@@ -64,13 +64,14 @@ function place(entries: Row[], days: string[]): { placed: Placed[]; lanes: numbe
   return { placed, lanes: laneEnds.length };
 }
 
-export default function Roadmap() {
+export default function Roadmap({ head, focus }: { head?: ReactNode; focus?: Row | null } = {}) {
   const s = useStore();
   const { db } = s;
   const today = todayStr();
   const [ym, setYm] = useState(today.slice(0, 7));
   const [f, setF] = useState({ facilitator: '', cohort: '', kind: '' });
   const [open, setOpen] = useState<Row | null>(null);
+  useEffect(() => { if (focus) { setYm(focus.start_date.slice(0, 7)); setOpen(focus); } }, [focus]);
   const entries = useMemo(() => (db.roadmap_entries || []).filter((e) =>
     (!f.facilitator || e.facilitator_id === Number(f.facilitator) || e.co_facilitator_id === Number(f.facilitator)) &&
     (!f.cohort || e.cohort_id === Number(f.cohort)) && (!f.kind || e.kind === f.kind)), [db.roadmap_entries, f]);
@@ -82,10 +83,7 @@ export default function Roadmap() {
   return (
     <>
       <div className="page-head">
-        <div>
-          <div className="eyebrow">Planning</div>
-          <h1>Training Roadmap</h1>
-        </div>
+        {head ?? <div><div className="eyebrow">Planning</div><h1>Training Roadmap</h1></div>}
         <div className="row">
           <div className="month-nav">
             <button className="icon-btn" onClick={() => setYm(shiftMonth(ym, -1))} aria-label="Previous month"><ChevronLeft size={18} /></button>
