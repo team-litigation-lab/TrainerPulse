@@ -89,7 +89,7 @@ function Tasks() {
                     <td><Badge t={t.priority === 'Normal' ? '' : undefined}>{t.priority}</Badge></td>
                     <td>{due(t)}</td>
                     <td><select className="input sm" value={t.status} onChange={(e) => move(t.id, e.target.value)} aria-label="Status">{TASK_STATUSES.map((x) => <option key={x}>{x}</option>)}</select></td>
-                    <td><button className="icon-btn" onClick={() => s.openForm('task', t)} title="Edit task"><Pencil size={13} /></button></td>
+                    <td><button className="btn btn-sm" onClick={() => s.openForm('task', t)} title="Edit task"><Pencil size={13} /> Edit</button></td>
                   </tr>
                 ))}
               </tbody>

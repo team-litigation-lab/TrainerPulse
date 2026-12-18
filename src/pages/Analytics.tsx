@@ -284,7 +284,7 @@ function Report({ title, rows, onExport, fmt = {}, actions, footer, onEdit, note
               {rows.map((r, i) => (
                 <tr key={r._row?.id ?? i}>
                   {cols.map((c) => <td key={c} className={typeof r[c] === 'number' && c !== 'Overall Rating' ? 'num' : ''}>{fmt[c] ? fmt[c](r[c]) : r[c] === null || r[c] === undefined || r[c] === '' ? '—' : r[c]}</td>)}
-                  {onEdit && <td className="no-print"><button className="icon-btn" title="Edit" onClick={() => onEdit(r)}><Pencil size={13} /></button></td>}
+                  {onEdit && <td className="no-print"><button className="btn btn-sm" title="Edit" onClick={() => onEdit(r)}><Pencil size={13} /> Edit</button></td>}
                 </tr>
               ))}
             </tbody>

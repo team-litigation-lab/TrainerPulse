@@ -94,7 +94,7 @@ export default function TraineeDrawer({ id }: { id: number }) {
                           <tr key={c.id}>
                             <td>{c.category}</td><td className="num">{c.pre_score ?? '—'}</td><td className="num">{c.mid_score ?? '—'}</td><td className="num">{c.post_score ?? '—'}</td>
                             <td className="num strong">{last !== null && c.pre_score !== null ? `${last - c.pre_score >= 0 ? '+' : ''}${last - c.pre_score}` : '—'}</td>
-                            <td><button className="icon-btn" onClick={() => s.openForm('competency', c)}><Pencil size={12} /></button></td>
+                            <td><button className="btn btn-sm" onClick={() => s.openForm('competency', c)}><Pencil size={12} /> Edit</button></td>
                           </tr>
                         );
                       })}
@@ -135,7 +135,7 @@ export default function TraineeDrawer({ id }: { id: number }) {
               <div className="card-body col">
                 <div className="row between">
                   <a style={{ cursor: 'pointer' }} onClick={() => s.openPlan(p.id)}><b>{p.title}</b></a>
-                  <span className="row"><Badge>{p.status}</Badge><button className="icon-btn" onClick={() => s.openForm('plan', p)}><Pencil size={13} /></button></span>
+                  <span className="row"><Badge>{p.status}</Badge><button className="btn btn-sm" onClick={() => s.openForm('plan', p)}><Pencil size={13} /> Edit</button></span>
                 </div>
                 <div className="small muted">{p.plan_type} · Owner: {trainerName(db, p.owner_trainer_id)} · {fmtDate(p.start_date)} → {fmtFull(p.target_date)}</div>
                 <div className="small">🎯 {p.target_metric}</div>

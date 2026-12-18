@@ -86,7 +86,7 @@ function Logs() {
                       <button className="btn btn-sm" onClick={() => convert(l)} title={linked ? 'Open the linked action plan' : 'Promote this observation into a personalized action plan'}>
                         <ArrowUpRight size={12} /> {linked ? 'View Plan' : 'Convert to Action Plan'}
                       </button>
-                      <button className="icon-btn" title="Edit log" onClick={() => s.openForm('log', l)}><Pencil size={13} /></button>
+                      <button className="btn btn-sm" title="Edit log" onClick={() => s.openForm('log', l)}><Pencil size={13} /> Edit</button>
                     </td>
                   </tr>
                 );
@@ -230,8 +230,8 @@ export function PlanModal({ id }: { id: number }) {
                   <td><Badge outline>{assigneeLabel(db, m)}</Badge></td>
                   <td className="nowrap">{fmtDate(m.due_date)} {!m.is_completed && m.due_date && m.due_date < today && <Badge t="bad">Overdue</Badge>}</td>
                   <td className="nowrap no-print">
-                    <button className="icon-btn" title="Edit step / add check-in note" onClick={() => s.openForm('milestone', m)}><Pencil size={13} /></button>
-                    <button className="icon-btn" title="Delete step" onClick={() => s.remove('action_plan_milestones', m.id, { toast: 'Milestone deleted' })}><Trash2 size={13} /></button>
+                    <button className="btn btn-sm" title="Edit step / add check-in note" onClick={() => s.openForm('milestone', m)}><Pencil size={13} /> Edit</button>
+                    <button className="btn btn-sm" title="Delete step" onClick={() => s.remove('action_plan_milestones', m.id, { toast: 'Milestone deleted' })}><Trash2 size={13} /> Delete</button>
                   </td>
                 </tr>
               ))}

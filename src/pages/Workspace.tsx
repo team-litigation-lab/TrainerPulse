@@ -97,7 +97,7 @@ export default function Workspace({ trainerId }: { trainerId: number }) {
                 <input type="checkbox" checked={!!g.is_completed} onChange={() => s.update('personal_goals', g.id, { is_completed: g.is_completed ? 0 : 1 }, { silent: true })} />
                 <span className={g.is_completed ? 'strike' : ''}>{g.goal_text}</span>
               </label>
-              <button className="icon-btn" title="Delete goal" onClick={() => s.remove('personal_goals', g.id, { toast: 'Goal removed' })}><Trash2 size={13} /></button>
+              <button className="btn btn-sm" title="Delete goal" onClick={() => s.remove('personal_goals', g.id, { toast: 'Goal removed' })}><Trash2 size={13} /> Delete</button>
             </div>
           ))}
           <form className="row" style={{ marginTop: 10 }} onSubmit={addGoal}>
@@ -134,7 +134,7 @@ export default function Workspace({ trainerId }: { trainerId: number }) {
                 <span className={r.is_done ? 'strike' : ''}>{r.content}</span>
               </label>
               {r.remind_at && <Badge t={!r.is_done && r.remind_at < today ? 'bad' : r.remind_at === today ? 'warn' : ''}>{fmtDate(r.remind_at)}</Badge>}
-              <button className="icon-btn" title="Edit" onClick={() => s.openForm('reminder', r)}><Pencil size={13} /></button>
+              <button className="btn btn-sm" title="Edit" onClick={() => s.openForm('reminder', r)}><Pencil size={13} /> Edit</button>
             </div>
           ))}
         </Card>

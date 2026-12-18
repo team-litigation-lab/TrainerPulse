@@ -109,7 +109,7 @@ export default function Trainees() {
                           {c.external_portal_id && <Badge outline title="Portal cohort ID">{c.external_portal_id}</Badge>}
                           <span className="small muted" style={{ fontWeight: 400 }}>{fmtFull(c.start_date)} – {fmtFull(c.end_date)} · Lead: {trainerName(db, c.lead_trainer_id)} · {list.length} trainee{list.length === 1 ? '' : 's'}</span>
                         </span>
-                        <button className="icon-btn" title="Edit cohort" onClick={() => s.openForm('cohort', c)}><Pencil size={13} /></button>
+                        <button className="btn btn-sm" title="Edit cohort" onClick={() => s.openForm('cohort', c)}><Pencil size={13} /> Edit cohort</button>
                       </span>
                     </td>
                   </tr>,
@@ -128,7 +128,7 @@ export default function Trainees() {
                       </td>
                     );
                     const rateCell = <td className="num" style={rate !== null && rate < 90 ? { color: 'var(--bad)', fontWeight: 600 } : undefined}>{pct(rate)}</td>;
-                    const edit = <td><button className="icon-btn" title="Edit trainee" onClick={(e) => { e.stopPropagation(); s.openForm('trainee', t); }}><Pencil size={13} /></button></td>;
+                    const edit = <td><button className="btn btn-sm" title="Edit trainee" onClick={(e) => { e.stopPropagation(); s.openForm('trainee', t); }}><Pencil size={13} /> Edit</button></td>;
                     return view === 'Performance' ? (
                       <tr key={t.id} className="click" onClick={() => s.openTrainee(t.id)}>
                         {name}

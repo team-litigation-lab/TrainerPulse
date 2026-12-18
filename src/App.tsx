@@ -94,10 +94,10 @@ function Shell() {
               {activeTrainers(s.db).map((t) => <option key={t.id} value={t.id}>{t.name} — {t.role}</option>)}
             </select>
           </div>
-          <button className="icon-btn" onClick={s.toggleTheme} title="Toggle dark / light mode" aria-label="Toggle dark / light mode">
-            {s.theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+          <button className="btn btn-sm" onClick={s.toggleTheme}>
+            {s.theme === 'dark' ? <><Sun size={14} /> Light</> : <><Moon size={14} /> Dark</>}
           </button>
-          <button className="icon-btn" onClick={() => setPw(true)} title="Change password" aria-label="Change password"><KeyRound size={16} /></button>
+          <button className="btn btn-sm" onClick={() => setPw(true)}><KeyRound size={14} /> Password</button>
           <SignOutButton />
         </div>
       </aside>

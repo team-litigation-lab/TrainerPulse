@@ -71,7 +71,7 @@ export default function Flags() {
                       {FLAG_STATUSES.map((st) => <option key={st}>{st}</option>)}
                     </select>
                   </td>
-                  <td><button className="icon-btn" title="Edit flag" onClick={() => s.openForm('flag', x)}><Pencil size={13} /></button></td>
+                  <td><button className="btn btn-sm" title="Edit flag" onClick={() => s.openForm('flag', x)}><Pencil size={13} /> Edit</button></td>
                 </tr>
               ))}
             </tbody>

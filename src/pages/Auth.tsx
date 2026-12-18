@@ -112,7 +112,7 @@ export async function signOut() {
   window.location.reload();
 }
 export const SignOutButton = () => (
-  <button className="icon-btn" onClick={signOut} title="Sign out" aria-label="Sign out"><LogOut size={16} /></button>
+  <button className="btn btn-sm" onClick={signOut} title="Sign out" aria-label="Sign out"><LogOut size={16} /> Sign out</button>
 );
 
 /** Portal Sync & Settings: the Lead adds, resets and turns off trainers' logins. */

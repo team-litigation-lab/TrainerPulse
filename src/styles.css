@@ -320,3 +320,28 @@ table.table { width: 100%; border-collapse: collapse; font-size: 16.5px; }
 }
 .field > span { font-size: 15.5px; font-weight: 700; color: var(--text-2); }
 .sidebar-foot { flex-wrap: wrap; row-gap: 4px; }
+
+/* ---- Clear structure: strong dividers, banded table headers, labelled buttons ---- */
+:root { --border: #c9ced8; --border-strong: #9aa3b2; --head-bg: #1f2a44; --head-text: #ffffff; --group-bg: #e4e8f7; --group-text: #1f2a44; --stripe: #f6f7fb; }
+:root[data-theme='dark'] { --head-bg: #2c3654; --head-text: #ffffff; --group-bg: #232a40; --group-text: #e3e8ff; --stripe: #1d2025; }
+.card { border: 1.5px solid var(--border); box-shadow: none; }
+.card-head { background: var(--head-bg); color: var(--head-text); border-bottom: 0; border-radius: 8px 8px 0 0; }
+.card-head h2, .card-head .muted, .card-head .small { color: var(--head-text); }
+.card-head .btn { background: #fff; color: #1f2a44; border-color: #fff; }
+.table th { background: var(--head-bg); color: var(--head-text); border-bottom: 0; letter-spacing: 0.03em; }
+.table td { border-bottom: 1px solid var(--border); }
+.table tbody tr:nth-child(even):not(.group) td { background: var(--stripe); }
+.table .group td { background: var(--group-bg); color: var(--group-text); border-top: 2px solid var(--head-bg); border-bottom: 1px solid var(--border-strong); font-size: 1.02em; }
+.table td + td, .table th + th { border-left: 1px solid var(--border); }
+.table th + th { border-left-color: rgba(255,255,255,.18); }
+.table-wrap { border-radius: 8px; }
+.section { margin-bottom: 22px; }
+.section-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 10px 14px; background: var(--group-bg); color: var(--group-text); border-left: 5px solid var(--accent); border-radius: 8px; margin-bottom: 10px; }
+.section-head h2 { display: flex; align-items: center; gap: 8px; color: var(--group-text); }
+.btn { border-width: 1.5px; font-weight: 700; }
+.btn-sm { padding: 4px 10px; }
+.btn:not(.btn-primary):hover { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-text); }
+.actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.page-head { border-bottom: 3px solid var(--head-bg); padding-bottom: 12px; }
+.sidebar { border-right: 2px solid var(--border); }
+.nav-item.active { background: var(--head-bg); color: #fff; }

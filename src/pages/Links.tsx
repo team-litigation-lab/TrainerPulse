@@ -77,7 +77,7 @@ export default function Links() {
                         {mine ? '✓ Read' : 'Mark as Read'}
                       </button>
                     )}
-                    <button className="icon-btn" title="Edit resource" onClick={() => s.openForm('resource', r)}><Pencil size={13} /></button>
+                    <button className="btn btn-sm" title="Edit resource" onClick={() => s.openForm('resource', r)}><Pencil size={13} /> Edit</button>
                   </div>
                 );
               })}
