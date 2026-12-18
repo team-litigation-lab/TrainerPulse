@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
-import { CalendarRange, Check, ChevronLeft, ChevronRight, Plus, Trash2 } from 'lucide-react';
+import { ArrowRight, CalendarDays, CalendarRange, Check, ChevronLeft, ChevronRight, ClipboardCheck, Clock, Compass, FileCheck2, GraduationCap, Layers, MessagesSquare, Plus, Sparkles, StickyNote, Trash2, TriangleAlert, UserRound, Users, UsersRound, X, type LucideIcon } from 'lucide-react';
 import { useStore } from '../store';
-import { Badge, Modal } from '../components/ui';
+import { Badge } from '../components/ui';
 import { activeTrainers, byId, cohortName, trainerName, type DB, type Row } from '../lib/metrics';
 import { addDays, fmtDate, todayStr } from '../lib/util';
 
@@ -10,6 +10,7 @@ import { addDays, fmtDate, todayStr } from '../lib/util';
    record of who facilitated it. */
 
 export const KINDS = ['Training', 'Check-in', 'Coaching', 'Assessment', 'Orientation', 'Meeting', 'Other'] as const;
+const KIND_ICONS: Record<string, LucideIcon> = { Training: GraduationCap, 'Check-in': ClipboardCheck, Coaching: MessagesSquare, Assessment: FileCheck2, Orientation: Compass, Meeting: UsersRound, Other: Sparkles };
 export const STATUSES = ['Scheduled', 'Done', 'Rescheduled', 'Cancelled', 'No-show'] as const;
 const DEFAULT_HEADLINES = [
   'Standardized Training', 'EA/PA Training', 'Case Management Training', 'Litigation Training', 'Personal Injury Training',
@@ -214,64 +215,147 @@ function Booking({ entry, onClose }: { entry: Row; onClose: () => void }) {
     onClose();
   };
 
+  const fac = byId(db.trainers, e.facilitator_id);
+  const co = byId(db.trainers, e.co_facilitator_id);
+  const end = e.end_date && e.end_date >= e.start_date ? e.end_date : e.start_date;
+  const days = e.start_date ? Math.round((parse(end).getTime() - parse(e.start_date).getTime()) / 86400000) + 1 : 0;
+  const span = (n: number) => set('end_date', addDays(e.start_date || todayStr(), n - 1));
+  const times = (a: string, b: string) => setE((x) => ({ ...x, start_time: a, end_time: b }));
+  const trainers = activeTrainers(db);
+  const kind = e.kind || 'Training';
+  const KindIcon = KIND_ICONS[kind] || Sparkles;
+
   return (
-    <Modal wide title={e.id ? e.headline : 'Book on the roadmap'} onClose={onClose}
-      footer={<>
-        {e.id && <button className="btn" onClick={remove}><Trash2 size={14} /> Delete</button>}
-        <span className="grow" />
-        <button className="btn" onClick={onClose}>Cancel</button>
-        <button className="btn btn-primary" onClick={save}>{e.id ? 'Save Changes' : 'Book Session'}</button>
-      </>}>
-      <div className="modal-body">
-        <div className="form-grid">
-          <label className="field full"><span>Headline (the card's title)</span>
-            {!custom ? (
-              <select className="input" value={e.headline || ''} onChange={(x) => (x.target.value === '__new' ? (setCustom(true), set('headline', '')) : set('headline', x.target.value))} autoFocus>
-                <option value="">Choose a headline…</option>
-                {headlines.map((h) => <option key={h}>{h}</option>)}
-                <option value="__new">+ New headline…</option>
-              </select>
-            ) : (
-              <span className="row"><input className="input grow" value={e.headline || ''} onChange={(x) => set('headline', x.target.value)} placeholder="Type the new headline" autoFocus />
-                <button type="button" className="btn btn-sm" onClick={() => { setCustom(false); set('headline', ''); }}>Choose from List</button></span>
-            )}
-          </label>
-          <div className="field full"><span>Type</span>
-            <div className="pick">{KINDS.map((k) => <button type="button" key={k} className={e.kind === k ? 'on' : ''} onClick={() => set('kind', k)}><i className={`kind-dot k-${slug(k)}`} />{k}</button>)}</div>
+    <div className="overlay" onMouseDown={(x) => x.target === x.currentTarget && onClose()}>
+      <div className={`booking k-${slug(kind)}`} role="dialog" aria-modal="true" aria-label={e.id ? 'Edit booking' : 'New booking'}>
+        <header className="bk-head">
+          <span className="bk-badge"><KindIcon size={20} /></span>
+          <div className="grow">
+            <div className="bk-eyebrow">Training Roadmap · {e.id ? 'Edit Booking' : 'New Booking'}</div>
+            <h2 className="bk-title">{e.headline || 'Untitled session'}</h2>
           </div>
-          <label className="field"><span>Start date</span><input className="input" type="date" value={e.start_date || ''} onChange={(x) => set('start_date', x.target.value)} /></label>
-          <label className="field"><span>End date</span><input className="input" type="date" value={e.end_date || ''} min={e.start_date} onChange={(x) => set('end_date', x.target.value)} /></label>
-          <label className="field"><span>Start time</span><input className="input" type="time" value={e.start_time || ''} onChange={(x) => set('start_time', x.target.value)} /></label>
-          <label className="field"><span>End time</span><input className="input" type="time" value={e.end_time || ''} onChange={(x) => set('end_time', x.target.value)} /></label>
-          <label className="field"><span>Facilitator</span>
-            <select className="input" value={e.facilitator_id || ''} onChange={(x) => set('facilitator_id', x.target.value)}>
-              <option value="">—</option>{activeTrainers(db).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-            </select>
-          </label>
-          <label className="field"><span>Co-facilitator</span>
-            <select className="input" value={e.co_facilitator_id || ''} onChange={(x) => set('co_facilitator_id', x.target.value)}>
-              <option value="">—</option>{activeTrainers(db).filter((t) => t.id !== Number(e.facilitator_id)).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-            </select>
-          </label>
-          <label className="field"><span>Batch</span>
-            <select className="input" value={e.cohort_id || ''} onChange={(x) => setE({ ...e, cohort_id: x.target.value, trainee_ids: '' })}>
-              <option value="">— No batch —</option>{db.cohorts.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
-          </label>
-          <label className="field"><span>Status</span>
-            <select className="input" value={e.status || 'Scheduled'} onChange={(x) => set('status', x.target.value)}>{STATUSES.map((st) => <option key={st}>{st}</option>)}</select>
-          </label>
-          <div className="field full"><span>Trainees {picked.length ? `(${picked.length})` : '(leave empty for the whole batch)'}</span>
-            <div className="chips">
-              {pool.map((t) => <button type="button" key={t.id} className={`chip ${picked.includes(t.id) ? 'on' : ''}`} onClick={() => toggle(t.id)}>{t.full_name}</button>)}
-              {!pool.length && <span className="small muted">No trainees {e.cohort_id ? 'in this batch' : 'in training'} yet.</span>}
+          <button className="icon-btn" onClick={onClose} aria-label="Close"><X size={18} /></button>
+        </header>
+
+        <div className="bk-body">
+          <div className="bk-form">
+            <section className="bk-sec">
+              <h3><Layers size={15} /> The Session</h3>
+              <label className="bk-label">Headline <em>shown as the card's title</em></label>
+              {!custom ? (
+                <select className="input bk-headline" value={e.headline || ''} onChange={(x) => (x.target.value === '__new' ? (setCustom(true), set('headline', '')) : set('headline', x.target.value))} autoFocus>
+                  <option value="">Choose a headline…</option>
+                  {headlines.map((h) => <option key={h}>{h}</option>)}
+                  <option value="__new">+ New headline…</option>
+                </select>
+              ) : (
+                <div className="row"><input className="input bk-headline grow" value={e.headline || ''} onChange={(x) => set('headline', x.target.value)} placeholder="Type the new headline" autoFocus />
+                  <button type="button" className="btn btn-sm" onClick={() => { setCustom(false); set('headline', ''); }}>Choose from List</button></div>
+              )}
+              <label className="bk-label">Type</label>
+              <div className="bk-kinds">
+                {KINDS.map((k) => {
+                  const I = KIND_ICONS[k] || Sparkles;
+                  return <button type="button" key={k} className={`bk-kind k-${slug(k)} ${kind === k ? 'on' : ''}`} onClick={() => set('kind', k)}><I size={18} /><span>{k}</span></button>;
+                })}
+              </div>
+            </section>
+
+            <section className="bk-sec">
+              <h3><CalendarDays size={15} /> Schedule</h3>
+              <div className="bk-when">
+                <label><span>Starts</span><input className="input" type="date" value={e.start_date || ''} onChange={(x) => setE((y) => ({ ...y, start_date: x.target.value, end_date: !y.end_date || y.end_date < x.target.value ? x.target.value : y.end_date }))} /></label>
+                <ArrowRight size={18} className="bk-arrow" />
+                <label><span>Ends</span><input className="input" type="date" value={e.end_date || ''} min={e.start_date} onChange={(x) => set('end_date', x.target.value)} /></label>
+              </div>
+              <div className="bk-presets">
+                <span>Length</span>
+                {[[1, '1 day'], [3, '3 days'], [5, '1 week'], [10, '2 weeks']].map(([n, l]) => <button type="button" key={l} className={days === n ? 'on' : ''} onClick={() => span(n as number)}>{l}</button>)}
+              </div>
+              <div className="bk-when">
+                <label><span>From</span><input className="input" type="time" value={e.start_time || ''} onChange={(x) => set('start_time', x.target.value)} /></label>
+                <ArrowRight size={18} className="bk-arrow" />
+                <label><span>To</span><input className="input" type="time" value={e.end_time || ''} onChange={(x) => set('end_time', x.target.value)} /></label>
+              </div>
+              <div className="bk-presets">
+                <span>Time</span>
+                {[['08:00', '12:00', 'Morning'], ['13:00', '17:00', 'Afternoon'], ['08:00', '17:00', 'Full Day'], ['', '', 'No Time']].map(([a, b, l]) => (
+                  <button type="button" key={l} className={(e.start_time || '') === a && (e.end_time || '') === b ? 'on' : ''} onClick={() => times(a, b)}>{l}</button>
+                ))}
+              </div>
+            </section>
+
+            <section className="bk-sec">
+              <h3><Users size={15} /> People</h3>
+              <label className="bk-label">Facilitator</label>
+              <div className="bk-people">
+                {trainers.map((t) => (
+                  <button type="button" key={t.id} className={Number(e.facilitator_id) === t.id ? 'on' : ''} onClick={() => setE((x) => ({ ...x, facilitator_id: t.id, co_facilitator_id: Number(x.co_facilitator_id) === t.id ? '' : x.co_facilitator_id }))}>
+                    <i style={{ background: t.color_code || '#64748b' }}>{t.name[0]}</i>{t.name}
+                  </button>
+                ))}
+              </div>
+              <label className="bk-label">Co-facilitator <em>optional</em></label>
+              <div className="bk-people">
+                {trainers.filter((t) => t.id !== Number(e.facilitator_id)).map((t) => (
+                  <button type="button" key={t.id} className={Number(e.co_facilitator_id) === t.id ? 'on' : ''} onClick={() => set('co_facilitator_id', Number(e.co_facilitator_id) === t.id ? '' : t.id)}>
+                    <i style={{ background: t.color_code || '#64748b' }}>{t.name[0]}</i>{t.name}
+                  </button>
+                ))}
+              </div>
+              <div className="bk-two">
+                <label><span className="bk-label">Batch</span>
+                  <select className="input" value={e.cohort_id || ''} onChange={(x) => setE({ ...e, cohort_id: x.target.value, trainee_ids: '' })}>
+                    <option value="">— No batch —</option>{db.cohorts.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                  </select>
+                </label>
+                <div><span className="bk-label">Status</span>
+                  <div className="bk-status">{STATUSES.map((st) => <button type="button" key={st} className={`st-${slug(st)} ${(e.status || 'Scheduled') === st ? 'on' : ''}`} onClick={() => set('status', st)}>{st}</button>)}</div>
+                </div>
+              </div>
+              <label className="bk-label">Trainees <em>{picked.length ? `${picked.length} selected` : 'leave empty for the whole batch'}</em>
+                {pool.length > 1 && <button type="button" className="bk-link" onClick={() => set('trainee_ids', picked.length === pool.length ? '' : pool.map((t) => t.id).join(','))}>{picked.length === pool.length ? 'Clear All' : 'Select All'}</button>}
+              </label>
+              <div className="bk-trainees">
+                {pool.map((t) => <button type="button" key={t.id} className={picked.includes(t.id) ? 'on' : ''} onClick={() => toggle(t.id)}>{picked.includes(t.id) && <Check size={14} />}{t.full_name}</button>)}
+                {!pool.length && <div className="bk-empty">No trainees {e.cohort_id ? 'in this batch' : 'in training'} yet.</div>}
+              </div>
+            </section>
+
+            <section className="bk-sec">
+              <h3><StickyNote size={15} /> Notes</h3>
+              <textarea className="input" rows={3} value={e.notes || ''} onChange={(x) => set('notes', x.target.value)} placeholder="Agenda, materials, links, follow-ups…" />
+            </section>
+          </div>
+
+          <aside className="bk-side">
+            <div className="bk-side-label">Live Preview</div>
+            <div className="bk-preview">
+              <div className={`rm-card k-${slug(kind)} s-${slug(e.status || 'Scheduled')}`}>
+                <span className="rm-title">{e.status === 'Done' && <Check size={13} />}{e.headline || 'Untitled session'}</span>
+                <span className="rm-sub">{whoFor(db, { ...e, trainee_ids: e.trainee_ids, cohort_id: e.cohort_id ? Number(e.cohort_id) : null }) || kind}{e.start_time ? ` · ${e.start_time}` : ''}</span>
+                <span className="rm-fac"><i style={{ background: fac?.color_code || '#64748b' }}>{(fac?.name || '?')[0]}</i>{fac?.name || 'Unassigned'}{co ? ` + ${co.name}` : ''}</span>
+              </div>
             </div>
-          </div>
-          <label className="field full"><span>Notes</span><textarea className="input" rows={3} value={e.notes || ''} onChange={(x) => set('notes', x.target.value)} /></label>
-          {clash && <div className="full callout warn">{trainerName(db, e.facilitator_id)} is already booked: <b>{clash.headline}</b> ({short(clash.start_date)}{clash.start_time ? ` ${clash.start_time}` : ''}).</div>}
-          {err && <div className="full" style={{ color: 'var(--bad)', fontWeight: 600 }}>{err}</div>}
+            <dl className="bk-summary">
+              <div><dt><CalendarDays size={15} /> When</dt><dd>{e.start_date ? (days > 1 ? `${fmtDate(e.start_date)} – ${fmtDate(end)}` : fmtDate(e.start_date, { weekday: 'short', month: 'short', day: 'numeric' })) : '—'}<small>{days > 1 ? `${days} days` : days ? '1 day' : ''}</small></dd></div>
+              <div><dt><Clock size={15} /> Time</dt><dd>{e.start_time ? `${e.start_time}${e.end_time ? ` – ${e.end_time}` : ''}` : 'No set time'}</dd></div>
+              <div><dt><UserRound size={15} /> Facilitator</dt><dd>{fac?.name || 'Unassigned'}{co ? <small>with {co.name}</small> : null}</dd></div>
+              <div><dt><Users size={15} /> For</dt><dd>{e.cohort_id ? cohortName(db, e.cohort_id) : 'No batch'}<small>{picked.length ? `${picked.length} trainee${picked.length === 1 ? '' : 's'}` : e.cohort_id ? 'Whole batch' : ''}</small></dd></div>
+              <div><dt><Check size={15} /> Status</dt><dd><Badge>{e.status || 'Scheduled'}</Badge></dd></div>
+            </dl>
+            {clash && <div className="bk-clash"><TriangleAlert size={16} /><span><b>{trainerName(db, e.facilitator_id)} is already booked</b>{clash.headline} · {short(clash.start_date)}{clash.start_time ? ` ${clash.start_time}` : ''}</span></div>}
+            {err && <div className="bk-err">{err}</div>}
+          </aside>
         </div>
+
+        <footer className="bk-foot">
+          {e.id && <button className="btn" onClick={remove}><Trash2 size={14} /> Delete</button>}
+          <span className="grow" />
+          <button className="btn" onClick={onClose}>Cancel</button>
+          <button className="btn btn-primary bk-go" onClick={save}><Check size={15} /> {e.id ? 'Save Changes' : 'Book Session'}</button>
+        </footer>
       </div>
-    </Modal>
+    </div>
   );
 }
