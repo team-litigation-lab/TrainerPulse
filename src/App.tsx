@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Activity, BarChart3, KeyRound, CalendarCheck, CalendarDays, CheckCircle2, ChevronDown, ClipboardList, Flag, Home as HomeIcon, Link2, Menu, MessageSquareText, Moon, Plus, RefreshCw, Search, Settings2, Sun, TriangleAlert, UserPlus, Users,
+  Activity, BarChart3, CalendarCheck, CalendarDays, CheckCircle2, ChevronDown, ClipboardList, Flag, Home as HomeIcon, Link2, Menu, MessageSquareText, Moon, Plus, RefreshCw, Search, Settings2, Sun, TriangleAlert, UserPlus, Users,
 } from 'lucide-react';
 import { StoreProvider, useStore, type Toast } from './store';
 import { FormHost } from './components/forms';
-import { ChangePassword, SignOutButton } from './pages/Auth';
+import { SignOutButton } from './pages/Auth';
 import { activeTrainers, missingStamps, traineeName, type Row } from './lib/metrics';
 import { fmtDate, relTime } from './lib/util';
 import Home from './pages/Home';
@@ -52,12 +52,10 @@ export default function App() {
 function Shell() {
   const s = useStore();
   const [menu, setMenu] = useState(false);
-  const [pw, setPw] = useState(false);
   const onWorkspace = s.route.startsWith('/workspace/');
   const [wsOpen, setWsOpen] = useState(onWorkspace);
   const page = s.route.split('/')[1] || 'home';
   useEffect(() => setMenu(false), [s.route]);
-  if (pw) return <ChangePassword onDone={() => { setPw(false); s.toast('Password changed'); }} onCancel={() => setPw(false)} />;
   const openFlags = s.db.trainee_flags.filter((f) => f.status !== 'Resolved').length;
   const missing = missingStamps(s.db).length;
 
@@ -90,7 +88,7 @@ function Shell() {
           {NAV2.map((n) => item(n))}
         </nav>
         <div className="sidebar-foot">
-          <div className="small faint" style={{ width: '100%' }} title={(s.db as any).me?.email}>Signed in as <b>{(s.db as any).me?.name || '—'}</b> · viewing as:</div>
+          <div className="small faint" style={{ width: '100%' }} >Viewing as:</div>
           <div className="grow">
             <select className="input sm" style={{ width: '100%' }} value={s.me} onChange={(e) => s.setMe(Number(e.target.value))} aria-label="Viewing as trainer">
               {activeTrainers(s.db).map((t) => <option key={t.id} value={t.id}>{t.name} — {t.role}</option>)}
@@ -99,7 +97,6 @@ function Shell() {
           <button className="icon-btn" onClick={s.toggleTheme} title="Toggle dark / light mode" aria-label="Toggle dark / light mode">
             {s.theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
           </button>
-          <button className="icon-btn" onClick={() => setPw(true)} title="Change password" aria-label="Change password"><KeyRound size={16} /></button>
           <SignOutButton />
         </div>
       </aside>

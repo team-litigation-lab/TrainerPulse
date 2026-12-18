@@ -1,16 +1,14 @@
 /**
  * TrainerPulse on Cloudflare Workers: JSON API over D1 and the built client from ./dist.
- * Sign-in is TrainerPulse's own (email + password, see auth.ts); every API call except health, the sign-in
- * endpoints and the key-protected hooks needs a signed-in trainer.
+ * Internal platform: one shared team password (see auth.ts). Every API call except health, the password
+ * endpoint and the key-protected hooks needs a device that has entered it.
  */
 import { HttpError, Store, TABLES, type Env, type Row } from './db.ts';
 import { ensureSchema, resetAll } from './seed.ts';
 import { getPortalApi, getPortalConfig, getPortalMode } from './services/portalApi.ts';
 import { importDiscordRows } from './discord.ts';
 import { applyAssessments, applyAttendance, applyFeedback, applyTrainees, runSync } from './services/sync.ts';
-import {
-  accountOf, changePassword, cookieOf, createAccount, deleteAccount, hex, listAccounts, login, same, setCookie, setup, setupNeeded, sha256, updateAccount,
-} from './auth.ts';
+import { changeTeamPassword, cookieOf, enter, hex, listDevices, revoke, same, sessionOf, setCookie, sha256 } from './auth.ts';
 
 const SECRET_KEYS = ['portal_api_token', 'portal_webhook_secret', 'discord_sheet_key'];
 
@@ -27,6 +25,7 @@ function publicSettings(env: Env, s: Record<string, string>) {
     delete out[k];
   }
   delete out.schema_version;
+  delete out.team_password_hash;
   out.portal_api_mode = getPortalMode(env);
   return out;
 }
@@ -90,42 +89,31 @@ async function api(req: Request, env: Env, store: Store, path: string): Promise<
     const origin = req.headers.get('Origin');
     if (origin && origin !== new URL(req.url).origin) throw new HttpError(403, 'Cross-site request refused');
   }
-  if (path === '/api/auth/state' && m === 'GET') return json({ setup_needed: await setupNeeded(store) });
-  if (path === '/api/auth/login' && m === 'POST') return json({ ok: true }, 200, { 'Set-Cookie': await login(store, await body(req)) });
-  if (path === '/api/auth/setup' && m === 'POST') return json({ ok: true }, 200, { 'Set-Cookie': await setup(store, env, await body(req)) });
+  if (path === '/api/auth/enter' && m === 'POST') return json({ ok: true }, 200, { 'Set-Cookie': await enter(req, store, await body(req)) });
+
+  // Everything else needs a device that has entered the team password.
+  const session = await sessionOf(req, env, store);
+  if (!session) throw new HttpError(401, 'Enter the team password.', { code: 'signin' });
   if (path === '/api/auth/logout' && m === 'POST') {
-    const token = cookieOf(req);
-    if (token) await store.db.prepare('DELETE FROM auth_sessions WHERE token_hash = ?').bind(await sha256(token)).run();
+    await store.db.prepare('DELETE FROM team_sessions WHERE token_hash = ?').bind(session).run();
     return json({ ok: true }, 200, { 'Set-Cookie': setCookie('', 0) });
   }
-
-  // Everything else is for signed-in trainers only.
-  const me = await accountOf(req, env, store);
-  if (!me) throw new HttpError(401, 'Sign in to TrainerPulse.', { code: 'signin', setup_needed: await setupNeeded(store) });
-  if (path === '/api/me') return json(me);
-  if (path === '/api/auth/password' && m === 'POST') {
-    await changePassword(store, me, await body(req));
-    return json({ ok: true });
+  if (path === '/api/auth/devices' && m === 'GET') return json(await listDevices(store, session));
+  if (path === '/api/auth/revoke' && m === 'POST') {
+    await revoke(req, store, session, await body(req));
+    return json(await listDevices(store, session));
   }
-  // A temporary password must be changed before anything else.
-  if (me.must_change) throw new HttpError(403, 'Choose your own password first.', { code: 'must_change' });
-
-  // Team logins: the Lead (admin) only.
-  if (path.startsWith('/api/accounts')) {
-    if (me.role !== 'admin') throw new HttpError(403, 'Only the Lead can manage logins.');
-    const id = Number(path.split('/')[3]) || 0;
-    if (path === '/api/accounts' && m === 'GET') return json(await listAccounts(store));
-    if (path === '/api/accounts' && m === 'POST') return json(await createAccount(store, await body(req)), 201);
-    if (id && m === 'PATCH') return json(await updateAccount(store, me, id, await body(req)));
-    if (id && m === 'DELETE') { await deleteAccount(store, me, id); return json({ ok: true }); }
-    throw new HttpError(405, 'Method not allowed');
+  if (path === '/api/auth/team-password' && m === 'POST') return json({ ok: true }, 200, { 'Set-Cookie': await changeTeamPassword(req, store, await body(req)) });
+  if (path === '/api/bootstrap' && m === 'GET') {
+    // Renew the cookie on every visit so a signed-in device never runs out on its own.
+    const token = cookieOf(req);
+    return json(await bootstrap(env, store), 200, session !== 'dev' && token ? { 'Set-Cookie': setCookie(token) } : {});
   }
-  if (path === '/api/bootstrap' && m === 'GET') return json({ ...(await bootstrap(env, store)), me });
 
   if (path === '/api/settings' && m === 'PUT') {
     const stmts: D1PreparedStatement[] = [];
     for (const [k, v] of Object.entries(await body(req))) {
-      if (!/^[a-z0-9_]+$/.test(k) || k.endsWith('_masked') || k === 'portal_api_mode' || k === 'schema_version') continue;
+      if (!/^[a-z0-9_]+$/.test(k) || k.endsWith('_masked') || k === 'portal_api_mode' || k === 'schema_version' || k === 'team_password_hash') continue;
       if (SECRET_KEYS.includes(k) && !v) continue; // blank secret = keep the stored one
       stmts.push(store.settingStmt(k, typeof v === 'boolean' ? (v ? '1' : '0') : String(v ?? '')));
     }
@@ -135,7 +123,7 @@ async function api(req: Request, env: Env, store: Store, path: string): Promise<
 
   if (path === '/api/attendance/discord' && m === 'POST') {
     const b = await body(req);
-    const result = await importDiscordRows(store, b.rows, { dryRun: !!b.dry_run, via: `imported by ${me.name || 'a trainer'}` });
+    const result = await importDiscordRows(store, b.rows, { dryRun: !!b.dry_run, via: 'imported in the app' });
     return json(b.dry_run ? result : { ...result, data: await bootstrap(env, store) });
   }
   if (path === '/api/settings/discord-key' && m === 'POST') {

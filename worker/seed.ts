@@ -74,7 +74,7 @@ export async function seed(store: Store, tz?: string, sample = false): Promise<v
 
 /** Wipes every table and loads fresh sample data (local development only). */
 export async function resetAll(store: Store, tz?: string): Promise<void> {
-  await store.db.batch([...TABLES, 'system_settings', 'auth_sessions', 'accounts'].reverse().map((t) => store.db.prepare(`DELETE FROM ${t}`)));
+  await store.db.batch([...TABLES, 'system_settings', 'team_sessions', 'login_attempts'].reverse().map((t) => store.db.prepare(`DELETE FROM ${t}`)));
   await store.db.prepare('DELETE FROM sqlite_sequence').run().catch(() => {});
   await seed(store, tz, true);
   await store.setSetting('schema_version', SCHEMA_VERSION);

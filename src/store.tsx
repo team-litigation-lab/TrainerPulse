@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { DB, Filters, Row } from './lib/metrics';
-import { ChangePassword, SignIn } from './pages/Auth';
+import { TeamPassword } from './pages/Auth';
 
 class ApiError extends Error {
   constructor(message: string, public status: number, public data: Row = {}) { super(message); }
@@ -53,7 +53,7 @@ const readRoute = () => window.location.hash.replace(/^#/, '') || '/home';
 export function StoreProvider({ children, toasts }: { children: ReactNode; toasts: (t: Toast[]) => ReactNode }) {
   const [db, setDb] = useState<DB | null>(null);
   const [error, setError] = useState('');
-  // 'signin' | 'setup' | 'must_change' | ''
+  // 'signin' when this device has not entered the team password
   const [gate, setGate] = useState('');
   const [toastList, setToasts] = useState<Toast[]>([]);
   const [filters, setF] = useState<Filters>({ cohortId: 'all', range: 'YTD', year: new Date().getFullYear(), from: '', to: '' });
@@ -74,16 +74,13 @@ export function StoreProvider({ children, toasts }: { children: ReactNode; toast
 
   const refresh = useCallback(async () => {
     try {
-      const data = await http<DB & { me?: Row }>('GET', '/api/bootstrap');
+      const data = await http<DB>('GET', '/api/bootstrap');
       if (!Array.isArray(data?.trainers) || !data.settings) throw new Error('The server sent an incomplete workspace.');
-      // First visit on this device: "Viewing as" starts on the signed-in trainer.
-      if (data.me?.trainer_id && !localStorage.getItem('tp_me')) setMeState(Number(data.me.trainer_id));
       setDb(data);
       setError('');
       setGate('');
     } catch (e: any) {
-      if (e?.status === 401 && e.data?.code === 'signin') setGate(e.data.setup_needed ? 'setup' : 'signin');
-      else if (e?.status === 403 && e.data?.code === 'must_change') setGate('must_change');
+      if (e?.status === 401 && e.data?.code === 'signin') setGate('signin');
       setError(e.message);
     }
   }, []);
@@ -185,8 +182,7 @@ export function StoreProvider({ children, toasts }: { children: ReactNode; toast
   }, [db, filters, me, theme, route, form, traineeId, planId, syncing, toast, refresh]);
 
   if (!store) {
-    if (gate === 'signin' || gate === 'setup') return <SignIn setupNeeded={gate === 'setup'} onDone={() => { localStorage.removeItem('tp_me'); refresh(); }} />;
-    if (gate === 'must_change') return <ChangePassword forced onDone={refresh} />;
+    if (gate === 'signin') return <TeamPassword onDone={refresh} />;
     return (
       <div style={{ display: 'grid', placeItems: 'center', height: '100%', padding: 24 }}>
         <div className="col" style={{ alignItems: 'center', textAlign: 'center', maxWidth: 420, gap: 12 }}>

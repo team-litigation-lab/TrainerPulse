@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ArrowDownLeft, ArrowUpRight, KeyRound, PlugZap, RefreshCw, RotateCw, Save, ShieldCheck, Webhook } from 'lucide-react';
 import { useStore } from '../store';
 import { DiscordSheetCard } from './AttendanceDiscord';
-import { TeamLogins } from './Auth';
+import { TeamAccess } from './Auth';
 import { Badge, Card, Empty, Switch } from '../components/ui';
 import { fmtStamp, relTime } from '../lib/util';
 
@@ -53,7 +53,7 @@ export default function Portal() {
         </div>
       </div>
 
-      <TeamLogins />
+      <TeamAccess />
       <DiscordSheetCard />
 
       {!live && (

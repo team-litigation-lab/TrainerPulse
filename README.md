@@ -9,7 +9,7 @@ Design philosophy: **Pulse → Drill Down → Act → Report → Sync.**
 TrainerPulse runs on **Cloudflare Workers** with a **D1** database: https://trainerpulse.legalsupporthelp.workers.dev
 
 - The Worker (`worker/index.ts`) serves the JSON API and the built client (`dist/`).
-- **Its own sign-in** (email + password; not the LSH Portal). The first time, the Lead creates their login with the one-time setup code (the `SETUP_CODE` Worker secret: `npx wrangler secret put SETUP_CODE`). After that the Lead adds each trainer in *Portal Sync & Settings → Team logins*: TrainerPulse makes a temporary password, shown once, and the trainer chooses their own at first sign-in. Passwords are stored as PBKDF2 hashes; five wrong passwords lock a login for 15 minutes; sessions last 12 hours.
+- **One team password, no accounts.** Anyone on the team enters the shared team password once per device; the device then stays signed in until someone signs it out (*Portal Sync & Settings → Team access*, which lists every signed-in device) or the team password changes. Signing devices out and changing the password both need the team password. The password is stored only as a PBKDF2 hash; 10 wrong tries from one network address lock it out for 15 minutes. Who's who is picked with *Viewing as* in the sidebar.
 - On the first request the Worker creates the tables with just the four trainers (Matt, Mitch, Lei, Mikee) and no other data. Locally, `POST /api/dev/reset` (with `AUTH_DISABLED=1`) loads a full sample data set for trying things out.
 - Pushing to `main` redeploys (Cloudflare Workers Builds). To deploy by hand: `npm run deploy`.
 
@@ -76,7 +76,7 @@ Live mode expects these REST endpoints on the portal (`Authorization: Bearer <to
 ```
 worker/
   index.ts              Worker: API (bootstrap, CRUD, settings, sync, webhooks, Discord hook), static client
-  auth.ts               Sign-in: accounts, password hashing, sessions, lockout, team logins
+  auth.ts               Team password: hashing, device sessions, sign-out of devices, lockout
   db.ts                 D1 schema (normalized, foreign keys) + data helpers
   seed.ts               Schema creation and sample data (batched)
   discord.ts            Discord sheet import (trainees only)
