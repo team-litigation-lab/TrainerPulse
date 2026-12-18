@@ -101,10 +101,10 @@ export function ytdSections(k: Row, extra: { cohortRows: Row[]; traineeRows: Row
     sec('YTD Summary', [['Measure'], ['Value']], [
       ['Trainees onboarded', k.onboarded], ['Total deployed', k.deployed], ['Retention rate', k.retention == null || Number.isNaN(k.retention) ? '—' : `${r1(k.retention)}%`],
       ['Avg competency improvement', Number.isNaN(k.improvement) ? '—' : `+${r1(k.improvement)}%`], ['Action plan completion', Number.isNaN(k.planRate) ? '—' : `${r1(k.planRate)}%`],
-      ['Total dept. cost', `${sym}${Math.round(k.totalCost || 0).toLocaleString()}`], ['Cost per deployed trainee', Number.isNaN(k.costPer) ? '—' : `${sym}${Math.round(k.costPer).toLocaleString()}`],
+      ['Trainee salary to date', `${sym}${Math.round(k.totalCost || 0).toLocaleString()}`], ['Salary per deployed trainee', Number.isNaN(k.costPer) ? '—' : `${sym}${Math.round(k.costPer).toLocaleString()}`],
       ['Avg feedback rating', Number.isNaN(k.csat) ? '—' : `${r1(k.csat)} / 5`],
     ]),
-    asSection('YTD Cohorts', extra.cohortRows), asSection('YTD Competency', extra.traineeRows), asSection('YTD Costs & ROI', extra.costRows), asSection('YTD Trainer Utilization', extra.trainerRows), asSection('YTD Programs', extra.programRows),
+    asSection('YTD Cohorts', extra.cohortRows), asSection('YTD Competency', extra.traineeRows), asSection('YTD Trainee Salary', extra.costRows), asSection('YTD Trainer Utilization', extra.trainerRows), asSection('YTD Programs', extra.programRows),
   ];
 }
 
