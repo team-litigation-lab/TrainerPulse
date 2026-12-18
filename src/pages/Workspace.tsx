@@ -1,12 +1,14 @@
 import { useState, type ReactNode } from 'react';
 import {
   AlarmClock, CalendarClock, CalendarDays, Check, CheckSquare, ChevronDown, ChevronRight, ClipboardList, Flame, ListTodo, MessageSquarePlus,
-  Pencil, Plus, Redo2, RotateCcw, Search, Target, Trash2, UserRound,
+  Lock, LogOut, Pencil, Plus, Redo2, RotateCcw, Search, Target, Trash2, UserRound,
 } from 'lucide-react';
 import { useStore } from '../store';
+import { signOut } from './Auth';
 import { LeadDesk } from './LeadDesk';
+import { SharedCoaching, TrainerCoachingDesk } from '../components/TrainerCoaching';
 import { Badge, Empty, Seg } from '../components/ui';
-import { byId, catOf, cohortName, eventsOn, matt, trainerName, type Row } from '../lib/metrics';
+import { byId, canOpenWorkspace, catOf, cohortName, eventsOn, matt, trainerName, workspaceAccess, type Row } from '../lib/metrics';
 import { addDays, fmtDate, fmtDow, fmtTime, initials, todayStr } from '../lib/util';
 import { offDaysOf, setOffDays, stageLabel } from '../lib/program';
 
@@ -29,6 +31,19 @@ function Panel({ title, icon, actions, children, className = '' }: { title: Reac
   );
 }
 
+function WorkspaceLocked() {
+  const s = useStore();
+  const own = workspaceAccess(s.db) === 'own';
+  return (
+    <div className="card"><Empty action={own
+      ? <button className="btn btn-primary" onClick={() => s.navigate(`/workspace/${s.me}`)}>Open My Workspace</button>
+      : <button className="btn btn-primary" onClick={signOut}><LogOut size={15} /> Sign Out to Switch</button>}>
+      <b><Lock size={16} /> Personal workspaces are private.</b><br />
+      {own ? 'Each trainer can only open their own workspace.' : 'Sign in with your Training Portal log in to open your workspace. The team password does not open personal workspaces.'}
+    </Empty></div>
+  );
+}
+
 export default function Workspace({ trainerId }: { trainerId: number }) {
   const s = useStore();
   const { db } = s;
@@ -37,6 +52,7 @@ export default function Workspace({ trainerId }: { trainerId: number }) {
   const [date, setDate] = useState(todayStr());
   const [goal, setGoal] = useState('');
   const today = todayStr();
+  if (!canOpenWorkspace(db, trainerId)) return <WorkspaceLocked />;
   if (!t) return <div className="card"><Empty action={<button className="btn" onClick={() => s.navigate('/home')}>Go to Home</button>}>This workspace does not exist.</Empty></div>;
   const lead = matt(db);
   const week = addDays(today, 7);
@@ -172,7 +188,7 @@ export default function Workspace({ trainerId }: { trainerId: number }) {
           ))}
         </Panel>
       </div>
-      {t.id === lead?.id && <LeadDesk />}
+      {t.id === lead?.id ? <><LeadDesk /><TrainerCoachingDesk /></> : <SharedCoaching trainerId={t.id} />}
     </>
   );
 }

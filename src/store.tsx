@@ -136,7 +136,7 @@ export function StoreProvider({ children, toasts }: { children: ReactNode; toast
       toast,
       filters,
       setFilters: (patch) => setF((f) => ({ ...f, ...patch })),
-      me: db.signed_in_as ? Number(db.signed_in_as) : db.trainers.some((t) => t.id === me && t.is_active) ? me : db.trainers.find((t) => t.is_active)?.id ?? 0,
+      me: db.signed_in_as ? Number(db.signed_in_as) : (db as any).workspace_access === 'none' ? 0 : db.trainers.some((t) => t.id === me && t.is_active) ? me : db.trainers.find((t) => t.is_active)?.id ?? 0,
       setMe: (id) => { localStorage.setItem('tp_me', String(id)); setMeState(id); },
       theme,
       toggleTheme: () => setTheme((t) => (t === 'dark' ? 'light' : 'dark')),

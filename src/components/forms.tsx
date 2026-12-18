@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import { useStore } from '../store';
-import { activeTrainers, type DB, type Row } from '../lib/metrics';
+import { activeTrainers, canOpenWorkspace, type DB, type Row } from '../lib/metrics';
 import { addDays, todayStr } from '../lib/util';
 import { Modal } from './ui';
 import { ORG_STATUSES, statusOfOrg } from '../lib/attendance';
@@ -30,6 +30,9 @@ const trainees = (db: DB): Opt[] => db.trainees.map((t) => ({ value: t.id, label
 const cohorts = (db: DB): Opt[] => db.cohorts.map((c) => ({ value: c.id, label: c.name }));
 const none = (label: string): Opt => ({ value: '', label });
 
+export const TRAINER_SESSION_TYPES = ['1:1 Coaching', 'Calibration Review', 'Session Observation', 'Feedback', 'Recognition'];
+export const TRAINER_FOCUS = ['Coaching Quality', 'Scoring Consistency', 'Facilitation', 'Follow-up Discipline', 'Attendance Tracking', 'Admin & Reporting', 'Other'];
+export const SHARE_OPTIONS = [{ value: 'Private', label: 'Private: only Matt (Lead)' }, { value: 'Trainer', label: 'Share with this trainer' }, { value: 'Team', label: 'Share with the whole team' }];
 export const FOCUS_METRICS = ['Communication', 'Accuracy', 'Attendance', 'Tool Mastery', 'Productivity'];
 export const PLAN_TYPES = ['Remediation / At-Risk', 'Skill Improvement', 'Attendance Recovery', 'Fast-Track / Upskill'];
 export const PLAN_STATUSES = ['Draft', 'Active', 'Completed', 'On Hold', 'Escalated'];
@@ -241,7 +244,7 @@ export const FORMS: Record<string, FormDef> = {
       { name: 'is_active', label: 'Active (appears in dropdowns and filters)', type: 'checkbox', full: true },
     ],
     defaults: (s) => ({ role: 'Trainer', is_active: 1, color_code: ['#ee7fac', '#008a17', '#f2a600', '#ec4647'][s.db.trainers.length % 4] }),
-    after: (saved, _r, s, initial) => { if (!initial.id) s.navigate(`/workspace/${saved.id}`); },
+    after: (saved, _r, s, initial) => { if (!initial.id && canOpenWorkspace(s.db, saved.id)) s.navigate(`/workspace/${saved.id}`); },
     canDelete: false,
   },
   trainee: {
@@ -300,6 +303,28 @@ export const FORMS: Record<string, FormDef> = {
     submit: async (row, s, initial) => {
       const data = { ...row, resolved_at: row.status === 'Resolved' ? initial.resolved_at || new Date().toISOString() : null };
       return initial.id ? s.update('trainee_flags', initial.id, data) : s.create('trainee_flags', data, { toast: 'Flag logged' });
+    },
+  },
+  trainerCoaching: {
+    table: 'trainer_coaching', noun: 'Trainer Coaching Note',
+    fields: [
+      { name: 'trainer_id', label: 'Trainer', type: 'select', required: true, options: (db) => activeTrainers(db).filter((t) => !/lead/i.test(t.role || '')).map((t) => ({ value: t.id, label: t.name })) },
+      { name: 'date', label: 'Date', type: 'date', required: true },
+      { name: 'session_type', label: 'Type', type: 'select', required: true, options: () => TRAINER_SESSION_TYPES },
+      { name: 'focus', label: 'Focus', type: 'select', required: true, options: () => TRAINER_FOCUS },
+      { name: 'notes', label: 'What You Saw', type: 'textarea', required: true, full: true },
+      { name: 'agreed_actions', label: 'Agreed Next Steps', type: 'textarea', full: true },
+      { name: 'rating', label: 'Rating (optional)', type: 'select', options: () => [none('No rating'), ...[5, 4, 3, 2, 1].map((n) => ({ value: n, label: `${n} / 5` }))] },
+      { name: 'follow_up_date', label: 'Follow-up Date', type: 'date' },
+      { name: 'status', label: 'Status', type: 'select', required: true, options: () => ['Open', 'Done'] },
+      { name: 'visibility', label: 'Who Can See This', type: 'select', required: true, full: true, options: () => SHARE_OPTIONS, help: 'Private notes are for you only. Shared notes show in the trainer’s workspace.' },
+    ],
+    defaults: () => ({ date: todayStr(), session_type: '1:1 Coaching', focus: 'Coaching Quality', status: 'Open', visibility: 'Private' }),
+    validate: (r) => (r.follow_up_date && r.follow_up_date < r.date ? 'Follow-up date cannot be before the date' : null),
+    after: async (saved, _row, s) => {
+      // A calibration review closes the trainee case it was opened from.
+      const log = saved.coaching_log_id && s.db.coaching_logs.find((l) => l.id === saved.coaching_log_id);
+      if (log && log.needs_calibration) await s.update('coaching_logs', log.id, { needs_calibration: 0 }, { silent: true });
     },
   },
   reminder: {
@@ -376,7 +401,12 @@ function EntityForm({ kind, initial }: { kind: string; initial: Row }) {
   const s = useStore();
   const def = FORMS[kind];
   const editing = !!initial.id;
-  const [row, setRow] = useState<Row>(() => ({ ...(editing ? {} : def.defaults?.(s) || {}), ...initial }));
+  const [row, setRow] = useState<Row>(() => {
+    const r: Row = { ...(editing ? {} : def.defaults?.(s) || {}), ...initial };
+    // An admin device (team password) has no trainer, so trainer fields start empty and must be chosen.
+    if (!editing) for (const k of Object.keys(r)) if (/_id$/.test(k) && r[k] === 0) r[k] = '';
+    return r;
+  });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState('');
   const [busy, setBusy] = useState(false);

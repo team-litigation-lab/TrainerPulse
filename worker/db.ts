@@ -13,7 +13,7 @@ export interface Env {
 }
 export type Row = Record<string, any>;
 
-export const SCHEMA_VERSION = '7';
+export const SCHEMA_VERSION = '8';
 export const DDL = `
 CREATE TABLE IF NOT EXISTS trainers (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -280,6 +280,22 @@ CREATE TABLE IF NOT EXISTS excellence_ratings (
   metric TEXT NOT NULL,
   pct REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS trainer_coaching (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  trainer_id INTEGER NOT NULL REFERENCES trainers(id) ON DELETE CASCADE,
+  date TEXT NOT NULL,
+  session_type TEXT DEFAULT '1:1 Coaching',
+  focus TEXT,
+  notes TEXT,
+  agreed_actions TEXT,
+  rating INTEGER,
+  follow_up_date TEXT,
+  status TEXT DEFAULT 'Open',
+  coaching_log_id INTEGER REFERENCES coaching_logs(id) ON DELETE SET NULL,
+  visibility TEXT DEFAULT 'Private',
+  acknowledged_at TEXT,
+  created_at TEXT DEFAULT (datetime('now'))
+);
 CREATE TABLE IF NOT EXISTS system_settings (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   key TEXT NOT NULL UNIQUE,
@@ -305,7 +321,7 @@ export const TABLES = [
   'trainee_action_plans', 'action_plan_milestones', 'competency_scores', 'dept_costs', 'feedback_logs',
   'tasks', 'schedule_events', 'personal_goals', 'personal_reminders', 'resources',
   'resource_acknowledgments', 'portal_sync_logs', 'trainee_flags', 'roadmap_entries',
-  'outcome_stats', 'report_items', 'excellence_ratings',
+  'outcome_stats', 'report_items', 'excellence_ratings', 'trainer_coaching',
 ] as const;
 
 // Column whitelist, read from the DDL itself so there is one source of truth.
