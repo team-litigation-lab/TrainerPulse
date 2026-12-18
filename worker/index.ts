@@ -17,6 +17,7 @@ const SECRET_KEYS = ['portal_api_token', 'portal_webhook_secret', 'discord_sheet
 const json = (data: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers } });
 const authOff = (env: Env) => env.AUTH_DISABLED === '1';
+const PRIVATE_TABLES = ['personal_goals', 'personal_reminders'] as const;
 
 // ---- API -----------------------------------------------------------------------
 const mask = (v: string) => (v ? `${'•'.repeat(10)}${v.slice(-4)}` : '');
@@ -124,6 +125,18 @@ async function api(req: Request, env: Env, store: Store, path: string): Promise<
   // Everything else needs a device that has entered the team password.
   const session = await sessionOf(req, env, store);
   if (!session) throw new HttpError(401, 'Sign in to TrainerPulse.', { code: 'signin', portal: !!env.PORTAL_DB });
+  // Personal workspaces are private: a trainer signed in with their Portal log in sees and edits only their own
+  // goals and reminders. A team-password device sees none; local dev (auth off) sees all.
+  const viewer: number | null | 'all' = session === 'dev' ? 'all' : await sessionTrainer(store, session);
+  // Trainer coaching notes are the Lead's: private unless the Lead shares one with that trainer or with the team.
+  const isLead = viewer === 'all' || (viewer !== null && /lead/i.test(String((await store.get('trainers', viewer))?.role || '')));
+  const seesCoaching = (r: Row) => isLead || r.visibility === 'Team' || (r.visibility === 'Trainer' && viewer !== null && Number(r.trainer_id) === viewer);
+  const boot = async () => {
+    const d: Row = await bootstrap(env, store);
+    if (viewer !== 'all') for (const t of PRIVATE_TABLES) d[t] = (d[t] || []).filter((r: Row) => viewer !== null && Number(r.trainer_id) === viewer);
+    d.trainer_coaching = (d.trainer_coaching || []).filter(seesCoaching);
+    return { ...d, signed_in_as: viewer === 'all' ? null : viewer, workspace_access: viewer === 'all' ? 'all' : viewer ? 'own' : 'none', is_lead: isLead };
+  };
   if (path === '/api/auth/logout' && m === 'POST') {
     await store.db.prepare('DELETE FROM team_sessions WHERE token_hash = ?').bind(session).run();
     return json({ ok: true }, 200, { 'Set-Cookie': setCookie('', 0) });
@@ -139,7 +152,7 @@ async function api(req: Request, env: Env, store: Store, path: string): Promise<
   if (path === '/api/bootstrap' && m === 'GET') {
     // Renew the cookie on every visit so a signed-in device never runs out on its own.
     const token = cookieOf(req);
-    return json({ ...(await bootstrap(env, store)), signed_in_as: await sessionTrainer(store, session) }, 200, session !== 'dev' && token ? { 'Set-Cookie': setCookie(token) } : {});
+    return json(await boot(), 200, session !== 'dev' && token ? { 'Set-Cookie': setCookie(token) } : {});
   }
 
   if (path === '/api/settings' && m === 'PUT') {
@@ -161,7 +174,7 @@ async function api(req: Request, env: Env, store: Store, path: string): Promise<
   if (path === '/api/attendance/discord' && m === 'POST') {
     const b = await body(req);
     const result = await importDiscordRows(store, b.rows, { dryRun: !!b.dry_run, via: 'imported in the app' });
-    return json(b.dry_run ? result : { ...result, data: await bootstrap(env, store) });
+    return json(b.dry_run ? result : { ...result, data: await boot() });
   }
   if (path === '/api/settings/sheets-key' && m === 'POST') {
     const key = 'tpr_' + hex(crypto.getRandomValues(new Uint8Array(24)).buffer);
@@ -179,7 +192,7 @@ async function api(req: Request, env: Env, store: Store, path: string): Promise<
     try {
       const r = await pullDiscordSheet(store);
       await store.setSetting('discord_error', '');
-      return json({ ok: true, ...r, data: await bootstrap(env, store) });
+      return json({ ok: true, ...r, data: await boot() });
     } catch (e: any) { await store.setSetting('discord_error', String(e.message).slice(0, 300)); throw new HttpError(400, e.message); }
   }
   if (path === '/api/portal/test' && m === 'POST' && hasLshPortal(env)) {
@@ -189,7 +202,7 @@ async function api(req: Request, env: Env, store: Store, path: string): Promise<
     return json({ ok, message, mode: getPortalMode(env), settings: publicSettings(env, await store.getSettings()) });
   }
   if (path === '/api/portal/sync' && m === 'POST' && hasLshPortal(env)) {
-    return json({ logs: [await lshSyncLogged(store, env)], data: await bootstrap(env, store) });
+    return json({ logs: [await lshSyncLogged(store, env)], data: await boot() });
   }
   if (path === '/api/portal/test' && m === 'POST') {
     const settings = await store.getSettings();
@@ -200,14 +213,14 @@ async function api(req: Request, env: Env, store: Store, path: string): Promise<
   if (path === '/api/portal/sync' && m === 'POST') {
     const f = await body(req);
     const logs = await runSync(store, env, { direction: f.direction, entity: f.entity });
-    return json({ logs, data: await bootstrap(env, store) });
+    return json({ logs, data: await boot() });
   }
   const retry = path.match(/^\/api\/portal\/retry\/(\d+)$/);
   if (retry && m === 'POST') {
     const log = await store.get('portal_sync_logs', Number(retry[1]));
     if (!log) throw new HttpError(404, 'Sync log not found');
     const logs = await runSync(store, env, { direction: log.direction, entity: log.entity_type, force: true });
-    return json({ logs, data: await bootstrap(env, store) });
+    return json({ logs, data: await boot() });
   }
   if (path === '/api/dev/reset' && m === 'POST' && authOff(env)) {
     await resetAll(store, env.APP_TZ);
@@ -218,6 +231,23 @@ async function api(req: Request, env: Env, store: Store, path: string): Promise<
   const crud = path.match(/^\/api\/([a-z_]+)(?:\/(\d+))?$/);
   if (crud && (TABLES as readonly string[]).includes(crud[1])) {
     const table = crud[1], id = crud[2] ? Number(crud[2]) : null;
+    if (table === 'trainer_coaching' && !isLead) {
+      if (m === 'GET' && id === null) return json((await store.all(table)).filter(seesCoaching));
+      const row = id !== null ? await store.get(table, id) : null;
+      // A trainer can only mark a note shared with them as read.
+      if (m === 'PATCH' && row && seesCoaching(row) && row.visibility === 'Trainer') return json(await store.update(table, id!, { acknowledged_at: new Date().toISOString() }));
+      throw new HttpError(403, 'Only the Lead can add or change trainer coaching notes.');
+    }
+    if ((PRIVATE_TABLES as readonly string[]).includes(table) && viewer !== 'all') {
+      if (viewer === null) throw new HttpError(403, 'Personal workspaces are private. Sign in with your Training Portal log in to open yours.');
+      if (m === 'GET' && id === null) return json((await store.all(table)).filter((r: Row) => Number(r.trainer_id) === viewer));
+      if (m === 'POST' && id === null) return json(await store.insert(table, { ...(await body(req)), trainer_id: viewer }), 201);
+      if (id !== null) {
+        const row = await store.get(table, id);
+        if (!row || Number(row.trainer_id) !== viewer) throw new HttpError(403, 'This belongs to another trainer\'s workspace.');
+        if (m === 'PATCH') { const { trainer_id: _drop, ...patch } = await body(req); return json(await store.update(table, id, patch)); }
+      }
+    }
     if (m === 'GET' && id === null) return json(await store.all(table));
     if (m === 'POST' && id === null) return json(await store.insert(table, await body(req)), 201);
     if (m === 'PATCH' && id !== null) return json(await store.update(table, id, await body(req)));

@@ -72,7 +72,7 @@ export default function Links() {
                         </div>
                       )}
                     </div>
-                    {cat === 'Management Update' && (
+                    {cat === 'Management Update' && !!s.me && (
                       <button className={`btn btn-sm ${mine ? '' : 'btn-primary'}`} onClick={() => ack(r.id, s.me)} title={`Acknowledge as ${byId(db.trainers, s.me)?.name}`}>
                         {mine ? '✓ Read' : 'Mark as Read'}
                       </button>

@@ -3,7 +3,7 @@ import { shiftOn, stageOn, offDaysOf, setOffDays } from '../lib/program';
 import { useStore } from '../store';
 import { NeedsStatusPanel } from './AttendanceDiscord';
 import { Avatar, Badge, Empty } from '../components/ui';
-import { activeTrainers, assigneeLabel, byId, catOf, cohortName, consecutiveAbsences, currentStatus, eventsOn, matt, missingStamps, spotlight, traineeName, trainerName, type Row } from '../lib/metrics';
+import { activeTrainers, assigneeLabel, canOpenWorkspace, byId, catOf, cohortName, consecutiveAbsences, currentStatus, eventsOn, matt, missingStamps, spotlight, traineeName, trainerName, type Row } from '../lib/metrics';
 import { addDays, fmtDate, fmtDow, fmtTime, initials, relTime, todayStr, tomorrowStr } from '../lib/util';
 
 const fmt12 = (hm: string) => { const [h, m] = hm.split(':').map(Number); return `${((h + 11) % 12) + 1}${m ? `:${String(m).padStart(2, '0')}` : ''}${h < 12 ? 'am' : 'pm'}`; };
@@ -160,14 +160,14 @@ export default function Home() {
             const st = currentStatus(db, t.id);
             const open = db.tasks.filter((x) => x.assigned_to_id === t.id && x.status !== 'Done').length;
             return (
-              <button key={t.id} className="lineup-card" style={{ ['--me' as any]: t.color_code || '#e8b54a' }} onClick={() => s.navigate(`/workspace/${t.id}`)}>
+              <button key={t.id} className="lineup-card" style={{ ['--me' as any]: t.color_code || '#e8b54a', cursor: canOpenWorkspace(db, t.id) ? undefined : 'default' }} onClick={() => canOpenWorkspace(db, t.id) && s.navigate(`/workspace/${t.id}`)}>
                 <span className="tr-avatar">{initials(t.name)}</span>
                 <span className="grow" style={{ minWidth: 0 }}>
                   <b>{t.name}</b>
                   <span className={`lineup-st ${st.cls}`}>{st.label}{st.event ? ` · ${fmtTime(st.event.start_datetime)}` : ''}</span>
                   <span className="small faint">{open} open task{open === 1 ? '' : 's'}</span>
                 </span>
-                <ChevronRight size={16} className="faint" />
+                {canOpenWorkspace(db, t.id) ? <ChevronRight size={16} className="faint" /> : null}
               </button>
             );
           })}

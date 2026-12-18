@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  BarChart3, CalendarCheck, CalendarRange, CalendarDays, CheckCircle2, ChevronDown, ClipboardList, Flag, Home as HomeIcon, Link2, Menu, MessageSquareText, Moon, Plus, RefreshCw, Search, Settings2, Sun, TriangleAlert, UserPlus, Users, FileText } from 'lucide-react';
+  BarChart3, CalendarCheck, CalendarRange, CalendarDays, CheckCircle2, ChevronDown, ClipboardList, Flag, Home as HomeIcon, Link2, Menu, MessageSquareText, Moon, Plus, RefreshCw, Search, Settings2, Sun, TriangleAlert, UserPlus, Users, FileText, Lock } from 'lucide-react';
 import { StoreProvider, useStore, type Toast } from './store';
 import { FormHost } from './components/forms';
-import { SignOutButton } from './pages/Auth';
-import { activeTrainers, missingStamps, traineeName, type Row } from './lib/metrics';
+import { SignOutButton, signOut } from './pages/Auth';
+import { activeTrainers, canOpenWorkspace, missingStamps, workspaceAccess, traineeName, type Row } from './lib/metrics';
 import { fmtDate, relTime } from './lib/util';
 import Home from './pages/Home';
 import TraineesHub from './pages/TraineesHub';
@@ -76,6 +76,12 @@ function Shell() {
         </div>
         <nav className="nav">
           {NAV.map((n) => item(n, n[0] === '/trainees' ? openFlags : n[0] === '/attendance' ? missing : 0))}
+          {workspaceAccess(s.db) !== 'all' ? (<>
+            <button className={`nav-item ${onWorkspace ? 'active' : ''}`} onClick={() => s.navigate(`/workspace/${workspaceAccess(s.db) === 'own' ? s.me : 'mine'}`)}>
+              <Lock size={16} /> My Workspace
+            </button>
+            {workspaceAccess(s.db) === 'none' && <button className="nav-item" onClick={() => s.openForm('trainer')}><UserPlus size={16} /> New Trainer</button>}
+          </>) : (<>
           <button className={`nav-item ${onWorkspace && !wsOpen ? 'active' : ''}`} onClick={() => setWsOpen(!wsOpen)} aria-expanded={wsOpen}>
             <Users size={16} /> Personal Workspaces <ChevronDown size={15} style={{ marginLeft: 'auto', transform: wsOpen ? 'rotate(180deg)' : undefined, transition: 'transform .15s' }} />
           </button>
@@ -87,14 +93,19 @@ function Shell() {
             ))}
             <button className="nav-item" onClick={() => s.openForm('trainer')}><UserPlus size={14} /> New Trainer</button>
           </div>}
+          </>)}
           <div className="nav-label">Reporting &amp; Setup</div>
           {NAV2.map((n) => item(n))}
         </nav>
         <div className="sidebar-foot">
           {s.db.signed_in_as ? (
             <div className="grow"><div className="small faint">Signed in as</div><b>{s.db.trainers.find((t) => t.id === s.me)?.name || 'Trainer'}</b></div>
+          ) : workspaceAccess(s.db) === 'none' ? (
+            // Team-password device: nobody to detect, so no picker. Trainers sign in with their Portal log in instead.
+            <div className="grow"><div className="small faint">Signed in as</div><b>Admin</b>
+              <button className="link-btn small" onClick={signOut} style={{ display: 'block' }}>Sign in as a trainer</button></div>
           ) : (<>
-          <div className="small faint" style={{ width: '100%' }} >Viewing as:</div>
+          <div className="small faint" style={{ width: '100%' }} >Viewing as (local dev):</div>
           <div className="grow">
             <select className="input sm" style={{ width: '100%' }} value={s.me} onChange={(e) => s.setMe(Number(e.target.value))} aria-label="Viewing as trainer">
               {activeTrainers(s.db).map((t) => <option key={t.id} value={t.id}>{t.name} — {t.role}</option>)}
@@ -241,7 +252,7 @@ function GlobalSearch() {
     db.coaching_logs.filter((l) => hit(l.observation, l.action_plan, l.focus_metric)).forEach((l) => out.push({ type: 'Coaching Log', label: `${traineeName(db, l.trainee_id)} · ${l.focus_metric}`, sub: fmtDate(l.date), go: () => s.openForm('log', l) }));
     db.trainee_flags.filter((f) => hit(f.title, f.description, f.category)).forEach((f) => out.push({ type: 'Red Flag', label: f.title, sub: traineeName(db, f.trainee_id), go: () => s.openForm('flag', f) }));
     db.resources.filter((r) => hit(r.title, r.description)).forEach((r) => out.push({ type: 'Resource', label: r.title, sub: r.category, go: () => s.navigate('/links') }));
-    db.trainers.filter((t: Row) => t.is_active && hit(t.name)).forEach((t) => out.push({ type: 'Workspace', label: t.name, sub: t.role, go: () => s.navigate(`/workspace/${t.id}`) }));
+    db.trainers.filter((t: Row) => t.is_active && hit(t.name) && canOpenWorkspace(db, t.id)).forEach((t) => out.push({ type: 'Workspace', label: t.name, sub: t.role, go: () => s.navigate(`/workspace/${t.id}`) }));
     return out.slice(0, 12);
   }, [q, db]);
 

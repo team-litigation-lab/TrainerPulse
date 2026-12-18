@@ -988,3 +988,5 @@ table.table { font-size: 17.5px; }
 .fold-chev { transition: transform .15s; vertical-align: -3px; margin-right: 6px; color: var(--text-3); }
 .fold.open .fold-chev { transform: rotate(90deg); }
 .fold:not(.open) .fold-head { border-bottom: 0; }
+.link-btn { background: none; border: 0; padding: 2px 0 0; color: inherit; opacity: .75; text-decoration: underline; cursor: pointer; font: inherit; }
+.link-btn:hover { opacity: 1; }

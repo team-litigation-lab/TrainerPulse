@@ -146,3 +146,10 @@ export function missingStamps(db: DB): { trainee: Row; date: string; record: Row
   return out.sort((a, b) => b.date.localeCompare(a.date) || a.trainee.full_name.localeCompare(b.trainee.full_name));
 }
 const addDaysIso = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+
+/** Personal workspaces are private: 'own' = signed in with a Portal log in, 'none' = team password, 'all' = local dev. */
+export const workspaceAccess = (db: DB): 'all' | 'own' | 'none' => ((db as any).workspace_access || 'all');
+export const canOpenWorkspace = (db: DB, trainerId: number) => {
+  const a = workspaceAccess(db);
+  return a === 'all' || (a === 'own' && Number((db as any).signed_in_as) === trainerId);
+};
