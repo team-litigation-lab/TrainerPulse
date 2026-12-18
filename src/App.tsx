@@ -8,12 +8,11 @@ import { ChangePassword, SignOutButton } from './pages/Auth';
 import { activeTrainers, missingStamps, traineeName, type Row } from './lib/metrics';
 import { fmtDate, relTime } from './lib/util';
 import Home from './pages/Home';
-import Trainees from './pages/Trainees';
+import TraineesHub from './pages/TraineesHub';
 import Attendance from './pages/Attendance';
 import TraineeDrawer from './pages/TraineeDrawer';
 import Coaching, { PlanModal } from './pages/Coaching';
-import Flags from './pages/Flags';
-import Operations from './pages/Operations';
+import Operations, { TrainerSchedule } from './pages/Operations';
 import Workspace from './pages/Workspace';
 import Analytics from './pages/Analytics';
 import Links from './pages/Links';
@@ -21,11 +20,10 @@ import Portal from './pages/Portal';
 
 const NAV = [
   ['/home', 'Home', HomeIcon],
-  ['/trainees', 'Trainee Tracker', Users],
+  ['/trainees', 'Trainees', Users],
   ['/attendance', 'Attendance', CalendarCheck],
-  ['/coaching', 'Coaching Logs', MessageSquareText],
-  ['/flags', 'Trainee Flags', Flag],
-  ['/operations', 'Dept. Operations', ClipboardList],
+  ['/schedule', 'Trainer Schedule', CalendarDays],
+  ['/operations', 'Dept. Tasks', ClipboardList],
 ] as const;
 const NAV2 = [
   ['/analytics', 'YTD Analytics & Reports', BarChart3],
@@ -76,7 +74,7 @@ function Shell() {
           <span className="brand-logo"><Activity size={18} strokeWidth={2.6} /></span> TrainerPulse
         </div>
         <nav className="nav">
-          {NAV.map((n) => item(n, n[0] === '/flags' ? openFlags : n[0] === '/attendance' ? missing : 0))}
+          {NAV.map((n) => item(n, n[0] === '/trainees' ? openFlags : n[0] === '/attendance' ? missing : 0))}
           <button className={`nav-item ${onWorkspace && !wsOpen ? 'active' : ''}`} onClick={() => setWsOpen(!wsOpen)} aria-expanded={wsOpen}>
             <Users size={16} /> Personal Workspaces <ChevronDown size={15} style={{ marginLeft: 'auto', transform: wsOpen ? 'rotate(180deg)' : undefined, transition: 'transform .15s' }} />
           </button>
@@ -111,11 +109,12 @@ function Shell() {
         <TopBar onMenu={() => setMenu(true)} />
         <main className="content">
           {page === 'home' && <Home />}
-          {page === 'trainees' && <Trainees />}
+          {page === 'trainees' && <TraineesHub tab={s.route === '/trainees/coaching' ? 'coaching' : s.route === '/trainees/flags' ? 'flags' : 'tracker'} />}
+          {page === 'coaching' && <TraineesHub tab="coaching" />}
+          {page === 'flags' && <TraineesHub tab="flags" />}
           {page === 'attendance' && <Attendance />}
-          {page === 'coaching' && <Coaching />}
-          {page === 'flags' && <Flags />}
-          {page === 'operations' && <Operations />}
+          {page === 'operations' && (s.route === '/operations/schedule' ? <TrainerSchedule /> : <Operations />)}
+          {page === 'schedule' && <TrainerSchedule />}
           {page === 'workspace' && <Workspace trainerId={Number(s.route.split('/')[2])} />}
           {page === 'analytics' && <Analytics />}
           {page === 'links' && <Links />}
@@ -200,7 +199,7 @@ function QuickAction() {
   const [open, setOpen] = useState(false);
   const ref = useOutside(() => setOpen(false));
   const actions: [string, string][] = [
-    ['pulse', 'New Pulse Update'], ['log', 'New Log'], ['plan', 'New Action Plan'], ['task', 'New Task'], ['attendance', 'Mark Attendance'], ['feedback', 'Log Feedback'], ['flag', 'Flag Trainee Issue'],
+    ['pulse', 'New Pulse Update'], ['log', 'New Log'], ['plan', 'New Action Plan'], ['task', 'New Task'], ['attendance', 'Mark Attendance'], ['feedback', 'Log Feedback'], ['flag', 'Add Red Flag'],
   ];
   return (
     <div className="rel" ref={ref}>
@@ -235,7 +234,7 @@ function GlobalSearch() {
     db.tasks.filter((t) => hit(t.title, t.description)).forEach((t) => out.push({ type: 'Task', label: t.title, sub: t.status, go: () => s.openForm('task', t) }));
     db.trainee_action_plans.filter((p) => hit(p.title, p.target_metric)).forEach((p) => out.push({ type: 'Action Plan', label: p.title, sub: traineeName(db, p.trainee_id), go: () => s.openPlan(p.id) }));
     db.coaching_logs.filter((l) => hit(l.observation, l.action_plan, l.focus_metric)).forEach((l) => out.push({ type: 'Coaching Log', label: `${traineeName(db, l.trainee_id)} · ${l.focus_metric}`, sub: fmtDate(l.date), go: () => s.openForm('log', l) }));
-    db.trainee_flags.filter((f) => hit(f.title, f.description, f.category)).forEach((f) => out.push({ type: 'Flag', label: f.title, sub: traineeName(db, f.trainee_id), go: () => s.openForm('flag', f) }));
+    db.trainee_flags.filter((f) => hit(f.title, f.description, f.category)).forEach((f) => out.push({ type: 'Red Flag', label: f.title, sub: traineeName(db, f.trainee_id), go: () => s.openForm('flag', f) }));
     db.resources.filter((r) => hit(r.title, r.description)).forEach((r) => out.push({ type: 'Resource', label: r.title, sub: r.category, go: () => s.navigate('/links') }));
     db.trainers.filter((t: Row) => t.is_active && hit(t.name)).forEach((t) => out.push({ type: 'Workspace', label: t.name, sub: t.role, go: () => s.navigate(`/workspace/${t.id}`) }));
     return out.slice(0, 12);

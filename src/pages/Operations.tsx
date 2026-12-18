@@ -1,28 +1,45 @@
 import { useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Pencil, Plus } from 'lucide-react';
 import { useStore } from '../store';
-import { Avatar, Badge, Empty, Seg, Tabs } from '../components/ui';
+import { Avatar, Badge, Empty, Seg } from '../components/ui';
 import { TASK_STATUSES } from '../components/forms';
 import { activeTrainers, byId, catOf, matt, SCHEDULE_CATS, trainerName, type Row } from '../lib/metrics';
 import { addDays, fmtDate, fmtDow, fmtTime, parseDate, startOfWeek, todayStr } from '../lib/util';
 
+/** Dept. Tasks: delegate and track the department's tasks. */
 export default function Operations() {
   const s = useStore();
-  const [tab, setTab] = useState<'tasks' | 'schedule'>(s.route.endsWith('/schedule') ? 'schedule' : 'tasks');
   return (
     <>
       <div className="page-head">
         <div>
-          <h1>Dept. Operations</h1>
-          <p>Delegate department tasks and manage the training team's schedule.</p>
+          <h1>Dept. Tasks</h1>
+          <p>Delegate department tasks and track them to done.</p>
         </div>
         <div className="row">
-          <button className="btn" onClick={() => s.openForm('event')}><Plus size={14} /> Schedule Block</button>
           <button className="btn btn-primary" onClick={() => s.openForm('task')}><Plus size={14} /> New Task</button>
         </div>
       </div>
-      <Tabs tabs={[['tasks', 'Task Delegation Board'], ['schedule', 'Trainer Schedule']] as const} value={tab} onChange={setTab} />
-      {tab === 'tasks' ? <Tasks /> : <Schedule />}
+      <Tasks />
+    </>
+  );
+}
+
+/** Trainer Schedule: the whole training team's calendar in one place. */
+export function TrainerSchedule() {
+  const s = useStore();
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <h1>Trainer Schedule</h1>
+          <p>The whole training team's schedule in one calendar. Click a time to add a block; drag a block to move it.</p>
+        </div>
+        <div className="row">
+          <button className="btn btn-primary" onClick={() => s.openForm('event')}><Plus size={14} /> Schedule Block</button>
+        </div>
+      </div>
+      <Schedule />
     </>
   );
 }

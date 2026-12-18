@@ -73,7 +73,7 @@ export function spotlight(db: DB, cohortId: number | 'all'): { trainee: Row; rea
     if (logs.some((l) => l.needs_calibration)) reasons.push({ text: 'Needs Team Calibration', tone: 'info' });
     if (logs.some(isOverdueLog)) reasons.push({ text: 'Overdue Follow-up', tone: 'warn' });
     const flags = (db.trainee_flags || []).filter((f) => f.trainee_id === t.id && f.status !== 'Resolved' && ['High', 'Critical'].includes(f.severity));
-    if (flags.length) reasons.push({ text: `${flags.length} high-severity flag${flags.length > 1 ? 's' : ''}`, tone: 'bad' });
+    if (flags.length) reasons.push({ text: `${flags.length} high-severity red flag${flags.length > 1 ? 's' : ''}`, tone: 'bad' });
     if (reasons.length) out.push({ trainee: t, reasons });
   }
   return out.sort((a, b) => b.reasons.length - a.reasons.length);

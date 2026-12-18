@@ -278,7 +278,7 @@ export const FORMS: Record<string, FormDef> = {
     validate: (r) => (r.end_date < r.start_date ? 'End date must be after the start date' : null),
   },
   flag: {
-    table: 'trainee_flags', noun: 'Trainee Flag',
+    table: 'trainee_flags', noun: 'Red Flag',
     fields: [
       { name: 'title', label: 'Issue summary', required: true, full: true, placeholder: 'e.g. CRM sandbox login locked out' },
       { name: 'trainee_id', label: 'Trainee', type: 'select', required: true, options: trainees },

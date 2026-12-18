@@ -57,7 +57,7 @@ export default function TraineeDrawer({ id }: { id: number }) {
             {abs >= 2 && <Badge t="bad">{abs} consecutive absences</Badge>}
             {t.retained_90_days !== null && <Badge t={t.retained_90_days ? 'good' : 'bad'}>{t.retained_90_days ? 'Retained 90 days' : 'Not retained at 90 days'}</Badge>}
           </div>
-          <Tabs tabs={['Overview & Trends', ['Action Plans', `Action Plans (${plans.length})`], ['Coaching & Feedback', `Coaching & Feedback (${feed.length})`], ['Flags', `Flags (${flags.length})`]] as const} value={tab} onChange={setTab} />
+          <Tabs tabs={['Overview & Trends', ['Action Plans', `Action Plans (${plans.length})`], ['Coaching & Feedback', `Coaching & Feedback (${feed.length})`], ['Flags', `Red Flags (${flags.length})`]] as const} value={tab} onChange={setTab} />
         </>
       }
     >
@@ -195,7 +195,7 @@ export default function TraineeDrawer({ id }: { id: number }) {
 
       {tab === 'Flags' && (
         <div className="col">
-          <div className="row" style={{ justifyContent: 'flex-end' }}><button className="btn btn-primary btn-sm" onClick={() => s.openForm('flag', { trainee_id: id })}><Plus size={13} /> Flag an Issue</button></div>
+          <div className="row" style={{ justifyContent: 'flex-end' }}><button className="btn btn-primary btn-sm" onClick={() => s.openForm('flag', { trainee_id: id })}><Plus size={13} /> Add Red Flag</button></div>
           {!flags.length && <Empty>No tech, tools, compliance or other issues flagged for this trainee.</Empty>}
           {flags.map((f) => (
             <div key={f.id} className="card" style={{ cursor: 'pointer' }} onClick={() => s.openForm('flag', f)}>

@@ -139,7 +139,7 @@ export default function Workspace({ trainerId }: { trainerId: number }) {
           ))}
         </Card>
       </div>
-      <div className="row small faint mt"><Avatar name={t.name} color={t.color_code} /> Workspace generated from the standard trainer template — all four widgets stay in sync with Dept. Operations and Action Plans.</div>
+      <div className="row small faint mt"><Avatar name={t.name} color={t.color_code} /> Workspace generated from the standard trainer template — all four widgets stay in sync with Dept. Tasks, the Trainer Schedule and Action Plans.</div>
     </>
   );
 }

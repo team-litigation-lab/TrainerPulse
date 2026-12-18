@@ -18,26 +18,26 @@ export default function Flags() {
     .sort((a, b) => Number(a.status === 'Resolved') - Number(b.status === 'Resolved') || SEV_ORDER[a.severity] - SEV_ORDER[b.severity] || b.date.localeCompare(a.date));
   const open = scoped.filter((x) => x.status !== 'Resolved');
   const exportCsv = () =>
-    downloadCsv(`trainee-flags-${todayStr()}.csv`, rows.map((x) => ({
+    downloadCsv(`red-flags-${todayStr()}.csv`, rows.map((x) => ({
       Date: x.date, Trainee: traineeName(db, x.trainee_id), Cohort: cohortName(db, byId(db.trainees, x.trainee_id)?.cohort_id), Category: x.category, Severity: x.severity, Issue: x.title, Details: x.description,
       Impact: x.impact, 'Flagged By': trainerName(db, x.reported_by_trainer_id), Owner: trainerName(db, x.owner_trainer_id), Status: x.status, Resolution: x.resolution_notes,
-    }))) ? s.toast('Flags exported to CSV') : s.toast('Nothing to export', 'error');
+    }))) ? s.toast('Red flags exported to CSV') : s.toast('Nothing to export', 'error');
 
   return (
     <>
       <div className="page-head">
         <div>
-          <h1>Trainee Flags</h1>
+          <h1>Red Flags</h1>
           <p>Log and track issues on the trainee's end — tech problems, tools &amp; access, compliance, or anything else blocking training.</p>
         </div>
         <div className="row">
           <button className="btn" onClick={exportCsv}><Download size={14} /> Export CSV</button>
-          <button className="btn btn-primary" onClick={() => s.openForm('flag')}><Plus size={14} /> Flag an Issue</button>
+          <button className="btn btn-primary" onClick={() => s.openForm('flag')}><Plus size={14} /> Add Red Flag</button>
         </div>
       </div>
 
       <div className="kpi-strip mb">
-        <Kpi label="Open flags" value={open.length} toneCls={open.length ? 'bad' : 'good'} hint={`${scoped.length - open.length} resolved`} />
+        <Kpi label="Open red flags" value={open.length} toneCls={open.length ? 'bad' : 'good'} hint={`${scoped.length - open.length} resolved`} />
         {FLAG_CATEGORIES.map((c) => <Kpi key={c} label={`${c} · open`} value={open.filter((x) => x.category === c).length} />)}
         <Kpi label="High / Critical · open" value={open.filter((x) => SEV_ORDER[x.severity] <= 1).length} toneCls="warn" />
       </div>
@@ -47,7 +47,7 @@ export default function Flags() {
         <select className="input sm" value={f.category} onChange={(e) => setF({ ...f, category: e.target.value })} aria-label="Category"><option value="">All categories</option>{FLAG_CATEGORIES.map((x) => <option key={x}>{x}</option>)}</select>
         <select className="input sm" value={f.severity} onChange={(e) => setF({ ...f, severity: e.target.value })} aria-label="Severity"><option value="">All severities</option>{FLAG_SEVERITIES.map((x) => <option key={x}>{x}</option>)}</select>
         <select className="input sm" value={f.owner} onChange={(e) => setF({ ...f, owner: e.target.value })} aria-label="Owner"><option value="">All owners</option>{activeTrainers(db).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
-        <span className="grow" /><span className="small muted">{rows.length} flag{rows.length === 1 ? '' : 's'}</span>
+        <span className="grow" /><span className="small muted">{rows.length} red flag{rows.length === 1 ? '' : 's'}</span>
       </div>
 
       <div className="card flush">
@@ -55,7 +55,7 @@ export default function Flags() {
           <table className="table">
             <thead><tr><th>Date</th><th>Trainee</th><th>Category</th><th>Severity</th><th style={{ minWidth: 260 }}>Issue</th><th>Impact</th><th>Flagged by</th><th>Owner</th><th>Status</th><th /></tr></thead>
             <tbody>
-              {!rows.length && <tr><td colSpan={10}><Empty action={<button className="btn" onClick={() => s.openForm('flag')}>Flag an issue</button>}>No flags match these filters.</Empty></td></tr>}
+              {!rows.length && <tr><td colSpan={10}><Empty action={<button className="btn" onClick={() => s.openForm('flag')}>Add a red flag</button>}>No red flags match these filters.</Empty></td></tr>}
               {rows.map((x) => (
                 <tr key={x.id}>
                   <td className="nowrap">{fmtDate(x.date)}</td>
