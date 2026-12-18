@@ -77,7 +77,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* ---------- layout ---------- */
-.app { display: grid; grid-template-columns: 236px 1fr; height: 100%; }
+.app { display: grid; grid-template-columns: 280px 1fr; height: 100%; }
 .sidebar { background: var(--surface); border-right: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; }
 .brand { display: flex; align-items: center; gap: 10px; padding: 16px 16px 14px; font-weight: 700; font-size: 20.5px; letter-spacing: -0.02em; }
 .brand-logo { width: 30px; height: 30px; border-radius: 8px; background: var(--accent); display: grid; place-items: center; color: #fff; flex: none; }

@@ -55,6 +55,8 @@ function Shell() {
   const s = useStore();
   const [menu, setMenu] = useState(false);
   const [pw, setPw] = useState(false);
+  const onWorkspace = s.route.startsWith('/workspace/');
+  const [wsOpen, setWsOpen] = useState(onWorkspace);
   const page = s.route.split('/')[1] || 'home';
   useEffect(() => setMenu(false), [s.route]);
   if (pw) return <ChangePassword onDone={() => { setPw(false); s.toast('Password changed'); }} onCancel={() => setPw(false)} />;
@@ -75,15 +77,17 @@ function Shell() {
         </div>
         <nav className="nav">
           {NAV.map((n) => item(n, n[0] === '/flags' ? openFlags : n[0] === '/attendance' ? missing : 0))}
-          <div className="nav-label">Personal Workspaces</div>
-          <div className="nav-sub">
+          <button className={`nav-item ${onWorkspace && !wsOpen ? 'active' : ''}`} onClick={() => setWsOpen(!wsOpen)} aria-expanded={wsOpen}>
+            <Users size={16} /> Personal Workspaces <ChevronDown size={15} style={{ marginLeft: 'auto', transform: wsOpen ? 'rotate(180deg)' : undefined, transition: 'transform .15s' }} />
+          </button>
+          {wsOpen && <div className="nav-sub">
             {activeTrainers(s.db).map((t) => (
               <button key={t.id} className={`nav-item ${s.route === `/workspace/${t.id}` ? 'active' : ''}`} onClick={() => s.navigate(`/workspace/${t.id}`)}>
                 <span className="dot" style={{ background: t.color_code }} /> {t.name}
               </button>
             ))}
             <button className="nav-item" onClick={() => s.openForm('trainer')}><UserPlus size={14} /> Add Trainer</button>
-          </div>
+          </div>}
           <div className="nav-label">Reporting &amp; Setup</div>
           {NAV2.map((n) => item(n))}
         </nav>
