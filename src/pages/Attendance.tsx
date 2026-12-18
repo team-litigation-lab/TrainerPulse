@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { CheckCheck, ChevronLeft, ChevronRight, Download, DownloadCloud, Plus } from 'lucide-react';
+import { CheckCheck, ChevronLeft, ChevronRight, Download, DownloadCloud, MessageSquare, Plus } from 'lucide-react';
 import { useStore } from '../store';
 import { Badge, Empty, Kpi, Seg } from '../components/ui';
 import { attendanceRate, cohortName, consecutiveAbsences, trainerName } from '../lib/metrics';
 import { addDays, downloadCsv, fmtDate, fmtFull, isoDate, parseDate, pct, startOfWeek, todayStr } from '../lib/util';
 import { AttCell } from './Trainees';
+import { DiscordImport, NeedsStatusPanel } from './AttendanceDiscord';
 
 const STATUSES = ['Present', 'Late', 'Absent', 'Excused'] as const;
 
@@ -15,6 +16,7 @@ export default function Attendance() {
   const [view, setView] = useState<'2 Weeks' | 'Month'>('2 Weeks');
   const [scope, setScope] = useState<'In Training' | 'All'>('In Training');
   const [anchor, setAnchor] = useState(today);
+  const [importing, setImporting] = useState(false);
 
   // training days (Mon–Fri) shown as columns
   let days: string[];
@@ -55,7 +57,10 @@ export default function Attendance() {
       .sort((a, b) => a.cohort_id - b.cohort_id || a.full_name.localeCompare(b.full_name))
       .map((t) => {
         const row: Record<string, unknown> = { Trainee: t.full_name, 'Portal ID': t.external_portal_id, Cohort: cohortName(db, t.cohort_id) };
-        days.forEach((d) => (row[d] = rec(t.id, d)?.status ?? ''));
+        days.forEach((d) => {
+          const r = rec(t.id, d);
+          row[d] = r ? `${r.org_status && r.org_status !== r.status ? `${r.status} (${r.org_status})` : r.status}${r.time_in ? ` in ${r.time_in}` : ''}${r.time_out ? ` out ${r.time_out}` : ''}` : '';
+        });
         STATUSES.forEach((st) => (row[st] = periodCount(t.id, st)));
         row['Overall Attendance Rate %'] = attendanceRate(db, t.id)?.toFixed(1) ?? '';
         return row;
@@ -69,14 +74,18 @@ export default function Attendance() {
       <div className="page-head">
         <div>
           <h1>Attendance Sheet</h1>
-          <p>Daily attendance by cohort. Click a cell to cycle Present → Late → Absent → Excused.</p>
+          <p>Daily attendance by cohort, with exact Time In / Out from the Discord sheet. Click a cell to cycle Present → Late → Absent → Excused; right-click for times and the attendance sheet status.</p>
         </div>
         <div className="row wrap">
+          <button className="btn" onClick={() => setImporting(true)}><MessageSquare size={14} /> Import Discord Sheet</button>
           <button className="btn" onClick={() => s.syncNow({ direction: 'inbound', entity: 'Attendance' })} disabled={s.syncing}><DownloadCloud size={14} /> Pull Portal Check-ins</button>
           <button className="btn" onClick={exportCsv}><Download size={14} /> Export CSV</button>
           <button className="btn btn-primary" onClick={() => s.openForm('attendance')}><Plus size={14} /> Mark Attendance</button>
         </div>
       </div>
+
+      {importing && <DiscordImport onClose={() => setImporting(false)} />}
+      <NeedsStatusPanel />
 
       <div className="kpi-strip mb">
         <Kpi label="Present today" value={count('Present')} toneCls="good" hint={`of ${active.length} active trainees`} />
@@ -94,7 +103,7 @@ export default function Attendance() {
         <button className="btn btn-sm" onClick={() => step(1)} aria-label="Next"><ChevronRight size={14} /></button>
         <b>{fmtFull(days[0])} – {fmtFull(days[days.length - 1])}</b>
         <span className="grow" />
-        <span className="row small muted"><span className="att P">P</span> Present <span className="att L">L</span> Late <span className="att A">A</span> Absent <span className="att E">E</span> Excused</span>
+        <span className="row small muted"><span className="att P">P</span> Present <span className="att L">L</span> Late <span className="att A">A</span> <span title="Absent: NC = NCNS · SL = Sick Leave · RL = RL · EO = EOP · AN = Absent with Notif">Absent (NC · SL · RL · EO · AN)</span> <span className="att E">E</span> Excused</span>
       </div>
 
       <div className="card flush">

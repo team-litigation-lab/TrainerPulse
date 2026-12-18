@@ -102,3 +102,47 @@ export function currentStatus(db: DB, trainerId: number): { label: string; cls: 
   return { label: c.short, cls: c.cls, event: cur };
 }
 export const nextWorkdayHint = (d: string) => addDays(d, 1);
+
+// ---- Discord time stamps -----------------------------------------------------------------------
+/** Date and HH:MM now in a time zone. */
+export function nowIn(tz: string): { date: string; hm: string } {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date()).map((x) => [x.type, x.value]));
+  return { date: `${p.year}-${p.month}-${p.day}`, hm: `${p.hour}:${p.minute}` };
+}
+
+/**
+ * Trainees in training with no Discord time stamp and no status for a training day (weekdays, last 14 days,
+ * since the Discord sheet was connected). Today counts once it is past "No time stamp by" in the sheet's time zone.
+ * A trainer must give each one a status (NCNS, RL, EOP, Sick Leave, Absent with Notif, or Present / Late).
+ */
+export function missingStamps(db: DB): { trainee: Row; date: string; record: Row | null }[] {
+  const st = db.settings || {};
+  if (!st.discord_since) return [];
+  let now: { date: string; hm: string };
+  try { now = nowIn(st.attendance_tz || 'America/New_York'); } catch { now = nowIn('America/New_York'); }
+  const cutoff = /^\d{2}:\d{2}$/.test(st.no_stamp_after || '') ? st.no_stamp_after : '10:00';
+  const from = [st.discord_since, addDaysIso(now.date, -13)].sort()[1];
+  const days: string[] = [];
+  for (let d = from; d <= now.date; d = addDaysIso(d, 1)) {
+    const dow = new Date(`${d}T12:00:00Z`).getUTCDay();
+    if (dow === 0 || dow === 6) continue;
+    if (d === now.date && now.hm < cutoff) continue;
+    days.push(d);
+  }
+  const cohorts = new Map(db.cohorts.map((c) => [c.id, c]));
+  const recs = new Map(db.attendance_records.map((a) => [`${a.trainee_id}|${a.date}`, a]));
+  const out: { trainee: Row; date: string; record: Row | null }[] = [];
+  for (const t of db.trainees) {
+    if (t.deployment_status !== 'In Training') continue;
+    const c = cohorts.get(t.cohort_id);
+    for (const d of days) {
+      if (c?.start_date && d < c.start_date) continue;
+      if (c?.end_date && d > c.end_date) continue;
+      const r = recs.get(`${t.id}|${d}`) || null;
+      if (r && (r.time_in || r.status !== 'Absent' || r.org_status)) continue;
+      out.push({ trainee: t, date: d, record: r });
+    }
+  }
+  return out.sort((a, b) => b.date.localeCompare(a.date) || a.trainee.full_name.localeCompare(b.trainee.full_name));
+}
+const addDaysIso = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86400000).toISOString().slice(0, 10);

@@ -1,10 +1,15 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { DB, Filters, Row } from './lib/metrics';
 
-async function http<T = any>(method: string, url: string, body?: unknown): Promise<T> {
+class ApiError extends Error {
+  constructor(message: string, public status: number, public data: Row = {}) { super(message); }
+}
+export async function http<T = any>(method: string, url: string, body?: unknown): Promise<T> {
   const res = await fetch(url, { method, headers: body ? { 'Content-Type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data?.error || `Request failed (${res.status})`);
+  const isJson = (res.headers.get('Content-Type') || '').includes('application/json');
+  const data: any = isJson ? await res.json().catch(() => null) : null;
+  if (!res.ok) throw new ApiError(data?.error || `Request failed (${res.status})`, res.status, data || {});
+  if (data === null) throw new ApiError('The server sent something other than data. The TrainerPulse API may not be running.', res.status);
   return data as T;
 }
 
@@ -47,6 +52,7 @@ const readRoute = () => window.location.hash.replace(/^#/, '') || '/home';
 export function StoreProvider({ children, toasts }: { children: ReactNode; toasts: (t: Toast[]) => ReactNode }) {
   const [db, setDb] = useState<DB | null>(null);
   const [error, setError] = useState('');
+  const [signin, setSignin] = useState('');
   const [toastList, setToasts] = useState<Toast[]>([]);
   const [filters, setF] = useState<Filters>({ cohortId: 'all', range: 'YTD', year: new Date().getFullYear(), from: '', to: '' });
   const [me, setMeState] = useState<number>(Number(localStorage.getItem('tp_me')) || 0);
@@ -66,9 +72,19 @@ export function StoreProvider({ children, toasts }: { children: ReactNode; toast
 
   const refresh = useCallback(async () => {
     try {
-      setDb(await http('GET', '/api/bootstrap'));
+      const data = await http<DB & { me?: { name?: string } }>('GET', '/api/bootstrap');
+      if (!Array.isArray(data?.trainers) || !data.settings) throw new Error('The server sent an incomplete workspace.');
+      // First visit on this device: start "Viewing as" on the trainer whose name matches the Portal sign-in.
+      const who = (data.me?.name || '').trim().toLowerCase();
+      if (who && !localStorage.getItem('tp_me')) {
+        const match = data.trainers.find((t) => t.is_active && (String(t.name).toLowerCase() === who || String(t.name).toLowerCase().split(' ')[0] === who.split(' ')[0]));
+        if (match) setMeState(match.id);
+      }
+      setDb(data);
       setError('');
+      setSignin('');
     } catch (e: any) {
+      if (e?.status === 401 && e.data?.code === 'signin') setSignin(e.data.signin_url || '');
       setError(e.message);
     }
   }, []);
@@ -88,7 +104,11 @@ export function StoreProvider({ children, toasts }: { children: ReactNode; toast
 
   const store = useMemo<Store | null>(() => {
     if (!db) return null;
-    const fail = (e: any) => { toast(e.message || 'Something went wrong', 'error'); return null; };
+    const fail = (e: any) => {
+      if (e?.status === 401 && e.data?.code === 'signin') { setSignin(e.data.signin_url || ''); setDb(null); return null; }
+      toast(e.message || 'Something went wrong', 'error');
+      return null;
+    };
     return {
       db,
       create: async (table, row, opts) => {
@@ -166,13 +186,23 @@ export function StoreProvider({ children, toasts }: { children: ReactNode; toast
   }, [db, filters, me, theme, route, form, traineeId, planId, syncing, toast, refresh]);
 
   if (!store) {
+    const failed = new URLSearchParams(window.location.search).get('signin') === 'failed';
     return (
-      <div style={{ display: 'grid', placeItems: 'center', height: '100%' }}>
-        <div className="col" style={{ alignItems: 'center' }}>
-          <strong>TrainerPulse</strong>
-          {error ? (
+      <div style={{ display: 'grid', placeItems: 'center', height: '100%', padding: 24 }}>
+        <div className="col" style={{ alignItems: 'center', textAlign: 'center', maxWidth: 420, gap: 12 }}>
+          <strong style={{ fontSize: 20 }}>TrainerPulse</strong>
+          {signin ? (
             <>
-              <span className="muted">Could not reach the API: {error}</span>
+              <span className="muted">
+                {failed
+                  ? 'That sign-in did not go through. TrainerPulse is for the training team only, and sign-in links expire after 5 minutes.'
+                  : 'TrainerPulse is for the training team. Sign in through the LSH Portal to open it.'}
+              </span>
+              <a className="btn btn-primary" style={{ textDecoration: "none" }} href={signin}>Sign in through the LSH Portal</a>
+            </>
+          ) : error ? (
+            <>
+              <span className="muted">Could not load TrainerPulse: {error}</span>
               <button className="btn" onClick={refresh}>Retry</button>
             </>
           ) : (

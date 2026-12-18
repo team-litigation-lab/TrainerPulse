@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ChevronLeft, ChevronRight, DownloadCloud, ExternalLink, Pencil, Plus } from 'lucide-react';
 import { useStore } from '../store';
+import { ABSENCE_CODE, fmtClock } from '../lib/attendance';
 import { Badge, Empty, Progress, Seg } from '../components/ui';
 import { attendanceRate, openPlans, planProgress, threshold, trainerName, type Row } from '../lib/metrics';
 import { addDays, fmtDate, fmtFull, pct, startOfWeek, todayStr } from '../lib/util';
@@ -11,14 +12,16 @@ export function portalUrl(base: string, t: Row) {
   return `${(base || '').replace(/\/+$/, '')}/trainees/${encodeURIComponent(t.external_portal_id)}`;
 }
 
+// Clicking cycles the status; an Absent day then asks for its reason in "Needs a status" on the Attendance page.
+const ORG_FIRST: Record<string, string | null> = { Present: 'Present', Late: 'Late', Absent: null, Excused: null };
 export function useAttendance() {
   const s = useStore();
   return (traineeId: number, date: string, status?: string) => {
     const cur = s.db.attendance_records.find((a) => a.trainee_id === traineeId && a.date === date);
     const next = status || NEXT[cur?.status || ''];
     return cur
-      ? s.update('attendance_records', cur.id, { status: next, source: 'manual', logged_by_trainer_id: s.me }, { silent: true })
-      : s.create('attendance_records', { trainee_id: traineeId, date, status: next, source: 'manual', logged_by_trainer_id: s.me }, { silent: true });
+      ? s.update('attendance_records', cur.id, { status: next, org_status: ORG_FIRST[next] ?? null, source: 'manual', logged_by_trainer_id: s.me }, { silent: true })
+      : s.create('attendance_records', { trainee_id: traineeId, date, status: next, org_status: ORG_FIRST[next] ?? null, source: 'manual', logged_by_trainer_id: s.me }, { silent: true });
   };
 }
 
@@ -26,9 +29,14 @@ export function AttCell({ traineeId, date }: { traineeId: number; date: string }
   const s = useStore();
   const toggle = useAttendance();
   const rec = s.db.attendance_records.find((a) => a.trainee_id === traineeId && a.date === date);
+  const code = rec ? (rec.status === 'Absent' && rec.org_status ? ABSENCE_CODE[rec.org_status] || 'A' : rec.status[0]) : '·';
+  const times = rec?.time_in ? ` · In ${fmtClock(rec.time_in)}${rec.time_out ? ` · Out ${fmtClock(rec.time_out)}` : ''}` : '';
+  const label = rec ? `${rec.org_status && rec.org_status !== rec.status ? `${rec.status} — ${rec.org_status}` : rec.status}${times}${rec.source === 'discord' ? ' (Discord sheet)' : rec.source === 'portal' ? ' (portal check-in)' : ''}` : 'Not marked';
   return (
-    <button className={`att ${rec ? rec.status[0] : ''}`} title={`${fmtDate(date)}: ${rec ? `${rec.status}${rec.source === 'portal' ? ' (portal check-in)' : ''}` : 'Not marked'} — click to change`} onClick={(e) => { e.stopPropagation(); toggle(traineeId, date); }}>
-      {rec ? rec.status[0] : '·'}
+    <button className={`att ${rec ? rec.status[0] : ''}`} title={`${fmtDate(date)}: ${label} — click to change, right-click for details`}
+      onClick={(e) => { e.stopPropagation(); toggle(traineeId, date); }}
+      onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); s.openForm('attendance', rec || { trainee_id: traineeId, date, status: 'Absent', org_status: '' }); }}>
+      {code}
     </button>
   );
 }

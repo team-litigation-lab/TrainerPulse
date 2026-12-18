@@ -4,31 +4,24 @@
 
 Design philosophy: **Pulse → Drill Down → Act → Report → Sync.**
 
-## Quick start
+## Where it runs
 
-Requires **Node.js 22.13+** (uses the built-in `node:sqlite` module — no native build step).
+TrainerPulse runs on **Cloudflare Workers** with a **D1** database: https://trainerpulse.legalsupporthelp.workers.dev
+
+- The Worker (`worker/index.ts`) serves the JSON API and the built client (`dist/`).
+- **Trainers only.** Trainers open it from the LSH Academy Index (TrainerPulse button), which sends them through the Portal's `/api/launch?tool=trainerpulse`. TrainerPulse hands the 5-minute ticket back to the Portal's `/api/verify-ticket` and lets in only an administrator ticket made for TrainerPulse, then keeps its own 12-hour session (stored in D1). Anyone else sees "Sign in through the LSH Portal".
+- On the first request the Worker creates the tables and loads sample data (dates relative to today). Replace or delete the sample records as real data comes in.
+- Pushing to `main` redeploys (Cloudflare Workers Builds). To deploy by hand: `npm run deploy`.
+
+## Local development
 
 ```bash
 npm install
+cp .dev.vars.example .dev.vars   # AUTH_DISABLED=1: skips the Portal sign-in locally only
 npm run dev
 ```
 
-Open http://localhost:5173. The API runs on port 3001 and the SQLite database is created and seeded with sample data on first start (`data/trainerpulse.db`).
-
-Production:
-
-```bash
-npm run build
-npm start
-```
-
-Then open http://localhost:3001 (the API server also serves the built client).
-
-Reset the database back to fresh sample data (dates are generated relative to today, so "today" and "tomorrow" are always populated):
-
-```bash
-npm run seed:reset
-```
+Open http://localhost:5173 (the Worker runs on 8787 with a local D1 database in `.wrangler/`). Delete `.wrangler/state` to start again from fresh sample data.
 
 ## Modules
 
@@ -36,7 +29,7 @@ npm run seed:reset
 | --- | --- |
 | **Home** | Daily Pulse Board (What's New / What's Up / What's for Tomorrow, with auto-pulled items), attendance snapshot, At-Risk / Spotlight VAs, urgent directives |
 | **Trainee Tracker** | Master table by cohort, one-click attendance matrix, performance metrics, Portal ID links, slide-over profile drawer (trends, action plans, coaching & feedback, flags) |
-| **Attendance** | Dedicated attendance sheet: two-week or month view by cohort, one-click cells, per-trainee totals and rate, "mark rest Present", portal check-in pull, CSV export |
+| **Attendance** | Attendance sheet by cohort (two weeks or a month): exact Time In / Out from the Discord sheet, the org sheet's statuses (NCNS, Sick Leave, RL, EOP, Absent with Notif, Late with Notif, …), **Needs a status** list for trainees with no Discord time stamp, Discord sheet import, CSV export |
 | **Coaching Logs** | Filterable check-in logs with *Convert to Action Plan*, personalized action plans with nested milestones, templates, portal publishing and a print summary |
 | **Trainee Flags** | Log and track trainee-side issues — Tech Issue, Tools & Access, Compliance, Other — with severity, owner, impact, status and resolution notes |
 | **Dept. Operations** | Task board (Kanban with drag-and-drop, or table) and trainer schedule calendar (Day / Week / Month, click to add, drag to move) |
@@ -47,18 +40,25 @@ npm run seed:reset
 
 The top bar holds the cohort filter, date range (YTD / Q1–Q4 / Custom), global search, the live Portal Sync pill with **Sync Now**, and the Quick Action menu.
 
+## Discord attendance sheet
+
+Trainees' exact time stamps come from the Discord attendance sheet. Only **trainees** are kept: a name must match a trainee's full name or their *Discord Name* (set on the trainee); trainers and staff are skipped, and so is any row whose role column doesn't say trainee. Each trainee's first time stamp of the day (or first log-in message) is Time In; the last log-out message (or the day's last time stamp) is Time Out. A new day is Present, or Late after *Late after*.
+
+Two ways in, both needing only **view** access to the sheet:
+
+1. **Import Discord Sheet** on the Attendance page: paste copied cells or upload the sheet's CSV, check the columns and preview, save.
+2. **15-minute sync**: [`public/discord-attendance-sync.gs`](public/discord-attendance-sync.gs), a Google Apps Script created in the trainer's own Google account (script.google.com). It reads the sheet and posts to `POST /api/hooks/discord-attendance` with the sheet key from *Portal Sync & Settings → Discord attendance sheet*. Set-up steps are at the top of the script and on that card.
+
+**No time stamp → trainers are asked for a status.** Any trainee in training with no Discord time stamp (and no status) on a training day — today once it's past *Flag "no time stamp" after* — appears on Home, as a count on Attendance in the sidebar, and in *Needs a status* on the Attendance page, with a dropdown of the org attendance sheet's statuses. Each trainer sees their own cohorts first.
+
 ## Portal integration
 
-All portal traffic goes through one abstraction: [`server/services/portalApi.ts`](server/services/portalApi.ts).
+All portal traffic goes through one abstraction: [`worker/services/portalApi.ts`](worker/services/portalApi.ts).
 
 - **Mock mode (default)** — a simulated portal, so Sync Now, Test Connection, the sync rules and the audit log all work with no credentials. Nothing leaves the app.
-- **Live mode** — set one environment variable and restart:
+- **Live mode** — set `PORTAL_API_MODE` to `live` in `wrangler.jsonc` and deploy.
 
-```bash
-PORTAL_API_MODE=live npm start
-```
-
-The Base URL, API token and webhook secret come from *Portal Sync & Settings* (stored server-side; secrets are never sent back to the browser) or from `PORTAL_BASE_URL`, `PORTAL_API_TOKEN`, `PORTAL_WEBHOOK_SECRET` (see `.env.example`).
+The Base URL, API token and webhook secret come from *Portal Sync & Settings* (stored server-side; secrets are never sent back to the browser) or from Worker secrets `PORTAL_BASE_URL`, `PORTAL_API_TOKEN`, `PORTAL_WEBHOOK_SECRET` (`npx wrangler secret put …`).
 
 Live mode expects these REST endpoints on the portal (`Authorization: Bearer <token>`); adjust the paths in `LivePortalAdapter` if yours differ:
 
@@ -69,21 +69,25 @@ Live mode expects these REST endpoints on the portal (`Authorization: Bearer <to
 
 **Webhooks:** the portal can push events to `POST /api/webhooks/portal` with header `x-portal-signature` = hex HMAC-SHA256 of the raw body using the webhook secret. Supported events: `feedback.submitted`, `trainee.upserted`, `assessment.updated`, `attendance.checked_in`.
 
-**SSO:** the SSO toggle is stored as a setting and shown in the UI, but no login screen is enforced yet — trainers currently pick who they are with the "Viewing as" selector. Wire your portal's SSO/OIDC flow in front of the API before exposing the app outside a trusted network.
+**Sign-in:** see *Where it runs* above. "Viewing as" starts on the trainer whose name matches the Portal sign-in and can be changed.
 
 ## Architecture
 
 ```
-server/
-  index.ts              Express API: bootstrap, generic CRUD, settings, portal sync, webhooks
-  db.ts                 SQLite schema (normalized, foreign keys) + data helpers
-  seed.ts               Sample data
+worker/
+  index.ts              Worker: Portal sign-in, sessions, API (bootstrap, CRUD, settings, sync, webhooks, Discord hook), static client
+  db.ts                 D1 schema (normalized, foreign keys) + data helpers
+  seed.ts               Schema creation and sample data (batched)
+  discord.ts            Discord sheet import (trainees only)
   services/portalApi.ts Portal adapter interface, mock + live adapters
   services/sync.ts      Two-way sync jobs and audit logging
 src/
   store.tsx             Single client store — every widget reads the same state
+  lib/attendance.ts     Org attendance statuses, time stamp parsing, trainee matching (shared with the Worker)
   components/forms.tsx  Schema-driven create/edit forms with validation
   pages/                One file per module
+public/discord-attendance-sync.gs  Google Apps Script for the Discord sheet
+wrangler.jsonc          Worker, assets and D1 binding
 ```
 
-Tech: React 18, TypeScript, Vite, Recharts, Express, SQLite.
+Tech: React 18, TypeScript, Vite, Recharts, Cloudflare Workers, D1.

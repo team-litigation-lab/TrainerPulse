@@ -1,7 +1,8 @@
 import { AlertTriangle, CalendarClock, Check, ExternalLink, Megaphone, Pencil, Pin, Plus, Sparkles, Sunrise, Target, Zap } from 'lucide-react';
 import { useStore } from '../store';
+import { NeedsStatusPanel } from './AttendanceDiscord';
 import { Avatar, Badge, Card, Empty, Kpi } from '../components/ui';
-import { activeTrainers, assigneeLabel, byId, catOf, cohortName, consecutiveAbsences, currentStatus, eventsOn, matt, spotlight, traineeName, trainerName, type Row } from '../lib/metrics';
+import { activeTrainers, assigneeLabel, byId, catOf, cohortName, consecutiveAbsences, currentStatus, eventsOn, matt, missingStamps, spotlight, traineeName, trainerName, type Row } from '../lib/metrics';
 import { addDays, fmtDate, fmtDow, fmtTime, relTime, todayStr, tomorrowStr } from '../lib/util';
 
 export default function Home() {
@@ -84,6 +85,8 @@ export default function Home() {
           <p>Morning huddle pulse — what's new, what's up today, and what's coming tomorrow.</p>
         </div>
       </div>
+
+      {missingStamps(db).length > 0 && <NeedsStatusPanel limit={5} />}
 
       <div className="grid g3 mb">
         <Column col="whats_new" cls="new" title="What's New" icon={<Sparkles size={15} />} sub="Fresh updates & announcements" date={today}>

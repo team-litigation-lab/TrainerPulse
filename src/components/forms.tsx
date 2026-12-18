@@ -4,6 +4,7 @@ import { useStore } from '../store';
 import { activeTrainers, type DB, type Row } from '../lib/metrics';
 import { addDays, todayStr } from '../lib/util';
 import { Modal } from './ui';
+import { ORG_STATUSES, statusOfOrg } from '../lib/attendance';
 
 type Opt = { value: any; label: string };
 type Field = {
@@ -149,9 +150,22 @@ export const FORMS: Record<string, FormDef> = {
       { name: 'trainee_id', label: 'Trainee', type: 'select', required: true, options: (db) => trainees(db).filter((o) => db.trainees.find((t) => t.id === o.value)?.deployment_status === 'In Training') },
       { name: 'date', label: 'Date', type: 'date', required: true },
       { name: 'status', label: 'Status', type: 'select', required: true, options: () => ATT_STATUSES },
+      { name: 'org_status', label: 'Attendance Sheet Status', type: 'select', options: (_db, row) => [none(row.status === 'Absent' ? '— Choose the absence —' : '—'), ...(ORG_STATUSES[row.status] || [])], help: 'As on the org attendance sheet (NCNS, RL, EOP, …)' },
+      { name: 'time_in', label: 'Time In', placeholder: 'HH:MM:SS (24-hour)' },
+      { name: 'time_out', label: 'Time Out', placeholder: 'HH:MM:SS (24-hour)' },
       { name: 'notes', label: 'Notes', full: true },
     ],
-    defaults: () => ({ date: todayStr(), status: 'Present' }),
+    defaults: () => ({ date: todayStr(), status: 'Present', org_status: 'Present' }),
+    onChange: (row, name) => {
+      if (name === 'status') return { ...row, org_status: row.status === 'Absent' ? '' : (ORG_STATUSES[row.status] || [])[0] || '' };
+      if (name === 'org_status' && row.org_status) return { ...row, status: statusOfOrg(row.org_status) || row.status };
+      return row;
+    },
+    validate: (r) => {
+      if (r.status === 'Absent' && !r.org_status) return 'Choose the absence (NCNS, Sick Leave, RL, EOP or Absent with Notif)';
+      for (const k of ['time_in', 'time_out']) if (r[k] && !/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(r[k])) return 'Write times as HH:MM or HH:MM:SS (24-hour), e.g. 08:02:15';
+      return null;
+    },
     submit: async (row, s) => {
       const existing = s.db.attendance_records.find((a) => a.trainee_id === Number(row.trainee_id) && a.date === row.date);
       const data = { ...row, logged_by_trainer_id: s.me, source: 'manual' };
@@ -236,6 +250,7 @@ export const FORMS: Record<string, FormDef> = {
       { name: 'email', label: 'Email', type: 'email' },
       { name: 'cohort_id', label: 'Cohort / Batch', type: 'select', required: true, options: cohorts },
       { name: 'external_portal_id', label: 'Portal ID', placeholder: 'PRT-TRN-…' },
+      { name: 'discord_name', label: 'Discord Name', placeholder: 'As it appears on the Discord sheet', help: 'Only needed when it differs from the full name' },
       { name: 'pre_training_score', label: 'Pre-Training Baseline (%)', type: 'number', min: 0, max: 100 },
       { name: 'assessment_score', label: 'Assessment Score (%)', type: 'number', min: 0, max: 100 },
       { name: 'mock_score', label: 'Mock Call / Simulation (1–5)', type: 'number', min: 1, max: 5, step: 0.1 },

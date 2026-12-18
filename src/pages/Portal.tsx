@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ArrowDownLeft, ArrowUpRight, KeyRound, PlugZap, RefreshCw, RotateCw, Save, ShieldCheck, Webhook } from 'lucide-react';
 import { useStore } from '../store';
+import { DiscordSheetCard } from './AttendanceDiscord';
 import { Badge, Card, Empty, Switch } from '../components/ui';
 import { fmtStamp, relTime } from '../lib/util';
 
@@ -45,16 +46,18 @@ export default function Portal() {
         </div>
         <div className="row">
           <Badge t={connected ? 'good' : 'bad'}>{connected ? '● Connected' : '● Disconnected'}</Badge>
-          <Badge t={live ? 'purple' : 'warn'} title="Set PORTAL_API_MODE=live on the server to switch">{live ? 'Live API mode' : 'Mock adapter mode'}</Badge>
+          <Badge t={live ? 'purple' : 'warn'} title="Set PORTAL_API_MODE to live in wrangler.jsonc to switch">{live ? 'Live API mode' : 'Mock adapter mode'}</Badge>
           <button className="btn" onClick={s.testConnection} disabled={s.syncing}><PlugZap size={14} /> Test Connection</button>
           <button className="btn btn-primary" onClick={() => s.syncNow()} disabled={s.syncing}><RefreshCw size={14} className={s.syncing ? 'spin' : ''} /> {s.syncing ? 'Syncing…' : 'Sync Now'}</button>
         </div>
       </div>
 
+      <DiscordSheetCard />
+
       {!live && (
         <div className="card mb" style={{ borderColor: 'var(--warn)' }}>
           <div className="card-body small">
-            <b>Mock adapter is active.</b> Sync, Test Connection and the audit log all work, but no data leaves TrainerPulse and inbound data is simulated. To connect the real portal, start the server with <code>PORTAL_API_MODE=live</code> — the endpoints are defined in <code>server/services/portalApi.ts</code>.
+            <b>Mock adapter is active.</b> Sync, Test Connection and the audit log all work, but no data leaves TrainerPulse and inbound data is simulated. To connect the real portal, set <code>PORTAL_API_MODE</code> to <code>live</code> in <code>wrangler.jsonc</code> — the endpoints are defined in <code>worker/services/portalApi.ts</code>.
           </div>
         </div>
       )}

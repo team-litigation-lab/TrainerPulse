@@ -8,7 +8,7 @@
  *     Sync Now button and sync logs work out of the box with no credentials.
  *   - LivePortalAdapter            — calls the real portal REST API.
  *
- * Switch with one environment variable:  PORTAL_API_MODE=live
+ * Switch with one variable (wrangler.jsonc `vars`, or .dev.vars locally):  PORTAL_API_MODE=live
  *
  * Live REST contract (all JSON, `Authorization: Bearer <token>`):
  *   GET  {base}/api/v1/health
@@ -23,7 +23,7 @@
  * Adjust the paths in LivePortalAdapter if your portal differs — nothing else
  * in the app needs to change.
  */
-import { all, getSettings } from '../db.ts';
+import { todayIn, type Env, type Row, type Store } from '../db.ts';
 
 export type PortalMode = 'mock' | 'live';
 
@@ -57,17 +57,16 @@ export interface PortalAdapter {
 
 export interface PortalConfig { baseUrl: string; token: string; webhookSecret: string }
 
-/** Environment variables win over values saved in Portal Sync & Settings. */
-export function getPortalConfig(): PortalConfig {
-  const s = getSettings();
+/** Worker variables/secrets win over values saved in Portal Sync & Settings. */
+export function getPortalConfig(env: Env, s: Record<string, string>): PortalConfig {
   return {
-    baseUrl: (process.env.PORTAL_BASE_URL || s.portal_base_url || '').replace(/\/+$/, ''),
-    token: process.env.PORTAL_API_TOKEN || s.portal_api_token || '',
-    webhookSecret: process.env.PORTAL_WEBHOOK_SECRET || s.portal_webhook_secret || '',
+    baseUrl: (env.PORTAL_BASE_URL || s.portal_base_url || '').replace(/\/+$/, ''),
+    token: env.PORTAL_API_TOKEN || s.portal_api_token || '',
+    webhookSecret: env.PORTAL_WEBHOOK_SECRET || s.portal_webhook_secret || '',
   };
 }
 
-export const getPortalMode = (): PortalMode => (process.env.PORTAL_API_MODE === 'live' ? 'live' : 'mock');
+export const getPortalMode = (env: Env): PortalMode => (env.PORTAL_API_MODE === 'live' ? 'live' : 'mock');
 
 // ---------------------------------------------------------------------------
 // Mock adapter — mirrors the local database as if it were the portal.
@@ -82,54 +81,52 @@ const MOCK_FEEDBACK = [
 
 class MockPortalAdapter implements PortalAdapter {
   readonly mode = 'mock' as const;
-  constructor(private cfg: PortalConfig) {}
+  constructor(private cfg: PortalConfig, private store: Store, private tz?: string) {}
+  private ext = (rows: Row[]) => rows.filter((r) => r.external_portal_id);
 
   async testConnection() {
-    await delay(350);
+    await delay(200);
     if (!this.cfg.baseUrl) return { ok: false, message: 'Portal Base URL is not set.' };
     if (!this.cfg.token) return { ok: false, message: 'API key / bearer token is not set.' };
     return { ok: true, message: `Mock portal reachable at ${this.cfg.baseUrl} (simulated — no network call was made).` };
   }
   async fetchCohorts(): Promise<PortalCohort[]> {
-    await delay(150);
-    return all('cohorts').filter((c) => c.external_portal_id).map((c) => ({ external_portal_id: c.external_portal_id, name: c.name, program_track: c.program_track, start_date: c.start_date, end_date: c.end_date, status: c.status }));
+    return this.ext(await this.store.all('cohorts')).map((c) => ({ external_portal_id: c.external_portal_id, name: c.name, program_track: c.program_track, start_date: c.start_date, end_date: c.end_date, status: c.status }));
   }
   async fetchTrainees(): Promise<PortalTrainee[]> {
-    await delay(150);
-    const cohorts = new Map(all('cohorts').map((c) => [c.id, c.external_portal_id]));
-    return all('trainees').filter((t) => t.external_portal_id).map((t) => ({ external_portal_id: t.external_portal_id, cohort_external_id: cohorts.get(t.cohort_id), full_name: t.full_name, email: t.email, pre_training_score: t.pre_training_score }));
+    const d = await this.store.tables(['cohorts', 'trainees']);
+    const cohorts = new Map(d.cohorts.map((c) => [c.id, c.external_portal_id]));
+    return this.ext(d.trainees).map((t) => ({ external_portal_id: t.external_portal_id, cohort_external_id: cohorts.get(t.cohort_id), full_name: t.full_name, email: t.email, pre_training_score: t.pre_training_score }));
   }
   async fetchAssessments(): Promise<PortalAssessment[]> {
-    await delay(150);
-    return all('trainees').filter((t) => t.external_portal_id).map((t) => ({ trainee_external_id: t.external_portal_id, assessment_score: t.assessment_score, mock_score: t.mock_score, qa_score: t.qa_score }));
+    return this.ext(await this.store.all('trainees')).map((t) => ({ trainee_external_id: t.external_portal_id, assessment_score: t.assessment_score, mock_score: t.mock_score, qa_score: t.qa_score }));
   }
   /** Simulates portal check-ins for in-training trainees who have no record yet for `date`. */
   async fetchAttendance(date: string): Promise<PortalAttendance[]> {
-    await delay(150);
-    const have = new Set(all('attendance_records').filter((a) => a.date === date).map((a) => a.trainee_id));
-    return all('trainees')
-      .filter((t) => t.external_portal_id && t.deployment_status === 'In Training' && !have.has(t.id))
+    const d = await this.store.tables(['trainees', 'attendance_records']);
+    const have = new Set(d.attendance_records.filter((a) => a.date === date).map((a) => a.trainee_id));
+    return this.ext(d.trainees)
+      .filter((t) => t.deployment_status === 'In Training' && !have.has(t.id))
       .map((t) => ({ trainee_external_id: t.external_portal_id, date, status: 'Present' as const, notes: 'Portal check-in' }));
   }
   /** Simulates one newly submitted feedback form response per sync. */
   async fetchFeedback(): Promise<PortalFeedback[]> {
-    await delay(150);
-    const active = all('trainees').filter((t) => t.deployment_status === 'In Training' && t.external_portal_id);
+    const d = await this.store.tables(['trainees', 'cohorts', 'feedback_logs']);
+    const active = this.ext(d.trainees).filter((t) => t.deployment_status === 'In Training');
     if (!active.length) return [];
-    const n = all('feedback_logs').length;
+    const n = d.feedback_logs.length;
     const t = active[n % active.length];
-    const cohort = all('cohorts').find((c) => c.id === t.cohort_id);
+    const cohort = d.cohorts.find((c) => c.id === t.cohort_id);
     const [comments, improvement_suggestions] = MOCK_FEEDBACK[n % MOCK_FEEDBACK.length];
-    const d = new Date();
     return [{
       cohort_external_id: cohort?.external_portal_id, trainee_external_id: n % 3 === 0 ? null : t.external_portal_id,
-      date: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`,
+      date: todayIn(this.tz),
       overall_rating: 4 + (n % 2), curriculum_rating: 4, support_rating: 5 - (n % 3 === 2 ? 1 : 0), comments, improvement_suggestions,
     }];
   }
-  async pushDeploymentStatuses(items: PortalDeploymentPush[]) { await delay(200); return items.length; }
-  async publishActionPlans(items: PortalActionPlanPush[]) { await delay(200); return items.length; }
-  async publishResources(items: PortalResourcePush[]) { await delay(200); return items.length; }
+  async pushDeploymentStatuses(items: PortalDeploymentPush[]) { return items.length; }
+  async publishActionPlans(items: PortalActionPlanPush[]) { return items.length; }
+  async publishResources(items: PortalResourcePush[]) { return items.length; }
 }
 
 // ---------------------------------------------------------------------------
@@ -177,7 +174,7 @@ class LivePortalAdapter implements PortalAdapter {
   publishResources = (items: PortalResourcePush[]) => this.push('/resources', items);
 }
 
-export function getPortalApi(): PortalAdapter {
-  const cfg = getPortalConfig();
-  return getPortalMode() === 'live' ? new LivePortalAdapter(cfg) : new MockPortalAdapter(cfg);
+export function getPortalApi(env: Env, store: Store, settings: Record<string, string>): PortalAdapter {
+  const cfg = getPortalConfig(env, settings);
+  return getPortalMode(env) === 'live' ? new LivePortalAdapter(cfg) : new MockPortalAdapter(cfg, store, env.APP_TZ);
 }

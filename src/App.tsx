@@ -4,7 +4,7 @@ import {
 } from 'lucide-react';
 import { StoreProvider, useStore, type Toast } from './store';
 import { FormHost } from './components/forms';
-import { activeTrainers, traineeName, type Row } from './lib/metrics';
+import { activeTrainers, missingStamps, traineeName, type Row } from './lib/metrics';
 import { fmtDate, relTime } from './lib/util';
 import Home from './pages/Home';
 import Trainees from './pages/Trainees';
@@ -56,6 +56,7 @@ function Shell() {
   const page = s.route.split('/')[1] || 'home';
   useEffect(() => setMenu(false), [s.route]);
   const openFlags = s.db.trainee_flags.filter((f) => f.status !== 'Resolved').length;
+  const missing = missingStamps(s.db).length;
 
   const item = ([path, label, Icon]: readonly [string, string, any], count?: number) => (
     <button key={path} className={`nav-item ${s.route.startsWith(path) ? 'active' : ''}`} onClick={() => s.navigate(path)}>
@@ -70,7 +71,7 @@ function Shell() {
           <span className="brand-logo"><Activity size={18} strokeWidth={2.6} /></span> TrainerPulse
         </div>
         <nav className="nav">
-          {NAV.map((n) => item(n, n[0] === '/flags' ? openFlags : 0))}
+          {NAV.map((n) => item(n, n[0] === '/flags' ? openFlags : n[0] === '/attendance' ? missing : 0))}
           <div className="nav-label">Personal Workspaces</div>
           <div className="nav-sub">
             {activeTrainers(s.db).map((t) => (

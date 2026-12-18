@@ -317,3 +317,4 @@ table.table { width: 100%; border-collapse: collapse; font-size: 13px; }
   body.printing-modal .overlay { position: static; background: none; padding: 0; display: block; }
   body.printing-modal .modal { border: 0; box-shadow: none; max-width: none; }
 }
+.field > span { font-size: 12px; font-weight: 600; color: var(--text-2); }

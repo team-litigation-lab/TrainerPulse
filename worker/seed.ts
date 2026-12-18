@@ -1,15 +1,15 @@
-import { db, insert, setSetting, TABLES } from './db.ts';
+import { lit, SCHEMA_VERSION, TABLES, todayIn, type Row, type Store, DDL } from './db.ts';
 
+/**
+ * Sample data. Rows are collected in memory with explicit ids, then written as a handful of
+ * multi-row INSERTs in one D1 batch. All dates are relative to "today" in the team's time zone.
+ */
+let BASE = 0;
 const pad = (n: number) => String(n).padStart(2, '0');
-const iso = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-const day = (offset: number) => {
-  const d = new Date();
-  d.setHours(12, 0, 0, 0);
-  d.setDate(d.getDate() + offset);
-  return d;
-};
+const iso = (d: Date) => `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
+const day = (offset: number) => new Date(BASE + offset * 86400000);
 const D = (offset: number) => iso(day(offset));
-const isWeekend = (d: Date) => d.getDay() === 0 || d.getDay() === 6;
+const isWeekend = (d: Date) => d.getUTCDay() === 0 || d.getUTCDay() === 6;
 /** The last `n` weekdays ending at (and including) `endOffset` days from today. */
 function weekdaysBack(endOffset: number, n: number): string[] {
   const out: string[] = [];
@@ -18,25 +18,58 @@ function weekdaysBack(endOffset: number, n: number): string[] {
 }
 const stamp = (offsetMinutes: number) => new Date(Date.now() - offsetMinutes * 60000).toISOString();
 
-export function isSeeded(): boolean {
-  return (db.prepare('SELECT COUNT(*) AS n FROM trainers').get() as any).n > 0;
+let rows: Record<string, Row[]> = {};
+let settingsOut: Record<string, string> = {};
+function insert(table: string, data: Row): Row {
+  const list = (rows[table] ||= []);
+  const row = { id: list.length + 1, ...data };
+  list.push(row);
+  return row;
 }
+const setSetting = (k: string, v: string) => { settingsOut[k] = v; };
 
-export function resetAll(): void {
-  db.exec('PRAGMA foreign_keys = OFF;');
-  for (const t of [...TABLES, 'system_settings']) db.exec(`DELETE FROM ${t}; DELETE FROM sqlite_sequence WHERE name='${t}';`);
-  db.exec('PRAGMA foreign_keys = ON;');
-}
+const ddlStatements = () => DDL.split(';').map((x) => x.trim()).filter(Boolean);
 
-export function seed(): void {
-  db.exec('BEGIN');
+/** Creates the schema if needed and loads the sample data when the database is empty. */
+export async function ensureSchema(store: Store, tz?: string): Promise<void> {
+  const db = store.db;
   try {
-    run();
-    db.exec('COMMIT');
-  } catch (e) {
-    db.exec('ROLLBACK');
-    throw e;
+    const v = await db.prepare("SELECT value FROM system_settings WHERE key = 'schema_version'").first<Row>();
+    if (v?.value === SCHEMA_VERSION) return;
+  } catch { /* first run: no tables yet */ }
+  await db.batch(ddlStatements().map((x) => db.prepare(x)));
+  const n = await db.prepare('SELECT COUNT(*) AS n FROM trainers').first<Row>();
+  if (!n?.n) await seed(store, tz);
+  await store.setSetting('schema_version', SCHEMA_VERSION);
+}
+
+export async function seed(store: Store, tz?: string): Promise<void> {
+  BASE = Date.parse(`${todayIn(tz)}T12:00:00Z`);
+  rows = {};
+  settingsOut = {};
+  run();
+  const stmts: D1PreparedStatement[] = [];
+  for (const table of TABLES) {
+    // group rows that share the same columns so every INSERT is rectangular and column defaults still apply
+    const groups = new Map<string, Row[]>();
+    for (const r of rows[table] || []) {
+      const k = Object.keys(r).join(',');
+      groups.set(k, [...(groups.get(k) || []), r]);
+    }
+    for (const [cols, list] of groups)
+      for (let i = 0; i < list.length; i += 100)
+        stmts.push(store.db.prepare(`INSERT INTO ${table} (${cols}) VALUES ${list.slice(i, i + 100).map((r) => `(${Object.values(r).map(lit).join(',')})`).join(',')}`));
   }
+  stmts.push(store.db.prepare(`INSERT OR REPLACE INTO system_settings (key, value) VALUES ${Object.entries(settingsOut).map(([k, v]) => `(${lit(k)},${lit(v)})`).join(',')}`));
+  await store.db.batch(stmts);
+}
+
+/** Wipes every table and loads fresh sample data (local development only). */
+export async function resetAll(store: Store, tz?: string): Promise<void> {
+  await store.db.batch([...TABLES, 'system_settings', 'sessions'].reverse().map((t) => store.db.prepare(`DELETE FROM ${t}`)));
+  await store.db.prepare('DELETE FROM sqlite_sequence').run().catch(() => {});
+  await seed(store, tz);
+  await store.setSetting('schema_version', SCHEMA_VERSION);
 }
 
 function run(): void {
@@ -133,15 +166,23 @@ function run(): void {
   T.forEach(([ci, name], i) => {
     const def = cohortDefs[ci];
     const dates = weekdaysBack(def.status === 'Active' ? 0 : def.end, 10);
-    dates.forEach((date, idx) =>
+    dates.forEach((date, idx) => {
+      // A few recent days with no Discord time stamp and no status yet, so trainers see what needs a status.
+      if (def.status === 'Active' && idx >= dates.length - 2 && (i + idx) % 7 === 3) return;
+      const status = pattern(name, idx, dates.length, i);
+      const sec = pad((idx * 17 + i * 7) % 60);
+      const time_in = status === 'Present' ? `07:${pad(40 + ((idx + i) % 19))}:${sec}` : status === 'Late' ? `08:${pad(6 + ((idx * 3 + i) % 40))}:${sec}` : null;
       insert('attendance_records', {
         trainee_id: trainees[i],
         date,
-        status: pattern(name, idx, dates.length, i),
+        status,
+        org_status: status === 'Absent' ? ['NCNS', 'Sick Leave', 'Absent with Notif', 'RL'][(idx + i) % 4] : status === 'Late' ? (idx % 2 ? 'Late with Notif' : 'Late') : status === 'Present' ? 'Present' : null,
+        time_in,
+        time_out: time_in ? `17:${pad((idx * 11 + i) % 60)}:${sec}` : null,
         logged_by_trainer_id: def.lead,
-        source: idx % 4 === 0 ? 'portal' : 'manual',
-      }),
-    );
+        source: time_in && idx % 4 === 0 ? 'discord' : 'manual',
+      });
+    });
   });
 
   // ---- Coaching logs --------------------------------------------------------
@@ -234,11 +275,10 @@ function run(): void {
   );
 
   // ---- Department costs (last 12 months) ------------------------------------
-  const now = new Date();
   for (let m = 11; m >= 0; m--) {
-    const d = new Date(now.getFullYear(), now.getMonth() - m, 15);
-    const month_year = `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
-    const mid = iso(d);
+    const b = new Date(BASE);
+    const d = new Date(Date.UTC(b.getUTCFullYear(), b.getUTCMonth() - m, 15));
+    const month_year = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}`;
     const ci = cohortDefs.findIndex((c) => D(c.start).slice(0, 7) <= month_year && D(c.end).slice(0, 7) >= month_year);
     const active = ci >= 0;
     const k = 11 - m;
@@ -248,7 +288,6 @@ function run(): void {
       ['Trainee Stipends', active ? `Stipends — ${cohortDefs[ci].name}` : 'No active batch this month', active ? 3600 : 0, active ? 3350 + ((k * 53) % 420) : 0],
       ['Training Materials', 'Curriculum updates, assessments, headsets', 650, 480 + ((k * 71) % 310)],
     ];
-    void mid;
     rows.filter((r) => r[2] || r[3]).forEach(([category, description, budgeted_amount, actual_amount]) =>
       insert('dept_costs', { cohort_id: active ? cohorts[ci] : null, month_year, category, description, budgeted_amount, actual_amount, created_by_id: matt }),
     );
@@ -275,7 +314,7 @@ function run(): void {
   for (let off = -4; off <= 7; off++) {
     const d = day(off);
     if (isWeekend(d) && off !== 0 && off !== 1) continue;
-    const dow = d.getDay();
+    const dow = d.getUTCDay();
     ev(matt, off, 'Morning Huddle', 'Team Meeting', '08:30', '09:00', 'Daily calibration: What\'s New / What\'s Up / Tomorrow');
     ev(mitch, off, 'Morning Huddle', 'Team Meeting', '08:30', '09:00');
     ev(lei, off, 'Morning Huddle', 'Team Meeting', '08:30', '09:00');
@@ -370,7 +409,7 @@ function run(): void {
   const settings: Record<string, string> = {
     portal_base_url: 'https://portal.trainerpulse.example',
     portal_api_token: 'tp_mock_4f9a2c7e81d04b6c',
-    portal_webhook_secret: 'whsec_mock_c21b7d90e5',
+    portal_webhook_secret: '' /* inbound webhooks stay off until a real secret is saved */,
     sso_enabled: '1',
     portal_connected: '1',
     feedback_form_url: FORM_URL,
@@ -383,6 +422,12 @@ function run(): void {
     sync_out_deployment: '1',
     sync_out_action_plans: '1',
     sync_out_resources: '1',
+    // Discord attendance sheet
+    attendance_tz: 'America/New_York',
+    late_after: '08:00',
+    no_stamp_after: '10:00',
+    discord_sheet_key: '',
+    discord_since: D(-9),
   };
   for (const [k, v] of Object.entries(settings)) setSetting(k, v);
 }

@@ -1,14 +1,19 @@
-import { DatabaseSync } from 'node:sqlite';
-import fs from 'node:fs';
-import path from 'node:path';
+/** Data layer for Cloudflare D1: schema, column whitelist and small async CRUD helpers. */
+export interface Env {
+  DB: D1Database;
+  ASSETS: Fetcher;
+  PORTAL_URL?: string;
+  PORTAL_API_MODE?: string;
+  PORTAL_BASE_URL?: string;
+  PORTAL_API_TOKEN?: string;
+  PORTAL_WEBHOOK_SECRET?: string;
+  APP_TZ?: string;
+  AUTH_DISABLED?: string;
+}
+export type Row = Record<string, any>;
 
-const DB_PATH = process.env.DB_PATH || path.resolve('data', 'trainerpulse.db');
-fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
-
-export const db = new DatabaseSync(DB_PATH);
-db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
-
-const DDL = `
+export const SCHEMA_VERSION = '1';
+export const DDL = `
 CREATE TABLE IF NOT EXISTS trainers (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   external_portal_id TEXT,
@@ -53,13 +58,17 @@ CREATE TABLE IF NOT EXISTS trainees (
   assessment_score REAL,
   mock_score REAL,
   qa_score REAL,
-  last_synced_at TEXT
+  last_synced_at TEXT,
+  discord_name TEXT
 );
 CREATE TABLE IF NOT EXISTS attendance_records (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   trainee_id INTEGER NOT NULL REFERENCES trainees(id) ON DELETE CASCADE,
   date TEXT NOT NULL,
   status TEXT NOT NULL,
+  org_status TEXT,
+  time_in TEXT,
+  time_out TEXT,
   notes TEXT,
   logged_by_trainer_id INTEGER REFERENCES trainers(id) ON DELETE SET NULL,
   source TEXT DEFAULT 'manual',
@@ -218,69 +227,104 @@ CREATE TABLE IF NOT EXISTS system_settings (
   key TEXT NOT NULL UNIQUE,
   value TEXT
 );
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash TEXT PRIMARY KEY,
+  name TEXT,
+  portal_uid TEXT,
+  expires_at INTEGER NOT NULL
+);
 `;
 
-db.exec(DDL);
-
-/** Tables exposed through the generic CRUD API (system_settings is handled separately). */
+/** Tables exposed through the generic CRUD API (system_settings and sessions are handled separately). */
 export const TABLES = [
   'trainers', 'daily_pulse_updates', 'cohorts', 'trainees', 'attendance_records', 'coaching_logs',
   'trainee_action_plans', 'action_plan_milestones', 'competency_scores', 'dept_costs', 'feedback_logs',
   'tasks', 'schedule_events', 'personal_goals', 'personal_reminders', 'resources',
   'resource_acknowledgments', 'portal_sync_logs', 'trainee_flags',
 ] as const;
-export type TableName = (typeof TABLES)[number];
 
-type ColumnInfo = { name: string; notnull: number; dflt_value: string | null; pk: number };
-export const COLUMNS: Record<string, ColumnInfo[]> = {};
-for (const t of TABLES) COLUMNS[t] = db.prepare(`PRAGMA table_info(${t})`).all() as unknown as ColumnInfo[];
+// Column whitelist, read from the DDL itself so there is one source of truth.
+type Col = { name: string; required: boolean };
+export const COLUMNS: Record<string, Col[]> = {};
+for (const m of DDL.matchAll(/CREATE TABLE IF NOT EXISTS (\w+) \(([\s\S]*?)\n\);/g)) {
+  COLUMNS[m[1]] = m[2].split('\n').map((l) => l.trim()).filter((l) => /^[a-z_]+ (INTEGER|TEXT|REAL)/.test(l)).map((l) => ({
+    name: l.split(' ')[0],
+    required: /NOT NULL/.test(l) && !/DEFAULT|PRIMARY KEY/.test(l),
+  }));
+}
 
-type Row = Record<string, any>;
+export class HttpError extends Error {
+  constructor(public status: number, message: string, public extra: Row = {}) {
+    super(message);
+  }
+}
+
 const clean = (v: any) => (v === undefined ? null : typeof v === 'boolean' ? (v ? 1 : 0) : v === '' ? null : v);
-
 function pick(table: string, data: Row): Row {
   const out: Row = {};
   for (const c of COLUMNS[table]) if (c.name !== 'id' && c.name in data) out[c.name] = clean(data[c.name]);
   return out;
 }
+export const lit = (v: any) => (v === null || v === undefined ? 'NULL' : typeof v === 'number' ? String(v) : typeof v === 'boolean' ? (v ? '1' : '0') : `'${String(v).replace(/'/g, "''")}'`);
 
-export const all = (table: string): Row[] => db.prepare(`SELECT * FROM ${table} ORDER BY id`).all() as Row[];
-export const get = (table: string, id: number): Row | undefined =>
-  db.prepare(`SELECT * FROM ${table} WHERE id = ?`).get(id) as Row | undefined;
+export class Store {
+  constructor(public db: D1Database) {}
 
-export function insert(table: string, data: Row): Row {
-  const row = pick(table, data);
-  const missing = COLUMNS[table].filter((c) => c.notnull && !c.pk && c.dflt_value === null && (row[c.name] === null || row[c.name] === undefined));
-  if (missing.length) throw new HttpError(400, `Missing required field(s): ${missing.map((c) => c.name).join(', ')}`);
-  const keys = Object.keys(row);
-  const info = db.prepare(`INSERT INTO ${table} (${keys.join(',')}) VALUES (${keys.map(() => '?').join(',')})`).run(...keys.map((k) => row[k]));
-  return get(table, Number(info.lastInsertRowid))!;
-}
+  async all(table: string): Promise<Row[]> {
+    return (await this.db.prepare(`SELECT * FROM ${table} ORDER BY id`).all()).results as Row[];
+  }
+  /** Reads several tables in one round trip. */
+  async tables(names: readonly string[]): Promise<Record<string, Row[]>> {
+    const res = await this.db.batch(names.map((t) => this.db.prepare(`SELECT * FROM ${t} ORDER BY id`)));
+    return Object.fromEntries(names.map((t, i) => [t, res[i].results as Row[]]));
+  }
+  get(table: string, id: number): Promise<Row | null> {
+    return this.db.prepare(`SELECT * FROM ${table} WHERE id = ?`).bind(id).first<Row>();
+  }
+  insertStmt(table: string, data: Row): D1PreparedStatement {
+    const row = pick(table, data);
+    const missing = COLUMNS[table].filter((c) => c.required && (row[c.name] === null || row[c.name] === undefined));
+    if (missing.length) throw new HttpError(400, `Missing required field(s): ${missing.map((c) => c.name).join(', ')}`);
+    const keys = Object.keys(row);
+    return this.db.prepare(`INSERT INTO ${table} (${keys.join(',')}) VALUES (${keys.map(() => '?').join(',')}) RETURNING *`).bind(...keys.map((k) => row[k]));
+  }
+  updateStmt(table: string, id: number, data: Row): D1PreparedStatement | null {
+    const row = pick(table, data);
+    const keys = Object.keys(row);
+    if (!keys.length) return null;
+    return this.db.prepare(`UPDATE ${table} SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ? RETURNING *`).bind(...keys.map((k) => row[k]), id);
+  }
+  async insert(table: string, data: Row): Promise<Row> {
+    return (await this.insertStmt(table, data).first<Row>())!;
+  }
+  async update(table: string, id: number, data: Row): Promise<Row> {
+    const stmt = this.updateStmt(table, id, data);
+    const row = stmt ? await stmt.first<Row>() : await this.get(table, id);
+    if (!row) throw new HttpError(404, 'Record not found');
+    return row;
+  }
+  async remove(table: string, id: number): Promise<void> {
+    await this.db.prepare(`DELETE FROM ${table} WHERE id = ?`).bind(id).run();
+  }
+  async batch(stmts: (D1PreparedStatement | null)[]): Promise<void> {
+    const list = stmts.filter(Boolean) as D1PreparedStatement[];
+    if (list.length) await this.db.batch(list);
+  }
 
-export function update(table: string, id: number, data: Row): Row {
-  const row = pick(table, data);
-  const keys = Object.keys(row);
-  if (!get(table, id)) throw new HttpError(404, 'Record not found');
-  if (keys.length) db.prepare(`UPDATE ${table} SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).run(...keys.map((k) => row[k]), id);
-  return get(table, id)!;
-}
-
-export function remove(table: string, id: number): void {
-  db.prepare(`DELETE FROM ${table} WHERE id = ?`).run(id);
-}
-
-export class HttpError extends Error {
-  constructor(public status: number, message: string) {
-    super(message);
+  async getSettings(): Promise<Record<string, string>> {
+    const out: Record<string, string> = {};
+    for (const r of (await this.db.prepare('SELECT key, value FROM system_settings').all()).results as Row[]) out[r.key] = r.value ?? '';
+    return out;
+  }
+  settingStmt(key: string, value: string): D1PreparedStatement {
+    return this.db.prepare('INSERT INTO system_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').bind(key, value);
+  }
+  async setSetting(key: string, value: string): Promise<void> {
+    await this.settingStmt(key, value).run();
   }
 }
 
-// ---- settings helpers -------------------------------------------------------
-export function getSettings(): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const r of db.prepare('SELECT key, value FROM system_settings').all() as Row[]) out[r.key] = r.value ?? '';
-  return out;
-}
-export function setSetting(key: string, value: string): void {
-  db.prepare('INSERT INTO system_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, value);
+/** Today's date (YYYY-MM-DD) in the team's time zone — Workers run in UTC. */
+export function todayIn(tz = 'Asia/Manila'): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 }

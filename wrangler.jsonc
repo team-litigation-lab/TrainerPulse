@@ -1,0 +1,25 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "trainerpulse",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "observability": { "enabled": true },
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    // The Worker answers the API and the Portal sign-in hand-off (/?ticket=...); everything else is served from ./dist.
+    "run_worker_first": ["/", "/api/*"]
+  },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "trainerpulse", "database_id": "59dad956-a911-4577-b947-cc06dd7d4292" }
+  ],
+  "vars": {
+    // The LSH Portal that signs trainers in.
+    "PORTAL_URL": "https://cm-training-activity.pages.dev",
+    // "mock" simulates the trainee portal; "live" calls the REST API configured in Portal Sync & Settings.
+    "PORTAL_API_MODE": "mock",
+    "APP_TZ": "Asia/Manila"
+  }
+}

@@ -1,0 +1,160 @@
+/**
+ * Attendance rules shared by the app and the Worker: the org attendance sheet's statuses, and reading
+ * time stamps from the Discord attendance sheet (trainees only).
+ */
+
+/** The org attendance sheet's Status dropdown, grouped under TrainerPulse's four statuses. */
+export const ORG_STATUSES: Record<string, string[]> = {
+  Present: ['Present', 'Early Out - POC Approved', 'Undertime - POC Approved', 'Undertime - No Approval'],
+  Late: ['Late', 'Late with Notif'],
+  Absent: ['NCNS', 'Sick Leave', 'RL', 'EOP', 'Absent with Notif'],
+  Excused: [],
+};
+export const ABSENCE_REASONS = ORG_STATUSES.Absent;
+/** TrainerPulse status for an org sheet status. */
+export const statusOfOrg = (org: string): string | null => Object.keys(ORG_STATUSES).find((k) => ORG_STATUSES[k].includes(org)) || null;
+/** Short code shown in an attendance cell. */
+export const ABSENCE_CODE: Record<string, string> = { NCNS: 'NC', 'Sick Leave': 'SL', RL: 'RL', EOP: 'EO', 'Absent with Notif': 'AN' };
+
+// ---- Discord sheet ------------------------------------------------------------------------------
+/** One row as read from the Discord sheet: who, when (the cell exactly as written), and optionally the message and role. */
+export type SheetRow = { name: string; timestamp: string; text?: string; role?: string };
+export type Stamp = { date: string; time: string };
+
+const pad = (n: number) => String(n).padStart(2, '0');
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+
+/** Wall-clock date and time (to the second) in `tz` for an instant. */
+function inZone(ms: number, tz: string): Stamp {
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat('en-US', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
+      .formatToParts(new Date(ms)).map((x) => [x.type, x.value]),
+  );
+  return { date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}:${p.second}` };
+}
+
+/**
+ * Reads a time stamp cell. A stamp with a zone (ISO "…Z" / "+08:00", or a Unix time) is converted to `tz`;
+ * a stamp without one ("12/18/2026 8:02:15 AM", "2026-12-18 08:02:15", "Dec 18, 2026 8:02 AM") is taken as written.
+ * Returns null when the cell is not a time stamp.
+ */
+export function parseStamp(raw: string, tz = 'America/New_York'): Stamp | null {
+  const s = String(raw ?? '').trim();
+  if (!s) return null;
+  if (/^\d{10}(\d{3})?$/.test(s)) return inZone(s.length === 10 ? Number(s) * 1000 : Number(s), tz);
+  if (/^\d{4}-\d{2}-\d{2}T\d{1,2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/i.test(s)) {
+    const ms = Date.parse(s);
+    return Number.isNaN(ms) ? null : inZone(ms, tz);
+  }
+  const time = (h: string, m: string, sec: string | undefined, ap: string | undefined): string | null => {
+    let hh = Number(h);
+    const mm = Number(m), ss = Number(sec || 0);
+    if (mm > 59 || ss > 59) return null;
+    if (ap) {
+      if (hh < 1 || hh > 12) return null;
+      hh = (hh % 12) + (/p/i.test(ap) ? 12 : 0);
+    } else if (hh > 23) return null;
+    return `${pad(hh)}:${pad(mm)}:${pad(ss)}`;
+  };
+  const T = String.raw`(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?\s*([AaPp]\.?[Mm]\.?)?`;
+  const date = (y: number, mo: number, d: number) => (mo >= 1 && mo <= 12 && d >= 1 && d <= 31 ? `${y}-${pad(mo)}-${pad(d)}` : null);
+  const year = (y: string) => (y.length === 2 ? 2000 + Number(y) : Number(y));
+  let m = new RegExp(String.raw`^(\d{4})-(\d{1,2})-(\d{1,2})[ T]${T}$`).exec(s);
+  if (m) { const d = date(Number(m[1]), Number(m[2]), Number(m[3])), t = time(m[4], m[5], m[6], m[7]); return d && t ? { date: d, time: t } : null; }
+  m = new RegExp(String.raw`^(\d{1,2})/(\d{1,2})/(\d{2}|\d{4}),?\s+${T}$`).exec(s); // US month/day/year, as Google Sheets writes it
+  if (m) { const d = date(year(m[3]), Number(m[1]), Number(m[2])), t = time(m[4], m[5], m[6], m[7]); return d && t ? { date: d, time: t } : null; }
+  m = new RegExp(String.raw`^(?:[A-Za-z]+,?\s+)?([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2}),?\s+(\d{4})(?:\s+at)?,?\s+${T}$`).exec(s); // Dec 18, 2026 8:02 AM
+  if (m && MONTHS.includes(m[1].toLowerCase())) { const d = date(Number(m[3]), MONTHS.indexOf(m[1].toLowerCase()) + 1, Number(m[2])), t = time(m[4], m[5], m[6], m[7]); return d && t ? { date: d, time: t } : null; }
+  m = new RegExp(String.raw`^(\d{1,2})[ -]([A-Za-z]{3})[a-z]*[ -](\d{2}|\d{4}),?\s+${T}$`).exec(s); // 18-Dec-2026 08:02
+  if (m && MONTHS.includes(m[2].toLowerCase())) { const d = date(year(m[3]), MONTHS.indexOf(m[2].toLowerCase()) + 1, Number(m[1])), t = time(m[4], m[5], m[6], m[7]); return d && t ? { date: d, time: t } : null; }
+  return null;
+}
+
+/** Lowercase letters and spaces only, so "Juan Dela Cruz | Batch 12 🎧" and "juan.delacruz" compare by their words. */
+const words = (s: string) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[|(\[{].*$/, '').replace(/[^a-z]+/g, ' ').trim();
+const squash = (s: string) => words(s).replace(/ /g, '');
+
+/**
+ * Finds the trainee a Discord name belongs to: their Discord name first (set on the trainee), then their full
+ * name, then first + last name both in the Discord name. Anyone else (trainers, staff) is not a trainee: null.
+ */
+export function matchTrainee<T extends { id: number; full_name: string; discord_name?: string | null }>(name: string, trainees: T[]): T | null {
+  const n = squash(name);
+  if (!n) return null;
+  const raw = String(name).trim().toLowerCase();
+  const byHandle = trainees.find((t) => t.discord_name && (String(t.discord_name).trim().toLowerCase() === raw || squash(t.discord_name) === n));
+  if (byHandle) return byHandle;
+  const full = trainees.filter((t) => squash(t.full_name) === n);
+  if (full.length === 1) return full[0];
+  const w = new Set(words(name).split(' '));
+  const both = trainees.filter((t) => {
+    const parts = words(t.full_name).split(' ').filter(Boolean);
+    return parts.length >= 2 && w.has(parts[0]) && w.has(parts[parts.length - 1]);
+  });
+  return both.length === 1 ? both[0] : null;
+}
+
+const OUT = /\b(log(ged)?[ -]?out|logging off|sign(ed|ing)?[ -]?off|clock(ed|ing)?[ -]?out|time[ -]?out|eod|end of (shift|day)|out\b|offline|bye)/i;
+const IN = /\b(log(ged)?[ -]?in|sign(ed|ing)?[ -]?in|clock(ed|ing)?[ -]?in|time[ -]?in|online|present|in\b|good (morning|afternoon|evening))/i;
+
+export type DayStamp = { trainee_id: number; date: string; time_in: string | null; time_out: string | null };
+export type Extracted = {
+  days: DayStamp[];
+  /** Rows of trainees that were used. */
+  used: number;
+  /** Names that are not trainees in TrainerPulse (staff, or a trainee whose Discord name is not set yet), with row counts. */
+  skipped: { name: string; rows: number }[];
+  /** Rows whose time stamp could not be read. */
+  unreadable: number;
+  /** Rows left out because the role column says they are not trainees. */
+  notTrainees: number;
+};
+
+/**
+ * Turns Discord sheet rows into one Time In / Time Out per trainee per day, trainees only.
+ * Time In is the day's first stamp (or first "log in" message), Time Out the last "log out" message,
+ * or the day's last stamp when messages don't say.
+ */
+export function extractStamps<T extends { id: number; full_name: string; discord_name?: string | null }>(rows: SheetRow[], trainees: T[], tz?: string): Extracted {
+  const skipped = new Map<string, number>();
+  const per = new Map<string, { trainee_id: number; date: string; all: string[]; ins: string[]; outs: string[] }>();
+  let used = 0, unreadable = 0, notTrainees = 0;
+  const cache = new Map<string, T | null>();
+  for (const r of rows) {
+    if (!r || !String(r.name || '').trim()) continue;
+    if (r.role !== undefined && String(r.role).trim() && !/trainee/i.test(String(r.role))) { notTrainees++; continue; }
+    const key = String(r.name).trim();
+    if (!cache.has(key)) cache.set(key, matchTrainee(key, trainees));
+    const t = cache.get(key);
+    if (!t) { skipped.set(key, (skipped.get(key) || 0) + 1); continue; }
+    const st = parseStamp(r.timestamp, tz);
+    if (!st) { unreadable++; continue; }
+    used++;
+    const k = `${t.id}|${st.date}`;
+    const d = per.get(k) || { trainee_id: t.id, date: st.date, all: [], ins: [], outs: [] };
+    d.all.push(st.time);
+    const text = String(r.text || '');
+    if (OUT.test(text)) d.outs.push(st.time);
+    else if (IN.test(text)) d.ins.push(st.time);
+    per.set(k, d);
+  }
+  const days: DayStamp[] = [...per.values()].map((d) => {
+    const all = d.all.sort(), ins = d.ins.sort(), outs = d.outs.sort();
+    const time_in = ins[0] || all[0];
+    const time_out = outs.length ? outs[outs.length - 1] : all.length > 1 && all[all.length - 1] !== time_in ? all[all.length - 1] : null;
+    return { trainee_id: d.trainee_id, date: d.date, time_in, time_out: time_out && time_out > time_in ? time_out : null };
+  });
+  return { days, used, unreadable, notTrainees, skipped: [...skipped].map(([name, n]) => ({ name, rows: n })).sort((a, b) => b.rows - a.rows) };
+}
+
+/** Status for a day with a Time In: Late after the "late after" time (HH:MM, optional), else Present. */
+export const statusForTimeIn = (timeIn: string, lateAfter?: string) =>
+  lateAfter && /^\d{2}:\d{2}$/.test(lateAfter) && timeIn.slice(0, 5) > lateAfter ? 'Late' : 'Present';
+
+/** "08:02:15" → "8:02:15 AM" */
+export function fmtClock(t?: string | null): string {
+  const m = /^(\d{2}):(\d{2})(?::(\d{2}))?/.exec(String(t || ''));
+  if (!m) return '';
+  const h = Number(m[1]);
+  return `${h % 12 || 12}:${m[2]}${m[3] ? `:${m[3]}` : ''} ${h < 12 ? 'AM' : 'PM'}`;
+}
