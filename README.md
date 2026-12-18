@@ -9,7 +9,7 @@ Design philosophy: **Pulse → Drill Down → Act → Report → Sync.**
 TrainerPulse runs on **Cloudflare Workers** with a **D1** database: https://trainerpulse.legalsupporthelp.workers.dev
 
 - The Worker (`worker/index.ts`) serves the JSON API and the built client (`dist/`).
-- **One team password, no accounts.** Anyone on the team enters the shared team password once per device; the device then stays signed in until someone signs it out (*Portal Sync & Settings → Team access*, which lists every signed-in device) or the team password changes. Signing devices out and changing the password both need the team password. The password is stored only as a PBKDF2 hash; 10 wrong tries from one network address lock it out for 15 minutes. Who's who is picked with *Viewing as* in the sidebar.
+- **One team password, no accounts.** Anyone on the team enters the shared team password once per device; the device then stays signed in until someone signs it out (*Portal Sync & Settings → Team access*, which lists every signed-in device) or the team password changes. Signing devices out and changing the team password both need the **Lead PIN** (8–12 digits), which only the Leads hold; it can be changed there too. The password is stored only as a PBKDF2 hash; 10 wrong tries from one network address lock it out for 15 minutes. Who's who is picked with *Viewing as* in the sidebar.
 - On the first request the Worker creates the tables with just the four trainers (Matt, Mitch, Lei, Mikee) and no other data. Locally, `POST /api/dev/reset` (with `AUTH_DISABLED=1`) loads a full sample data set for trying things out.
 - Pushing to `main` redeploys (Cloudflare Workers Builds). To deploy by hand: `npm run deploy`.
 

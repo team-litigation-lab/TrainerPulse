@@ -8,7 +8,7 @@ import { ensureSchema, resetAll } from './seed.ts';
 import { getPortalApi, getPortalConfig, getPortalMode } from './services/portalApi.ts';
 import { importDiscordRows } from './discord.ts';
 import { applyAssessments, applyAttendance, applyFeedback, applyTrainees, runSync } from './services/sync.ts';
-import { changeTeamPassword, cookieOf, enter, hex, listDevices, revoke, same, sessionOf, setCookie, sha256 } from './auth.ts';
+import { changeLeadPin, changeTeamPassword, cookieOf, enter, hex, listDevices, revoke, same, sessionOf, setCookie, sha256 } from './auth.ts';
 
 const SECRET_KEYS = ['portal_api_token', 'portal_webhook_secret', 'discord_sheet_key'];
 
@@ -26,6 +26,7 @@ function publicSettings(env: Env, s: Record<string, string>) {
   }
   delete out.schema_version;
   delete out.team_password_hash;
+  delete out.lead_pin_hash;
   out.portal_api_mode = getPortalMode(env);
   return out;
 }
@@ -103,6 +104,7 @@ async function api(req: Request, env: Env, store: Store, path: string): Promise<
     await revoke(req, store, session, await body(req));
     return json(await listDevices(store, session));
   }
+  if (path === '/api/auth/lead-pin' && m === 'POST') { await changeLeadPin(req, store, await body(req)); return json({ ok: true }); }
   if (path === '/api/auth/team-password' && m === 'POST') return json({ ok: true }, 200, { 'Set-Cookie': await changeTeamPassword(req, store, await body(req)) });
   if (path === '/api/bootstrap' && m === 'GET') {
     // Renew the cookie on every visit so a signed-in device never runs out on its own.
@@ -113,7 +115,7 @@ async function api(req: Request, env: Env, store: Store, path: string): Promise<
   if (path === '/api/settings' && m === 'PUT') {
     const stmts: D1PreparedStatement[] = [];
     for (const [k, v] of Object.entries(await body(req))) {
-      if (!/^[a-z0-9_]+$/.test(k) || k.endsWith('_masked') || k === 'portal_api_mode' || k === 'schema_version' || k === 'team_password_hash') continue;
+      if (!/^[a-z0-9_]+$/.test(k) || k.endsWith('_masked') || k === 'portal_api_mode' || k === 'schema_version' || k === 'team_password_hash' || k === 'lead_pin_hash') continue;
       if (SECRET_KEYS.includes(k) && !v) continue; // blank secret = keep the stored one
       stmts.push(store.settingStmt(k, typeof v === 'boolean' ? (v ? '1' : '0') : String(v ?? '')));
     }

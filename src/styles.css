@@ -326,3 +326,58 @@ table.table { width: 100%; border-collapse: collapse; font-size: 16.5px; }
 .hub-tab { border: 1.5px solid var(--border-strong); border-bottom: 0; background: var(--surface-2); color: var(--text-2); padding: 10px 20px; border-radius: 8px 8px 0 0; font-weight: 700; font-size: 1.05em; display: inline-flex; align-items: center; gap: 8px; }
 .hub-tab.active { background: var(--head-bg, #1f2a44); border-color: var(--head-bg, #1f2a44); color: #fff; }
 .hub-tab .count { font-size: 13px; background: var(--bad); color: #fff; border-radius: 999px; padding: 0 7px; }
+
+/* ================= LSH branding (matches the LSH Nexus portal) =================
+   Navy chrome and gold accent buttons; the dashboard itself stays white. */
+:root {
+  --navy: #0f2148; --navy-mid: #132a5c; --navy-deep: #081226; --navy-lit: #1d3f86;
+  --orange: #f97316; --orange-deep: #c2410c;
+  --gold: linear-gradient(180deg, #fde7b0 0%, #f5c451 50%, #e0a43a 100%);
+  --accent: #1d3f86; --accent-soft: #e8eefb; --accent-text: #132a5c;
+  --text: #0f1a33;
+  --head-bg: #0f2148;
+}
+body { font-family: 'IBM Plex Sans', Arial, Helvetica, sans-serif; }
+
+/* sidebar: the navy ramp with the logo on a white plate */
+.sidebar { background: linear-gradient(180deg, #081226 0%, #0f2148 45%, #132a5c 100%); border-right: 0; color: #e6ebf5; }
+.brand { padding: 16px 14px; gap: 12px; border-bottom: 1px solid rgba(255,255,255,.08); position: relative; }
+.brand::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: linear-gradient(90deg, transparent 0%, #f97316 22%, #38bdf8 62%, transparent 100%); }
+.brand-plate { background: #fff; border-radius: 10px; padding: 5px 7px; display: grid; place-items: center; flex: none; box-shadow: 0 6px 18px -10px rgba(0,0,0,.6); }
+.brand-plate img { height: 46px; width: auto; display: block; }
+.brand-plate.gate img { height: 58px; }
+.brand-title { display: flex; flex-direction: column; line-height: 1.1; min-width: 0; }
+.brand-title .bt-top { font-size: 10.5px; letter-spacing: .08em; white-space: nowrap; text-transform: uppercase; color: #c9d3e8; font-weight: 600; }
+.brand-title .bt-main { font-size: 22px; font-weight: 800; letter-spacing: .02em; background: var(--gold); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.brand-title.dark .bt-top { color: var(--text-3); }
+.brand-title.dark .bt-main { background: none; color: var(--navy); }
+.sidebar .nav-item { color: #d5ddee; }
+.sidebar .nav-item:hover { background: rgba(255,255,255,.08); color: #fff; }
+.sidebar .nav-item.active { background: var(--gold); color: #0f2148; font-weight: 700; box-shadow: 0 6px 18px -10px rgba(245,196,81,.8); }
+.sidebar .nav-item .count { background: var(--orange); color: #fff; }
+.sidebar .nav-label { color: #8fa0c4; }
+.sidebar .nav-sub { border-left: 1px solid rgba(255,255,255,.14); margin-left: 16px; padding-left: 8px; }
+.sidebar-foot { border-top: 1px solid rgba(255,255,255,.1); color: #c9d3e8; }
+.sidebar-foot .faint, .sidebar-foot .small { color: #b4c0da !important; }
+.sidebar-foot .icon-btn { color: #d5ddee; }
+.sidebar-foot .icon-btn:hover { background: rgba(255,255,255,.1); color: #fff; }
+
+/* top bar stays white, with the brand edge light along the bottom */
+.topbar { background: #fff; border-bottom: 0; box-shadow: inset 0 -2px 0 #e3e8f2; position: relative; }
+.topbar::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: linear-gradient(90deg, #0f2148 0%, #1d3f86 55%, #f97316 100%); }
+
+/* buttons: gold primary with navy text, navy-outlined secondary */
+.btn-primary { background: var(--gold); border: 1px solid #d89b2f; color: #0f2148; font-weight: 700; }
+.btn-primary:hover { background: var(--gold); filter: brightness(1.04); }
+.btn { border-color: #c3cde0; color: var(--navy); }
+.btn:hover { border-color: var(--navy-lit); background: #f3f6fc; }
+
+/* table and card headers in brand navy */
+.table th { background: var(--navy); color: #fff; border-bottom: 0; }
+.card-head { border-bottom: 2px solid var(--navy); }
+.card-head h2 { color: var(--navy); }
+
+/* team password screen: navy page, white card (like the LSH admin login) */
+.gate-page { min-height: 100%; display: grid; place-items: center; padding: 24px; background: radial-gradient(circle at 70% 30%, #1d3f86 0%, #0f2148 40%, #081226 100%); }
+.gate-card { width: 100%; max-width: 420px; padding: 30px; border-radius: 18px; border: 0; box-shadow: 0 30px 60px -20px rgba(0,0,0,.6); position: relative; overflow: hidden; }
+.gate-card::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 4px; background: linear-gradient(90deg, #0f2148, #1d3f86, #f97316); }

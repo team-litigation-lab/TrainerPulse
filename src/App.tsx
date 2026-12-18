@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Activity, BarChart3, CalendarCheck, CalendarDays, CheckCircle2, ChevronDown, ClipboardList, Flag, Home as HomeIcon, Link2, Menu, MessageSquareText, Moon, Plus, RefreshCw, Search, Settings2, Sun, TriangleAlert, UserPlus, Users,
+  BarChart3, CalendarCheck, CalendarDays, CheckCircle2, ChevronDown, ClipboardList, Flag, Home as HomeIcon, Link2, Menu, MessageSquareText, Moon, Plus, RefreshCw, Search, Settings2, Sun, TriangleAlert, UserPlus, Users,
 } from 'lucide-react';
 import { StoreProvider, useStore, type Toast } from './store';
 import { FormHost } from './components/forms';
@@ -69,7 +69,8 @@ function Shell() {
     <div className="app">
       <aside className={`sidebar ${menu ? 'open' : ''}`}>
         <div className="brand">
-          <span className="brand-logo"><Activity size={18} strokeWidth={2.6} /></span> TrainerPulse
+          <span className="brand-plate"><img src="/lsh-logo.svg" alt="Legal Support Help" /></span>
+          <span className="brand-title"><span className="bt-top">Legal Support Help</span><span className="bt-main">TrainerPulse</span></span>
         </div>
         <nav className="nav">
           {NAV.map((n) => item(n, n[0] === '/trainees' ? openFlags : n[0] === '/attendance' ? missing : 0))}

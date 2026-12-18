@@ -3,7 +3,8 @@
  * - The team password is stored only as a PBKDF2-SHA256 hash (settings key team_password_hash).
  * - A device that enters it stays signed in until someone signs it out in Settings (or the password changes).
  *   The cookie is renewed on every visit, so it never runs out on its own.
- * - Signing devices out and changing the password need the team password again.
+ * - Signing devices out and changing the team password need the Lead PIN (settings key lead_pin_hash),
+ *   which only the Leads hold. The Lead PIN can be changed with the current Lead PIN.
  * - 10 wrong passwords from one network address lock that address out for 15 minutes.
  */
 import { HttpError, type Env, type Row, type Store } from './db.ts';
@@ -59,8 +60,12 @@ function deviceLabel(req: Request) {
   return `${browser} on ${os}`;
 }
 
-const storedHash = async (store: Store) =>
-  String((await store.db.prepare("SELECT value FROM system_settings WHERE key = 'team_password_hash'").first<Row>())?.value || '');
+type Secret = 'team_password_hash' | 'lead_pin_hash';
+const NAME: Record<Secret, string> = { team_password_hash: 'team password', lead_pin_hash: 'Lead PIN' };
+const storedHash = async (store: Store, key: Secret) =>
+  String((await store.db.prepare('SELECT value FROM system_settings WHERE key = ?').bind(key).first<Row>())?.value || '');
+const saveHash = async (store: Store, key: Secret, value: string) =>
+  store.db.prepare('INSERT INTO system_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').bind(key, await hashPassword(value));
 
 /** The session's token hash when this device has entered the team password, else ''. */
 export async function sessionOf(req: Request, env: Env, store: Store): Promise<string> {
@@ -84,10 +89,10 @@ async function newSession(req: Request, store: Store) {
   return { token, stmt };
 }
 
-/** Checks the team password with the per-address lockout. */
-async function verify(req: Request, store: Store, password: unknown) {
-  const stored = await storedHash(store);
-  if (!stored) throw new HttpError(503, 'The team password has not been set up yet.');
+/** Checks the team password or the Lead PIN, with the per-address lockout. */
+async function verify(req: Request, store: Store, password: unknown, key: Secret = 'team_password_hash') {
+  const stored = await storedHash(store, key);
+  if (!stored) throw new HttpError(503, `The ${NAME[key]} has not been set up yet.`);
   const ip = ipOf(req);
   const att = await store.db.prepare('SELECT * FROM login_attempts WHERE ip = ?').bind(ip).first<Row>();
   if (att?.locked_until && att.locked_until > now()) throw new HttpError(429, `Too many wrong passwords. Try again in ${Math.ceil((att.locked_until - now()) / 60)} minute(s).`);
@@ -96,7 +101,7 @@ async function verify(req: Request, store: Store, password: unknown) {
     const lock = fails >= MAX_FAILS;
     await store.db.prepare(`INSERT INTO login_attempts (ip, fails, locked_until) VALUES (?, ?, ?)
       ON CONFLICT(ip) DO UPDATE SET fails = excluded.fails, locked_until = excluded.locked_until`).bind(ip, lock ? 0 : fails, lock ? now() + LOCK_MIN * 60 : null).run();
-    throw new HttpError(401, 'That is not the team password.');
+    throw new HttpError(key === 'team_password_hash' ? 401 : 403, `That is not the ${NAME[key]}.`);
   }
   await store.db.prepare('DELETE FROM login_attempts WHERE ip = ?').bind(ip).run();
 }
@@ -114,25 +119,33 @@ export async function listDevices(store: Store, current: string) {
   return rows.map((r) => ({ id: String(r.token_hash).slice(0, 16), device: r.device, created_at: r.created_at, last_seen: r.last_seen, current: r.token_hash === current }));
 }
 
-/** Signs out one device (id from listDevices) or every other device ('others'); needs the team password. */
+/** Signs out one device (id from listDevices) or every other device ('others'); needs the Lead PIN. */
 export async function revoke(req: Request, store: Store, current: string, body: Row) {
-  await verify(req, store, body.password);
+  await verify(req, store, body.pin, 'lead_pin_hash');
   const which = String(body.device || '');
   if (which === 'others') await store.db.prepare('DELETE FROM team_sessions WHERE token_hash <> ?').bind(current).run();
   else if (/^[0-9a-f]{16}$/.test(which)) await store.db.prepare('DELETE FROM team_sessions WHERE substr(token_hash, 1, 16) = ?').bind(which).run();
   else throw new HttpError(400, 'Choose a device to sign out.');
 }
 
-/** New team password (needs the current one): every device is signed out except this one. */
+/** New team password (needs the Lead PIN): every device is signed out except this one. */
 export async function changeTeamPassword(req: Request, store: Store, body: Row): Promise<string> {
-  await verify(req, store, body.current);
+  await verify(req, store, body.pin, 'lead_pin_hash');
   const bad = passwordProblem(body.password);
   if (bad) throw new HttpError(400, bad);
   const { token, stmt } = await newSession(req, store);
   await store.db.batch([
-    store.db.prepare("INSERT INTO system_settings (key, value) VALUES ('team_password_hash', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(await hashPassword(String(body.password))),
+    await saveHash(store, 'team_password_hash', String(body.password)),
     store.db.prepare('DELETE FROM team_sessions'),
     stmt,
   ]);
   return setCookie(token);
+}
+
+/** New Lead PIN (needs the current one). */
+export async function changeLeadPin(req: Request, store: Store, body: Row) {
+  await verify(req, store, body.current, 'lead_pin_hash');
+  const pin = String(body.pin ?? '');
+  if (!/^\d{8,12}$/.test(pin)) throw new HttpError(400, 'The Lead PIN must be 8 to 12 digits.');
+  await (await saveHash(store, 'lead_pin_hash', pin)).run();
 }
