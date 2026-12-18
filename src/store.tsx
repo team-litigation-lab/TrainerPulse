@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { DB, Filters, Row } from './lib/metrics';
+import { ChangePassword, SignIn } from './pages/Auth';
 
 class ApiError extends Error {
   constructor(message: string, public status: number, public data: Row = {}) { super(message); }
@@ -52,11 +53,12 @@ const readRoute = () => window.location.hash.replace(/^#/, '') || '/home';
 export function StoreProvider({ children, toasts }: { children: ReactNode; toasts: (t: Toast[]) => ReactNode }) {
   const [db, setDb] = useState<DB | null>(null);
   const [error, setError] = useState('');
-  const [signin, setSignin] = useState('');
+  // 'signin' | 'setup' | 'must_change' | ''
+  const [gate, setGate] = useState('');
   const [toastList, setToasts] = useState<Toast[]>([]);
   const [filters, setF] = useState<Filters>({ cohortId: 'all', range: 'YTD', year: new Date().getFullYear(), from: '', to: '' });
   const [me, setMeState] = useState<number>(Number(localStorage.getItem('tp_me')) || 0);
-  const [theme, setTheme] = useState<'light' | 'dark'>((localStorage.getItem('tp_theme') as any) || (window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+  const [theme, setTheme] = useState<'light' | 'dark'>((localStorage.getItem('tp_theme_v2') as any) || 'light'); // white by default
   const [route, setRoute] = useState(readRoute());
   const [form, setForm] = useState<FormRequest>(null);
   const [traineeId, openTrainee] = useState<number | null>(null);
@@ -72,19 +74,16 @@ export function StoreProvider({ children, toasts }: { children: ReactNode; toast
 
   const refresh = useCallback(async () => {
     try {
-      const data = await http<DB & { me?: { name?: string } }>('GET', '/api/bootstrap');
+      const data = await http<DB & { me?: Row }>('GET', '/api/bootstrap');
       if (!Array.isArray(data?.trainers) || !data.settings) throw new Error('The server sent an incomplete workspace.');
-      // First visit on this device: start "Viewing as" on the trainer whose name matches the Portal sign-in.
-      const who = (data.me?.name || '').trim().toLowerCase();
-      if (who && !localStorage.getItem('tp_me')) {
-        const match = data.trainers.find((t) => t.is_active && (String(t.name).toLowerCase() === who || String(t.name).toLowerCase().split(' ')[0] === who.split(' ')[0]));
-        if (match) setMeState(match.id);
-      }
+      // First visit on this device: "Viewing as" starts on the signed-in trainer.
+      if (data.me?.trainer_id && !localStorage.getItem('tp_me')) setMeState(Number(data.me.trainer_id));
       setDb(data);
       setError('');
-      setSignin('');
+      setGate('');
     } catch (e: any) {
-      if (e?.status === 401 && e.data?.code === 'signin') setSignin(e.data.signin_url || '');
+      if (e?.status === 401 && e.data?.code === 'signin') setGate(e.data.setup_needed ? 'setup' : 'signin');
+      else if (e?.status === 403 && e.data?.code === 'must_change') setGate('must_change');
       setError(e.message);
     }
   }, []);
@@ -97,7 +96,7 @@ export function StoreProvider({ children, toasts }: { children: ReactNode; toast
   }, []);
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    localStorage.setItem('tp_theme', theme);
+    localStorage.setItem('tp_theme_v2', theme);
   }, [theme]);
 
   const patchTable = (table: string, fn: (rows: Row[]) => Row[]) => setDb((d) => (d ? ({ ...d, [table]: fn(d[table] || []) } as DB) : d));
@@ -105,7 +104,7 @@ export function StoreProvider({ children, toasts }: { children: ReactNode; toast
   const store = useMemo<Store | null>(() => {
     if (!db) return null;
     const fail = (e: any) => {
-      if (e?.status === 401 && e.data?.code === 'signin') { setSignin(e.data.signin_url || ''); setDb(null); return null; }
+      if (e?.status === 401 && e.data?.code === 'signin') { setGate('signin'); setDb(null); return null; }
       toast(e.message || 'Something went wrong', 'error');
       return null;
     };
@@ -186,21 +185,13 @@ export function StoreProvider({ children, toasts }: { children: ReactNode; toast
   }, [db, filters, me, theme, route, form, traineeId, planId, syncing, toast, refresh]);
 
   if (!store) {
-    const failed = new URLSearchParams(window.location.search).get('signin') === 'failed';
+    if (gate === 'signin' || gate === 'setup') return <SignIn setupNeeded={gate === 'setup'} onDone={() => { localStorage.removeItem('tp_me'); refresh(); }} />;
+    if (gate === 'must_change') return <ChangePassword forced onDone={refresh} />;
     return (
       <div style={{ display: 'grid', placeItems: 'center', height: '100%', padding: 24 }}>
         <div className="col" style={{ alignItems: 'center', textAlign: 'center', maxWidth: 420, gap: 12 }}>
           <strong style={{ fontSize: 20 }}>TrainerPulse</strong>
-          {signin ? (
-            <>
-              <span className="muted">
-                {failed
-                  ? 'That sign-in did not go through. TrainerPulse is for the training team only, and sign-in links expire after 5 minutes.'
-                  : 'TrainerPulse is for the training team. Sign in through the LSH Portal to open it.'}
-              </span>
-              <a className="btn btn-primary" style={{ textDecoration: "none" }} href={signin}>Sign in through the LSH Portal</a>
-            </>
-          ) : error ? (
+          {error ? (
             <>
               <span className="muted">Could not load TrainerPulse: {error}</span>
               <button className="btn" onClick={refresh}>Retry</button>

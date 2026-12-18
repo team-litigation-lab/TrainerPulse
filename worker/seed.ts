@@ -43,11 +43,19 @@ export async function ensureSchema(store: Store, tz?: string): Promise<void> {
   await store.setSetting('schema_version', SCHEMA_VERSION);
 }
 
-export async function seed(store: Store, tz?: string): Promise<void> {
+/**
+ * sample = false (a new live database): only the four trainers and the default settings.
+ * sample = true (local development reset): the full sample data set.
+ */
+export async function seed(store: Store, tz?: string, sample = false): Promise<void> {
   BASE = Date.parse(`${todayIn(tz)}T12:00:00Z`);
   rows = {};
   settingsOut = {};
   run();
+  if (!sample) {
+    rows = { trainers: rows.trainers.map((t) => ({ ...t, email: null, external_portal_id: null })) };
+    Object.assign(settingsOut, { discord_since: '', portal_connected: '0', portal_base_url: '', portal_api_token: '', feedback_form_url: '' });
+  }
   const stmts: D1PreparedStatement[] = [];
   for (const table of TABLES) {
     // group rows that share the same columns so every INSERT is rectangular and column defaults still apply
@@ -66,9 +74,9 @@ export async function seed(store: Store, tz?: string): Promise<void> {
 
 /** Wipes every table and loads fresh sample data (local development only). */
 export async function resetAll(store: Store, tz?: string): Promise<void> {
-  await store.db.batch([...TABLES, 'system_settings', 'sessions'].reverse().map((t) => store.db.prepare(`DELETE FROM ${t}`)));
+  await store.db.batch([...TABLES, 'system_settings', 'auth_sessions', 'accounts'].reverse().map((t) => store.db.prepare(`DELETE FROM ${t}`)));
   await store.db.prepare('DELETE FROM sqlite_sequence').run().catch(() => {});
-  await seed(store, tz);
+  await seed(store, tz, true);
   await store.setSetting('schema_version', SCHEMA_VERSION);
 }
 
@@ -410,7 +418,6 @@ function run(): void {
     portal_base_url: 'https://portal.trainerpulse.example',
     portal_api_token: 'tp_mock_4f9a2c7e81d04b6c',
     portal_webhook_secret: '' /* inbound webhooks stay off until a real secret is saved */,
-    sso_enabled: '1',
     portal_connected: '1',
     feedback_form_url: FORM_URL,
     passing_threshold: '80',

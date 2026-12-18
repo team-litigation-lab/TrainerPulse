@@ -1,3 +1,3 @@
-# Local development only (copy to .dev.vars). Turns off the Portal sign-in so `npm run dev` opens straight into the app.
+# Local development only (copy to .dev.vars). Turns off the sign-in so `npm run dev` opens straight into the app.
 # Never set this on the deployed Worker.
 AUTH_DISABLED=1

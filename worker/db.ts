@@ -2,7 +2,7 @@
 export interface Env {
   DB: D1Database;
   ASSETS: Fetcher;
-  PORTAL_URL?: string;
+  SETUP_CODE?: string;
   PORTAL_API_MODE?: string;
   PORTAL_BASE_URL?: string;
   PORTAL_API_TOKEN?: string;
@@ -12,7 +12,7 @@ export interface Env {
 }
 export type Row = Record<string, any>;
 
-export const SCHEMA_VERSION = '1';
+export const SCHEMA_VERSION = '2';
 export const DDL = `
 CREATE TABLE IF NOT EXISTS trainers (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -227,10 +227,23 @@ CREATE TABLE IF NOT EXISTS system_settings (
   key TEXT NOT NULL UNIQUE,
   value TEXT
 );
-CREATE TABLE IF NOT EXISTS sessions (
+CREATE TABLE IF NOT EXISTS accounts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  email TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  trainer_id INTEGER REFERENCES trainers(id) ON DELETE SET NULL,
+  role TEXT NOT NULL DEFAULT 'trainer',
+  password_hash TEXT NOT NULL,
+  must_change INTEGER DEFAULT 0,
+  is_active INTEGER DEFAULT 1,
+  failed_count INTEGER DEFAULT 0,
+  locked_until INTEGER,
+  last_login_at TEXT,
+  created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS auth_sessions (
   token_hash TEXT PRIMARY KEY,
-  name TEXT,
-  portal_uid TEXT,
+  account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
   expires_at INTEGER NOT NULL
 );
 `;

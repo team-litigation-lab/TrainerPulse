@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ArrowDownLeft, ArrowUpRight, KeyRound, PlugZap, RefreshCw, RotateCw, Save, ShieldCheck, Webhook } from 'lucide-react';
 import { useStore } from '../store';
 import { DiscordSheetCard } from './AttendanceDiscord';
+import { TeamLogins } from './Auth';
 import { Badge, Card, Empty, Switch } from '../components/ui';
 import { fmtStamp, relTime } from '../lib/util';
 
@@ -52,6 +53,7 @@ export default function Portal() {
         </div>
       </div>
 
+      <TeamLogins />
       <DiscordSheetCard />
 
       {!live && (
@@ -72,7 +74,7 @@ export default function Portal() {
             <div className="field"><label htmlFor="p-cur">Currency symbol</label><input id="p-cur" className="input" maxLength={4} value={form.currency_symbol} onChange={(e) => setForm({ ...form, currency_symbol: e.target.value })} /></div>
             {err && <div className="full" style={{ color: 'var(--bad)' }} role="alert">{err}</div>}
             <div className="full row between">
-              <label className="row"><Switch on={st.sso_enabled === '1'} label="SSO / Shared Login" onChange={(v) => s.saveSettings({ sso_enabled: v }, v ? 'Portal SSO enabled' : 'Portal SSO disabled')} /> <ShieldCheck size={14} /> SSO / Shared Login <span className="small faint">trainers sign in with their portal account</span></label>
+              <span />
               <button className="btn btn-primary" type="submit"><Save size={14} /> Save Settings</button>
             </div>
           </form>
