@@ -101,7 +101,7 @@ function Shell() {
           {s.db.signed_in_as ? (
             <div className="grow"><div className="small faint">Signed in as</div><b>{s.db.trainers.find((t) => t.id === s.me)?.name || 'Trainer'}</b></div>
           ) : workspaceAccess(s.db) === 'none' ? (
-            // Team-password device: nobody to detect, so no picker. Trainers sign in with their Portal log in instead.
+            // Team-password device: nobody to detect, so no picker. Trainers sign in with their own password instead.
             <div className="grow"><div className="small faint">Signed in as</div><b>Admin</b>
               <button className="link-btn small" onClick={signOut} style={{ display: 'block' }}>Sign in as a trainer</button></div>
           ) : (<>

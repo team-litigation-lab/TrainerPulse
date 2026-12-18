@@ -39,7 +39,7 @@ function WorkspaceLocked() {
       ? <button className="btn btn-primary" onClick={() => s.navigate(`/workspace/${s.me}`)}>Open My Workspace</button>
       : <button className="btn btn-primary" onClick={signOut}><LogOut size={15} /> Sign Out to Switch</button>}>
       <b><Lock size={16} /> Personal workspaces are private.</b><br />
-      {own ? 'Each trainer can only open their own workspace.' : 'Sign in with your Training Portal log in to open your workspace. The team password does not open personal workspaces.'}
+      {own ? 'Each trainer can only open their own workspace.' : 'Sign in with your name and your own password to open your workspace. The team password does not open personal workspaces.'}
     </Empty></div>
   );
 }

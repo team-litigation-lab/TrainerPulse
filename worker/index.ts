@@ -10,7 +10,7 @@ import { ensureSchema, resetAll } from './seed.ts';
 import { getPortalApi, getPortalConfig, getPortalMode } from './services/portalApi.ts';
 import { importDiscordRows } from './discord.ts';
 import { applyAssessments, applyAttendance, applyFeedback, applyTrainees, runSync } from './services/sync.ts';
-import { changeLeadPin, changeTeamPassword, cookieOf, enter, hex, listDevices, revoke, same, sessionOf, setCookie, sha256, portalSignIn, sessionTrainer, setTrainingRate } from './auth.ts';
+import { changeLeadPin, changeTeamPassword, cookieOf, enter, hex, listDevices, revoke, same, sessionOf, setCookie, sha256, signInTrainers, trainerRegister, trainerSignIn, resetTrainerPassword, changeMyPassword, sessionTrainer, setTrainingRate } from './auth.ts';
 
 const SECRET_KEYS = ['portal_api_token', 'portal_webhook_secret', 'discord_sheet_key', 'sheets_report_key', 'google_sa_key'];
 
@@ -120,12 +120,14 @@ async function api(req: Request, env: Env, store: Store, path: string): Promise<
     if (origin && origin !== new URL(req.url).origin) throw new HttpError(403, 'Cross-site request refused');
   }
   if (path === '/api/auth/enter' && m === 'POST') return json({ ok: true }, 200, { 'Set-Cookie': await enter(req, store, await body(req)) });
-  if (path === '/api/auth/portal' && m === 'POST') return json({ ok: true }, 200, { 'Set-Cookie': await portalSignIn(req, store, env, await body(req)) });
+  if (path === '/api/auth/trainers' && m === 'GET') return json(await signInTrainers(store));
+  if (path === '/api/auth/register' && m === 'POST') return json({ ok: true }, 200, { 'Set-Cookie': await trainerRegister(req, store, await body(req)) });
+  if (path === '/api/auth/signin' && m === 'POST') return json({ ok: true }, 200, { 'Set-Cookie': await trainerSignIn(req, store, await body(req)) });
 
   // Everything else needs a device that has entered the team password.
   const session = await sessionOf(req, env, store);
-  if (!session) throw new HttpError(401, 'Sign in to TrainerPulse.', { code: 'signin', portal: !!env.PORTAL_DB });
-  // Personal workspaces are private: a trainer signed in with their Portal log in sees and edits only their own
+  if (!session) throw new HttpError(401, 'Sign in to TrainerPulse.', { code: 'signin' });
+  // Personal workspaces are private: a trainer signed in with their own password sees and edits only their own
   // goals and reminders. A team-password device sees none; local dev (auth off) sees all.
   const viewer: number | null | 'all' = session === 'dev' ? 'all' : await sessionTrainer(store, session);
   // Trainer coaching notes are the Lead's: private unless the Lead shares one with that trainer or with the team.
@@ -141,6 +143,8 @@ async function api(req: Request, env: Env, store: Store, path: string): Promise<
     await store.db.prepare('DELETE FROM team_sessions WHERE token_hash = ?').bind(session).run();
     return json({ ok: true }, 200, { 'Set-Cookie': setCookie('', 0) });
   }
+  if (path === '/api/auth/reset-trainer' && m === 'POST') { await resetTrainerPassword(req, store, await body(req)); return json(await signInTrainers(store)); }
+  if (path === '/api/auth/my-password' && m === 'POST') { await changeMyPassword(req, store, session, await body(req)); return json({ ok: true }); }
   if (path === '/api/auth/devices' && m === 'GET') return json(await listDevices(store, session));
   if (path === '/api/auth/revoke' && m === 'POST') {
     await revoke(req, store, session, await body(req));
@@ -239,7 +243,7 @@ async function api(req: Request, env: Env, store: Store, path: string): Promise<
       throw new HttpError(403, 'Only the Lead can add or change trainer coaching notes.');
     }
     if ((PRIVATE_TABLES as readonly string[]).includes(table) && viewer !== 'all') {
-      if (viewer === null) throw new HttpError(403, 'Personal workspaces are private. Sign in with your Training Portal log in to open yours.');
+      if (viewer === null) throw new HttpError(403, 'Personal workspaces are private. Sign in with your name and your own password to open yours.');
       if (m === 'GET' && id === null) return json((await store.all(table)).filter((r: Row) => Number(r.trainer_id) === viewer));
       if (m === 'POST' && id === null) return json(await store.insert(table, { ...(await body(req)), trainer_id: viewer }), 201);
       if (id !== null) {
