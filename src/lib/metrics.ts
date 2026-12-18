@@ -147,7 +147,7 @@ export function missingStamps(db: DB): { trainee: Row; date: string; record: Row
 }
 const addDaysIso = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 
-/** Personal workspaces are private: 'own' = signed in with a Portal log in, 'none' = team password, 'all' = local dev. */
+/** Personal workspaces are private: 'own' = a trainer signed in with their own password, 'none' = team password, 'all' = local dev. */
 export const workspaceAccess = (db: DB): 'all' | 'own' | 'none' => ((db as any).workspace_access || 'all');
 export const canOpenWorkspace = (db: DB, trainerId: number) => {
   const a = workspaceAccess(db);

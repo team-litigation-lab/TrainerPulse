@@ -13,7 +13,7 @@ export interface Env {
 }
 export type Row = Record<string, any>;
 
-export const SCHEMA_VERSION = '8';
+export const SCHEMA_VERSION = '9';
 export const DDL = `
 CREATE TABLE IF NOT EXISTS trainers (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -295,6 +295,11 @@ CREATE TABLE IF NOT EXISTS trainer_coaching (
   visibility TEXT DEFAULT 'Private',
   acknowledged_at TEXT,
   created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS trainer_logins (
+  trainer_id INTEGER PRIMARY KEY REFERENCES trainers(id) ON DELETE CASCADE,
+  password_hash TEXT NOT NULL,
+  updated_at TEXT
 );
 CREATE TABLE IF NOT EXISTS system_settings (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

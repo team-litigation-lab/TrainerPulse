@@ -1,7 +1,7 @@
 /**
- * TrainerPulse is internal. Trainers sign in with their Training Portal username and password (checked against
- * the Portal's own account, read-only: TrainerPulse never writes to the Portal). The shared team password is
- * kept for admins (system management). No registration here: accounts are the Portal's.
+ * TrainerPulse is internal. Each trainer registers once (their name + the team password, then their own password)
+ * and then signs in with their name and own password (hash in trainer_logins). The Lead PIN resets a trainer's
+ * password. The shared team password alone is kept for admins (system management).
  * - The team password is stored only as a PBKDF2-SHA256 hash (settings key team_password_hash).
  * - A device that enters it stays signed in until someone signs it out in Settings (or the password changes).
  *   The cookie is renewed on every visit, so it never runs out on its own.
@@ -114,61 +114,80 @@ async function lockout(req: Request, store: Store) {
   };
 }
 
-const fromB64u = (s: string): Uint8Array<ArrayBuffer> => {
-  const b = s.replace(/-/g, '+').replace(/_/g, '/');
-  return Uint8Array.from(atob(b + '='.repeat((4 - (b.length % 4)) % 4)), (c) => c.charCodeAt(0));
-};
-/** The Portal's password format: pbkdf2:<iterations>:<salt b64url>:<hash b64url> (PBKDF2-SHA256, 32 bytes). */
-async function portalPasswordOk(password: string, stored: string): Promise<boolean> {
-  const [kind, iter, salt, hash] = String(stored || '').split(':');
-  if (kind !== 'pbkdf2' || !salt || !hash || !(Number(iter) > 0)) return false;
-  const want = hex(fromB64u(hash));
-  return same(await pbkdf2(password, fromB64u(salt), Number(iter)), want);
+/** Trainers: active trainers for the sign-in screen, with whether each has registered a password yet. */
+export async function signInTrainers(store: Store) {
+  const rows = (await store.db.prepare(`SELECT t.id, t.name, t.role, l.trainer_id IS NOT NULL AS registered
+    FROM trainers t LEFT JOIN trainer_logins l ON l.trainer_id = t.id WHERE t.is_active = 1 ORDER BY t.id`).all<Row>()).results;
+  return rows.map((r) => ({ id: r.id, name: r.name, role: r.role, registered: !!r.registered }));
 }
 
-/**
- * Trainer sign-in with the Training Portal username and password: the Portal account must be an approved
- * Admin (trainer) account, and it must match an active trainer here (by the remembered Portal username,
- * else by first name, once). Returns Set-Cookie.
- */
-export async function portalSignIn(req: Request, store: Store, env: Env, body: Row): Promise<string> {
-  const portal = env.PORTAL_DB;
-  if (!portal) throw new HttpError(503, 'Training Portal sign-in is not connected. Use the team password.');
-  const username = String(body.username ?? '').trim(), password = String(body.password ?? '');
-  if (!username || !password) throw new HttpError(400, 'Enter your Training Portal username and password.');
-  const guard = await lockout(req, store);
-  const wrong = async () => { await guard.fail(); return new HttpError(401, 'Incorrect username or password.'); };
-  let user = await portal.prepare('SELECT * FROM users WHERE username = ?').bind(username).first<Row>();
-  if (!user) {
-    const rows = (await portal.prepare('SELECT * FROM users WHERE lower(username) = lower(?) LIMIT 2').bind(username).all<Row>()).results;
-    user = rows.length === 1 ? rows[0] : null;
-  }
-  if (!user) throw await wrong();
-  const stored = String(user.password || '');
-  if (!stored.startsWith('pbkdf2:')) throw new HttpError(409, 'Sign in to the Training Portal once first (to finish setting up your password), then try again here.');
-  if (!(await portalPasswordOk(password, stored))) throw await wrong();
-  if (user.user_type !== 'Admin') throw new HttpError(403, 'Only trainer (Admin) accounts of the Training Portal can sign in to TrainerPulse.');
-  if (user.status !== 'Approved') throw new HttpError(403, 'Your Training Portal account is not active. Ask an administrator.');
+function trainerPasswordProblem(p: unknown): string | null {
+  const s = String(p ?? '');
+  if (s.length < 8) return 'Use at least 8 characters for your password.';
+  if (s.length > 200) return 'That password is too long.';
+  return null;
+}
+async function activeTrainer(store: Store, id: unknown) {
+  const t = await store.db.prepare('SELECT id, name FROM trainers WHERE id = ? AND is_active = 1').bind(Number(id) || 0).first<Row>();
+  if (!t) throw new HttpError(400, 'Choose your name.');
+  return t;
+}
+const loginOf = (store: Store, id: number) => store.db.prepare('SELECT * FROM trainer_logins WHERE trainer_id = ?').bind(id).first<Row>();
 
-  const trainers = (await store.db.prepare('SELECT id, name, external_portal_id FROM trainers WHERE is_active = 1').all<Row>()).results;
-  const uname = String(user.username).toLowerCase();
-  let t = trainers.find((x) => String(x.external_portal_id || '').toLowerCase() === uname);
-  if (!t) {
-    const first = String(user.first_name || '').trim().toLowerCase();
-    const hits = trainers.filter((x) => !x.external_portal_id && String(x.name || '').trim().split(/\s+/)[0].toLowerCase() === first);
-    if (hits.length === 1) {
-      t = hits[0];
-      await store.db.prepare('UPDATE trainers SET external_portal_id = ? WHERE id = ?').bind(user.username, t.id).run();
-    }
+/** One-time registration: the team password proves the person is on the team; they then set their own password. */
+export async function trainerRegister(req: Request, store: Store, body: Row): Promise<string> {
+  const t = await activeTrainer(store, body.trainer_id);
+  if (await loginOf(store, t.id)) throw new HttpError(409, `${t.name} already has a password. Sign in, or ask the Lead to reset it.`);
+  const bad = trainerPasswordProblem(body.password);
+  if (bad) throw new HttpError(400, bad);
+  await verify(req, store, body.team_password);
+  const { token, stmt } = await newSession(req, store, t.id);
+  await store.db.batch([
+    store.db.prepare('INSERT INTO trainer_logins (trainer_id, password_hash, updated_at) VALUES (?, ?, ?)').bind(t.id, await hashPassword(String(body.password)), isoNow()),
+    stmt,
+  ]);
+  return setCookie(token);
+}
+
+/** Trainer name + their own password → a session that knows who they are. */
+export async function trainerSignIn(req: Request, store: Store, body: Row): Promise<string> {
+  const guard = await lockout(req, store);
+  const t = await activeTrainer(store, body.trainer_id);
+  const login = await loginOf(store, t.id);
+  if (!login) throw new HttpError(409, `${t.name} has not registered a password yet. Choose “First time? Register”.`);
+  if (!(await checkPassword(String(body.password ?? ''), login.password_hash))) {
+    await guard.fail();
+    throw new HttpError(401, 'Incorrect password.');
   }
-  if (!t) throw new HttpError(403, `Your Portal account (${user.username}) isn't linked to a trainer in TrainerPulse yet. Ask the Lead to add you as a trainer with your Portal username.`);
   await guard.ok();
-  const { token, stmt } = await newSession(req, store, Number(t.id));
+  const { token, stmt } = await newSession(req, store, t.id);
   await stmt.run();
   return setCookie(token);
 }
 
-/** Checks the team password or the Lead PIN, with the per-address lockout. */
+/** Lead PIN: clear a trainer's password (they register again) and sign out their devices. */
+export async function resetTrainerPassword(req: Request, store: Store, body: Row) {
+  await verify(req, store, body.pin, 'lead_pin_hash');
+  const t = await activeTrainer(store, body.trainer_id);
+  await store.db.batch([
+    store.db.prepare('DELETE FROM trainer_logins WHERE trainer_id = ?').bind(t.id),
+    store.db.prepare('DELETE FROM team_sessions WHERE trainer_id = ?').bind(t.id),
+  ]);
+}
+
+/** A signed-in trainer changes their own password. */
+export async function changeMyPassword(req: Request, store: Store, session: string, body: Row) {
+  const me = await sessionTrainer(store, session);
+  if (!me) throw new HttpError(400, 'Sign in as a trainer to change your password.');
+  const login = await loginOf(store, me);
+  const guard = await lockout(req, store);
+  if (!login || !(await checkPassword(String(body.current ?? ''), login.password_hash))) { await guard.fail(); throw new HttpError(403, 'Your current password is not right.'); }
+  await guard.ok();
+  const bad = trainerPasswordProblem(body.password);
+  if (bad) throw new HttpError(400, bad);
+  await store.db.prepare('UPDATE trainer_logins SET password_hash = ?, updated_at = ? WHERE trainer_id = ?').bind(await hashPassword(String(body.password)), isoNow(), me).run();
+}
+
 async function verify(req: Request, store: Store, password: unknown, key: Secret = 'team_password_hash') {
   const stored = await storedHash(store, key);
   if (!stored) throw new HttpError(503, `The ${NAME[key]} has not been set up yet.`);
@@ -215,7 +234,8 @@ export async function changeTeamPassword(req: Request, store: Store, body: Row):
   const { token, stmt } = await newSession(req, store);
   await store.db.batch([
     await saveHash(store, 'team_password_hash', String(body.password)),
-    store.db.prepare('DELETE FROM team_sessions'),
+    // Admin devices need the new password; trainers keep their own sign-in.
+    store.db.prepare('DELETE FROM team_sessions WHERE trainer_id IS NULL'),
     stmt,
   ]);
   return setCookie(token);
