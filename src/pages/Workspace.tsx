@@ -13,7 +13,7 @@ export default function Workspace({ trainerId }: { trainerId: number }) {
   const [date, setDate] = useState(todayStr());
   const [goal, setGoal] = useState('');
   const today = todayStr();
-  if (!t) return <div className="card"><Empty action={<button className="btn" onClick={() => s.navigate('/home')}>Back to Home</button>}>This workspace does not exist.</Empty></div>;
+  if (!t) return <div className="card"><Empty action={<button className="btn" onClick={() => s.navigate('/home')}>Go to Home</button>}>This workspace does not exist.</Empty></div>;
   const lead = matt(db);
 
   const urgent = db.tasks.filter((x) => x.assigned_to_id === t.id && x.assigned_by_id === lead?.id && x.priority === 'Urgent' && x.status !== 'Done');
@@ -52,7 +52,7 @@ export default function Workspace({ trainerId }: { trainerId: number }) {
           </div>
         </div>
         <div className="row">
-          <button className="btn" onClick={() => s.openForm('trainer', t)}><Pencil size={14} /> Edit Trainer</button>
+          <button className="btn" onClick={() => s.openForm('trainer', t)}><Pencil size={14} /> Edit Profile</button>
           <button className="btn btn-primary" onClick={() => s.openForm('task', { assigned_to_id: t.id })}><Plus size={14} /> Assign Task</button>
         </div>
       </div>
@@ -87,7 +87,7 @@ export default function Workspace({ trainerId }: { trainerId: number }) {
           actions={
             <>
               <input type="date" className="input sm" value={date} onChange={(e) => setDate(e.target.value || today)} aria-label="Goals date" />
-              <button className="btn btn-sm" onClick={resetDay} title="Clear this day's checklist"><RotateCcw size={12} /> Reset for New Day</button>
+              <button className="btn btn-sm" onClick={resetDay} title="Clear this day's checklist"><RotateCcw size={12} /> Clear Day</button>
             </>
           }
         >
@@ -103,7 +103,7 @@ export default function Workspace({ trainerId }: { trainerId: number }) {
           ))}
           <form className="row" style={{ marginTop: 10 }} onSubmit={addGoal}>
             <input className="input" placeholder="Add a focus item…" value={goal} onChange={(e) => setGoal(e.target.value)} aria-label="New goal" />
-            <button className="btn" type="submit"><Plus size={14} /> Add</button>
+            <button className="btn" type="submit"><Plus size={14} /> New</button>
           </form>
           {goals.length > 0 && <div className="small muted" style={{ marginTop: 8 }}>{goals.filter((g) => g.is_completed).length} of {goals.length} done</div>}
         </Card>
@@ -126,7 +126,7 @@ export default function Workspace({ trainerId }: { trainerId: number }) {
           ))}
         </Card>
 
-        <Card title="Reminders & Scratchpad" icon={<AlarmClock size={15} />} actions={<button className="btn btn-sm" onClick={() => s.openForm('reminder', { trainer_id: t.id })}><Plus size={12} /> Add</button>}>
+        <Card title="Reminders & Scratchpad" icon={<AlarmClock size={15} />} actions={<button className="btn btn-sm" onClick={() => s.openForm('reminder', { trainer_id: t.id })}><Plus size={12} /> New</button>}>
           {!reminders.length && <Empty>No notes or reminders yet.</Empty>}
           {reminders.map((r) => (
             <div key={r.id} className="list-item" style={{ alignItems: 'center' }}>

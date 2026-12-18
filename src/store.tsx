@@ -190,7 +190,7 @@ export function StoreProvider({ children, toasts }: { children: ReactNode; toast
           {error ? (
             <>
               <span className="muted">Could not load TrainerPulse: {error}</span>
-              <button className="btn" onClick={refresh}>Retry</button>
+              <button className="btn" onClick={refresh}>Retry Sync</button>
             </>
           ) : (
             <span className="muted">Loading workspace…</span>

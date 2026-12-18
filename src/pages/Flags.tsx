@@ -32,7 +32,7 @@ export default function Flags() {
         </div>
         <div className="row">
           <button className="btn" onClick={exportCsv}><Download size={14} /> Export CSV</button>
-          <button className="btn btn-primary" onClick={() => s.openForm('flag')}><Plus size={14} /> Add Red Flag</button>
+          <button className="btn btn-primary" onClick={() => s.openForm('flag')}><Plus size={14} /> New Red Flag</button>
         </div>
       </div>
 
@@ -55,7 +55,7 @@ export default function Flags() {
           <table className="table">
             <thead><tr><th>Date</th><th>Trainee</th><th>Category</th><th>Severity</th><th style={{ minWidth: 260 }}>Issue</th><th>Impact</th><th>Flagged by</th><th>Owner</th><th>Status</th><th /></tr></thead>
             <tbody>
-              {!rows.length && <tr><td colSpan={10}><Empty action={<button className="btn" onClick={() => s.openForm('flag')}>Add a red flag</button>}>No red flags match these filters.</Empty></td></tr>}
+              {!rows.length && <tr><td colSpan={10}><Empty action={<button className="btn" onClick={() => s.openForm('flag')}>New Red Flag</button>}>No red flags match these filters.</Empty></td></tr>}
               {rows.map((x) => (
                 <tr key={x.id}>
                   <td className="nowrap">{fmtDate(x.date)}</td>

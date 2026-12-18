@@ -36,7 +36,7 @@ export function TrainerSchedule() {
           <h1>Trainer Schedule</h1>
         </div>
         <div className="row">
-          <button className="btn btn-primary" onClick={() => s.openForm('event')}><Plus size={14} /> Schedule Block</button>
+          <button className="btn btn-primary" onClick={() => s.openForm('event')}><Plus size={14} /> New Schedule Block</button>
         </div>
       </div>
       <Schedule />

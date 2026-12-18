@@ -105,7 +105,7 @@ export function LeadDesk() {
       <div className="card mb" id="lead-costs">
         <div className="card-head">
           <h2><Wallet size={17} /> Department Costs &amp; Expenses · YTD {year}</h2>
-          <button className="btn btn-primary btn-sm" onClick={() => s.openForm('cost')}><Plus size={13} /> Add Expense</button>
+          <button className="btn btn-primary btn-sm" onClick={() => s.openForm('cost')}><Plus size={13} /> New Expense</button>
         </div>
         <div className="card-body">
           <div className="kpi-strip mb">

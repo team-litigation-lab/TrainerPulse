@@ -71,7 +71,7 @@ export function NeedsStatusPanel({ limit }: { limit?: number }) {
           </tbody>
         </table>
       </div>
-      {limit && sorted.length > limit && <button className="btn btn-sm mt" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${sorted.length}`}</button>}
+      {limit && sorted.length > limit && <button className="btn btn-sm mt" onClick={() => setAll(!all)}>{all ? 'Show Less' : `Show All (${sorted.length})`}</button>}
     </div>
   );
 }
@@ -156,7 +156,7 @@ export function DiscordImport({ onClose }: { onClose: () => void }) {
       </p>
       <div className="row wrap mb">
         <label className="btn"><Upload size={14} /> Upload CSV<input type="file" accept=".csv,text/csv,.tsv,text/plain" hidden onChange={(e) => readFile(e.target.files?.[0])} /></label>
-        {raw && <button className="btn btn-sm" onClick={() => { setRaw(''); setMap({}); }}>Clear</button>}
+        {raw && <button className="btn btn-sm" onClick={() => { setRaw(''); setMap({}); }}>Clear All</button>}
       </div>
       <textarea className="input" rows={6} placeholder="Paste the copied cells here…" value={raw} onChange={(e) => { setRaw(e.target.value); setMap({}); }} style={{ fontFamily: 'monospace', fontSize: 12 }} />
       {head.length > 0 && (
@@ -238,9 +238,9 @@ export function DiscordSheetCard() {
           <li>Run <code>setUp</code> once and allow the permissions. It syncs now, then every 15 minutes.</li>
         </ol>
         <div className="row wrap mb">
-          <button className="btn" onClick={generate}><KeyIcon /> {st.discord_sheet_key_masked ? 'Make a new sheet key' : 'Generate sheet key'}</button>
+          <button className="btn" onClick={generate}><KeyIcon /> {st.discord_sheet_key_masked ? 'Replace Sheet Key' : 'Create Sheet Key'}</button>
           {st.discord_sheet_key_masked && !key && <span className="small muted">Current key {st.discord_sheet_key_masked}</span>}
-          {key && <span className="row"><code style={{ userSelect: 'all', padding: '4px 8px', background: 'var(--surface-2)', borderRadius: 6 }}>{key}</code><button className="btn btn-sm" onClick={() => navigator.clipboard?.writeText(key).then(() => s.toast('Key copied'))}>Copy</button></span>}
+          {key && <span className="row"><code style={{ userSelect: 'all', padding: '4px 8px', background: 'var(--surface-2)', borderRadius: 6 }}>{key}</code><button className="btn btn-sm" onClick={() => navigator.clipboard?.writeText(key).then(() => s.toast('Key copied'))}>Copy Key</button></span>}
         </div>
         <div className="small muted mb">The script sends to <code>{hookUrl}</code></div>
         <div className="form-grid">
@@ -249,7 +249,7 @@ export function DiscordSheetCard() {
           <label className="field"><span>Flag "no time stamp" after (HH:MM)</span><input className="input" value={form.no_stamp_after} placeholder="10:00" onChange={(e) => setForm({ ...form, no_stamp_after: e.target.value })} /></label>
         </div>
         {err && <div className="small" style={{ color: 'var(--bad)', marginTop: 8 }}>{err}</div>}
-        <button className="btn btn-primary mt" onClick={save}>Save</button>
+        <button className="btn btn-primary mt" onClick={save}>Save Changes</button>
       </div>
     </div>
   );

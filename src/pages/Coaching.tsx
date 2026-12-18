@@ -19,7 +19,7 @@ export default function Coaching() {
           <h1>Coaching Logs &amp; Action Plans</h1>
         </div>
         <div className="row">
-          <button className="btn" onClick={() => s.openForm('log')}><Plus size={14} /> New Log</button>
+          <button className="btn" onClick={() => s.openForm('log')}><Plus size={14} /> New Coaching Log</button>
           <button className="btn btn-primary" onClick={() => s.openForm('plan')}><Plus size={14} /> New Action Plan</button>
         </div>
       </div>
@@ -64,7 +64,7 @@ function Logs() {
           <table className="table">
             <thead><tr><th>Date</th><th>Trainee</th><th>Trainer</th><th>Focus</th><th style={{ minWidth: 240 }}>Observation / Root Cause</th><th style={{ minWidth: 220 }}>Trainer's Action Plan</th><th>Follow-up</th><th>Status</th><th>Calibrate</th><th /></tr></thead>
             <tbody>
-              {!logs.length && <tr><td colSpan={10}><Empty action={<button className="btn" onClick={() => s.openForm('log')}>Add a coaching log</button>}>No coaching logs match these filters.</Empty></td></tr>}
+              {!logs.length && <tr><td colSpan={10}><Empty action={<button className="btn" onClick={() => s.openForm('log')}>New Coaching Log</button>}>No coaching logs match these filters.</Empty></td></tr>}
               {logs.map((l) => {
                 const linked = db.trainee_action_plans.find((p) => p.source_coaching_log_id === l.id);
                 return (
@@ -126,7 +126,7 @@ function Plans() {
           <table className="table">
             <thead><tr><th>Plan</th><th>Trainee</th><th>Owner</th><th>Type</th><th>Target Metric / Goal</th><th>Timeline</th><th>Progress</th><th>Status</th><th>On Portal</th></tr></thead>
             <tbody>
-              {!plans.length && <tr><td colSpan={9}><Empty action={<button className="btn" onClick={() => s.openForm('plan')}>Create an action plan</button>}>No action plans yet. Start from a template above or convert a coaching log.</Empty></td></tr>}
+              {!plans.length && <tr><td colSpan={9}><Empty action={<button className="btn" onClick={() => s.openForm('plan')}>New Action Plan</button>}>No action plans yet. Start from a template above or convert a coaching log.</Empty></td></tr>}
               {plans.map((p) => (
                 <tr key={p.id} className="click" onClick={() => s.openPlan(p.id)}>
                   <td><b>{p.title}</b></td>
@@ -178,9 +178,9 @@ export function PlanModal({ id }: { id: number }) {
       footer={
         <>
           <button className="btn btn-danger" style={{ marginRight: 'auto' }} onClick={async () => (await s.remove('trainee_action_plans', id, { confirm: 'Delete this action plan and all of its milestones?', toast: 'Action plan deleted' })) && s.openPlan(null)}><Trash2 size={14} /> Delete</button>
-          <button className="btn" onClick={print}><Printer size={14} /> Print / Share Summary</button>
+          <button className="btn" onClick={print}><Printer size={14} /> Print Summary</button>
           <button className="btn" onClick={() => s.openForm('plan', p)}><Pencil size={14} /> Edit Plan</button>
-          <button className="btn btn-primary" onClick={() => s.openPlan(null)}>Done</button>
+          <button className="btn btn-primary" onClick={() => s.openPlan(null)}>Close</button>
         </>
       }
     >
@@ -215,7 +215,7 @@ export function PlanModal({ id }: { id: number }) {
           </select>
         </div>
 
-        <Card title="Action Steps / Milestones" flush actions={<button className="btn btn-sm" onClick={() => s.openForm('milestone', { action_plan_id: id })}><Plus size={13} /> Add Step</button>}>
+        <Card title="Action Steps / Milestones" flush actions={<button className="btn btn-sm" onClick={() => s.openForm('milestone', { action_plan_id: id })}><Plus size={13} /> New Step</button>}>
           <table className="table">
             <thead><tr><th style={{ width: 34 }}>Done</th><th>Step</th><th>Assigned To</th><th>Due</th><th className="no-print" /></tr></thead>
             <tbody>

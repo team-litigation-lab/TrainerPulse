@@ -77,10 +77,10 @@ export default function Attendance() {
           <h1>Attendance Sheet</h1>
         </div>
         <div className="row wrap">
-          <button className="btn" onClick={() => setImporting(true)}><MessageSquare size={14} /> Import Discord Sheet</button>
-          <button className="btn" onClick={() => s.syncNow({ direction: 'inbound', entity: 'Attendance' })} disabled={s.syncing}><DownloadCloud size={14} /> Pull Portal Check-ins</button>
+          <button className="btn" onClick={() => setImporting(true)}><MessageSquare size={14} /> Import Discord Log</button>
+          <button className="btn" onClick={() => s.syncNow({ direction: 'inbound', entity: 'Attendance' })} disabled={s.syncing}><DownloadCloud size={14} /> Import Check-ins</button>
           <button className="btn" onClick={exportCsv}><Download size={14} /> Export CSV</button>
-          <button className="btn btn-primary" onClick={() => s.openForm('attendance')}><Plus size={14} /> Mark Attendance</button>
+          <button className="btn btn-primary" onClick={() => s.openForm('attendance')}><Plus size={14} /> Log Attendance</button>
         </div>
       </div>
 
@@ -126,7 +126,7 @@ export default function Attendance() {
                     <td colSpan={cols}>
                       <span className="row between">
                         <span className="row wrap">{c.name} <Badge>{c.status}</Badge><span className="small muted" style={{ fontWeight: 400 }}>Lead: {trainerName(db, c.lead_trainer_id)} · {list.length} trainee{list.length === 1 ? '' : 's'}</span></span>
-                        {c.status === 'Active' && <button className="btn btn-sm" onClick={() => markAllPresent(c.id)} title="Marks every trainee without a record today as Present"><CheckCheck size={13} /> Mark rest Present today</button>}
+                        {c.status === 'Active' && <button className="btn btn-sm" onClick={() => markAllPresent(c.id)} title="Marks every trainee without a record today as Present"><CheckCheck size={13} /> Mark All Present</button>}
                       </span>
                     </td>
                   </tr>,
