@@ -13,7 +13,7 @@ export interface Env {
 }
 export type Row = Record<string, any>;
 
-export const SCHEMA_VERSION = '6';
+export const SCHEMA_VERSION = '7';
 export const DDL = `
 CREATE TABLE IF NOT EXISTS trainers (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -289,7 +289,8 @@ CREATE TABLE IF NOT EXISTS team_sessions (
   token_hash TEXT PRIMARY KEY,
   device TEXT,
   created_at TEXT,
-  last_seen TEXT
+  last_seen TEXT,
+  trainer_id INTEGER
 );
 CREATE TABLE IF NOT EXISTS login_attempts (
   ip TEXT PRIMARY KEY,

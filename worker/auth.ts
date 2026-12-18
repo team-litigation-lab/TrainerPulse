@@ -1,5 +1,7 @@
 /**
- * TrainerPulse is internal: one shared team password, no accounts or registration.
+ * TrainerPulse is internal. Trainers sign in with their Training Portal username and password (checked against
+ * the Portal's own account, read-only: TrainerPulse never writes to the Portal). The shared team password is
+ * kept for admins (system management). No registration here: accounts are the Portal's.
  * - The team password is stored only as a PBKDF2-SHA256 hash (settings key team_password_hash).
  * - A device that enters it stays signed in until someone signs it out in Settings (or the password changes).
  *   The cookie is renewed on every visit, so it never runs out on its own.
@@ -82,11 +84,88 @@ export async function sessionOf(req: Request, env: Env, store: Store): Promise<s
   return h;
 }
 
-async function newSession(req: Request, store: Store) {
+async function newSession(req: Request, store: Store, trainerId: number | null = null) {
   const token = hex(crypto.getRandomValues(new Uint8Array(32)));
-  const stmt = store.db.prepare('INSERT INTO team_sessions (token_hash, device, created_at, last_seen) VALUES (?, ?, ?, ?)')
-    .bind(await sha256(token), deviceLabel(req), isoNow(), isoNow());
+  const stmt = store.db.prepare('INSERT INTO team_sessions (token_hash, device, created_at, last_seen, trainer_id) VALUES (?, ?, ?, ?, ?)')
+    .bind(await sha256(token), deviceLabel(req), isoNow(), isoNow(), trainerId);
   return { token, stmt };
+}
+
+/** The trainer a session belongs to (null for an admin's team-password session). */
+export async function sessionTrainer(store: Store, tokenHash: string): Promise<number | null> {
+  if (tokenHash === 'dev') return null;
+  const r = await store.db.prepare('SELECT trainer_id FROM team_sessions WHERE token_hash = ?').bind(tokenHash).first<Row>();
+  return r?.trainer_id ? Number(r.trainer_id) : null;
+}
+
+/** Per-address lockout shared by every sign-in: 10 wrong tries lock the address for 15 minutes. */
+async function lockout(req: Request, store: Store) {
+  const ip = ipOf(req);
+  const att = await store.db.prepare('SELECT * FROM login_attempts WHERE ip = ?').bind(ip).first<Row>();
+  if (att?.locked_until && att.locked_until > now()) throw new HttpError(429, `Too many wrong passwords. Try again in ${Math.ceil((att.locked_until - now()) / 60)} minute(s).`);
+  return {
+    fail: async () => {
+      const fails = (att?.fails || 0) + 1;
+      const lock = fails >= MAX_FAILS;
+      await store.db.prepare(`INSERT INTO login_attempts (ip, fails, locked_until) VALUES (?, ?, ?)
+        ON CONFLICT(ip) DO UPDATE SET fails = excluded.fails, locked_until = excluded.locked_until`).bind(ip, lock ? 0 : fails, lock ? now() + LOCK_MIN * 60 : null).run();
+    },
+    ok: () => store.db.prepare('DELETE FROM login_attempts WHERE ip = ?').bind(ip).run(),
+  };
+}
+
+const fromB64u = (s: string): Uint8Array<ArrayBuffer> => {
+  const b = s.replace(/-/g, '+').replace(/_/g, '/');
+  return Uint8Array.from(atob(b + '='.repeat((4 - (b.length % 4)) % 4)), (c) => c.charCodeAt(0));
+};
+/** The Portal's password format: pbkdf2:<iterations>:<salt b64url>:<hash b64url> (PBKDF2-SHA256, 32 bytes). */
+async function portalPasswordOk(password: string, stored: string): Promise<boolean> {
+  const [kind, iter, salt, hash] = String(stored || '').split(':');
+  if (kind !== 'pbkdf2' || !salt || !hash || !(Number(iter) > 0)) return false;
+  const want = hex(fromB64u(hash));
+  return same(await pbkdf2(password, fromB64u(salt), Number(iter)), want);
+}
+
+/**
+ * Trainer sign-in with the Training Portal username and password: the Portal account must be an approved
+ * Admin (trainer) account, and it must match an active trainer here (by the remembered Portal username,
+ * else by first name, once). Returns Set-Cookie.
+ */
+export async function portalSignIn(req: Request, store: Store, env: Env, body: Row): Promise<string> {
+  const portal = env.PORTAL_DB;
+  if (!portal) throw new HttpError(503, 'Training Portal sign-in is not connected. Use the team password.');
+  const username = String(body.username ?? '').trim(), password = String(body.password ?? '');
+  if (!username || !password) throw new HttpError(400, 'Enter your Training Portal username and password.');
+  const guard = await lockout(req, store);
+  const wrong = async () => { await guard.fail(); return new HttpError(401, 'Incorrect username or password.'); };
+  let user = await portal.prepare('SELECT * FROM users WHERE username = ?').bind(username).first<Row>();
+  if (!user) {
+    const rows = (await portal.prepare('SELECT * FROM users WHERE lower(username) = lower(?) LIMIT 2').bind(username).all<Row>()).results;
+    user = rows.length === 1 ? rows[0] : null;
+  }
+  if (!user) throw await wrong();
+  const stored = String(user.password || '');
+  if (!stored.startsWith('pbkdf2:')) throw new HttpError(409, 'Sign in to the Training Portal once first (to finish setting up your password), then try again here.');
+  if (!(await portalPasswordOk(password, stored))) throw await wrong();
+  if (user.user_type !== 'Admin') throw new HttpError(403, 'Only trainer (Admin) accounts of the Training Portal can sign in to TrainerPulse.');
+  if (user.status !== 'Approved') throw new HttpError(403, 'Your Training Portal account is not active. Ask an administrator.');
+
+  const trainers = (await store.db.prepare('SELECT id, name, external_portal_id FROM trainers WHERE is_active = 1').all<Row>()).results;
+  const uname = String(user.username).toLowerCase();
+  let t = trainers.find((x) => String(x.external_portal_id || '').toLowerCase() === uname);
+  if (!t) {
+    const first = String(user.first_name || '').trim().toLowerCase();
+    const hits = trainers.filter((x) => !x.external_portal_id && String(x.name || '').trim().split(/\s+/)[0].toLowerCase() === first);
+    if (hits.length === 1) {
+      t = hits[0];
+      await store.db.prepare('UPDATE trainers SET external_portal_id = ? WHERE id = ?').bind(user.username, t.id).run();
+    }
+  }
+  if (!t) throw new HttpError(403, `Your Portal account (${user.username}) isn't linked to a trainer in TrainerPulse yet. Ask the Lead to add you as a trainer with your Portal username.`);
+  await guard.ok();
+  const { token, stmt } = await newSession(req, store, Number(t.id));
+  await stmt.run();
+  return setCookie(token);
 }
 
 /** Checks the team password or the Lead PIN, with the per-address lockout. */
@@ -115,8 +194,8 @@ export async function enter(req: Request, store: Store, body: Row): Promise<stri
 }
 
 export async function listDevices(store: Store, current: string) {
-  const rows = (await store.db.prepare('SELECT token_hash, device, created_at, last_seen FROM team_sessions ORDER BY last_seen DESC').all<Row>()).results;
-  return rows.map((r) => ({ id: String(r.token_hash).slice(0, 16), device: r.device, created_at: r.created_at, last_seen: r.last_seen, current: r.token_hash === current }));
+  const rows = (await store.db.prepare('SELECT s.token_hash, s.device, s.created_at, s.last_seen, t.name AS who FROM team_sessions s LEFT JOIN trainers t ON t.id = s.trainer_id ORDER BY s.last_seen DESC').all<Row>()).results;
+  return rows.map((r) => ({ id: String(r.token_hash).slice(0, 16), device: r.device, who: r.who || 'Admin (team password)', created_at: r.created_at, last_seen: r.last_seen, current: r.token_hash === current }));
 }
 
 /** Signs out one device (id from listDevices) or every other device ('others'); needs the Lead PIN. */
