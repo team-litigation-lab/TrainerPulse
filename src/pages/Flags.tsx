@@ -28,7 +28,6 @@ export default function Flags() {
       <div className="page-head">
         <div>
           <h1>Red Flags</h1>
-          <p>Log and track issues on the trainee's end — tech problems, tools &amp; access, compliance, or anything else blocking training.</p>
         </div>
         <div className="row">
           <button className="btn" onClick={exportCsv}><Download size={14} /> Export CSV</button>

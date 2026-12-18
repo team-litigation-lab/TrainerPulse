@@ -23,7 +23,7 @@ export function TeamPassword({ onDone }: { onDone: () => void }) {
     <div className="gate-page">
       <form className="card gate-card" onSubmit={submit}>
         <div className="row" style={{ gap: 14, marginBottom: 20 }}>
-          <span className="brand-plate gate"><img src="/lsh-logo.svg" alt="Legal Support Help" /></span>
+          <span className="brand-plate gate"><img src="/lsh-mark.png" alt="LSH" /></span>
           <span className="brand-title dark"><span className="bt-top">Legal Support Help</span><span className="bt-main">TrainerPulse</span></span>
         </div>
         <label className="field" style={{ marginBottom: 12 }}>
@@ -32,7 +32,6 @@ export function TeamPassword({ onDone }: { onDone: () => void }) {
         </label>
         <Err msg={err} />
         <button className="btn btn-primary" style={{ width: '100%', justifyContent: 'center', padding: 10 }} disabled={busy}>{busy ? 'Opening…' : 'Open TrainerPulse'}</button>
-        <p className="small muted" style={{ marginTop: 12 }}>Enter it once on this device. It stays open until it's signed out in Settings.</p>
       </form>
     </div>
   );
@@ -83,7 +82,7 @@ export function TeamAccess() {
 
   return (
     <div className="card mb">
-      <div className="card-head"><h2><MonitorSmartphone size={17} /> Team access</h2><span className="small muted">Signing out and password changes need the Lead PIN</span></div>
+      <div className="card-head"><h2><MonitorSmartphone size={17} /> Team access</h2></div>
       <div className="card-body">
         <div className="section-head row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
           <b>Signed-in devices</b>
@@ -107,7 +106,6 @@ export function TeamAccess() {
         </div>
 
         <div className="section-head" style={{ marginBottom: 8 }}><b><KeyRound size={15} /> Change the team password</b></div>
-        <p className="small muted" style={{ marginBottom: 10 }}>Leads only. Every other device is signed out and needs the new password.</p>
         <form onSubmit={change} className="form-grid">
           <label className="field"><span>Lead PIN</span><input className="input" type="password" inputMode="numeric" value={pw.pin} onChange={(e) => setPw({ ...pw, pin: e.target.value })} autoComplete="off" required /></label>
           <label className="field"><span>New password (10+ characters)</span><input className="input" type="password" value={pw.password} onChange={(e) => setPw({ ...pw, password: e.target.value })} autoComplete="new-password" required /></label>

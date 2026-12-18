@@ -16,7 +16,6 @@ export default function Coaching() {
       <div className="page-head">
         <div>
           <h1>Coaching Logs &amp; Action Plans</h1>
-          <p>Daily check-ins that follow through — and convert into personalized, milestone-driven growth plans.</p>
         </div>
         <div className="row">
           <button className="btn" onClick={() => s.openForm('log')}><Plus size={14} /> New Log</button>

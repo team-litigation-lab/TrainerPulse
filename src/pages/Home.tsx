@@ -64,7 +64,6 @@ export default function Home() {
         <div className="card-head">
           <div>
             <h2>{icon}{title}</h2>
-            <div className="small muted">{sub}</div>
           </div>
           <button className="btn btn-sm" onClick={() => s.openForm('pulse', { column_type: col, target_date: date })}><Plus size={13} /> Add Update</button>
         </div>
@@ -82,7 +81,6 @@ export default function Home() {
       <div className="page-head">
         <div>
           <h1>Daily Calibration Hub</h1>
-          <p>Morning huddle pulse — what's new, what's up today, and what's coming tomorrow.</p>
         </div>
       </div>
 

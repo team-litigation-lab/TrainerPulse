@@ -30,7 +30,6 @@ export default function Links() {
       <div className="page-head">
         <div>
           <h1>Common Links</h1>
-          <p>The training team's resource vault — curriculum, SOPs, rubrics and management updates.</p>
         </div>
         <div className="row">
           <div className="search" style={{ minWidth: 240 }}>

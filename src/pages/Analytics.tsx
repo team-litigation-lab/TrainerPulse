@@ -146,7 +146,6 @@ export default function Analytics() {
       <div className="page-head">
         <div>
           <h1>YTD Analytics &amp; Reports</h1>
-          <p>{filters.range === 'Custom' ? 'Custom range' : `${filters.range} ${filters.year}`} · {fmtFull(b.from)} – {fmtFull(b.to)} · {filters.cohortId === 'all' ? 'All cohorts' : cohortName(db, filters.cohortId)} <span className="faint no-print">(change in the top bar)</span></p>
         </div>
         <div className="row no-print">
           <button className="btn" onClick={exportAll}><Download size={14} /> Export CSV</button>
@@ -315,7 +314,7 @@ function FeedbackBanner() {
     <section className="card mb no-print" style={{ borderColor: 'var(--accent)', background: 'var(--accent-soft)' }}>
       <div className="card-body col">
         <div className="row between wrap">
-          <div><h2>Linked Trainee Feedback Form</h2><div className="small muted">External / Portal form that trainees fill out. Responses sync into the log below.</div></div>
+          <h2>Linked Trainee Feedback Form</h2>
           <div className="row wrap">
             <button className="btn btn-sm" onClick={copy} disabled={!saved}><Copy size={12} /> Copy Link</button>
             <a className="btn btn-sm" href={saved || undefined} target="_blank" rel="noreferrer"><ExternalLink size={12} /> Open Form</a>

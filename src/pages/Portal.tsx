@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowDownLeft, ArrowUpRight, KeyRound, PlugZap, RefreshCw, RotateCw, Save, ShieldCheck, Webhook } from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight, KeyRound, PlugZap, RefreshCw, RotateCw, Save, ShieldCheck } from 'lucide-react';
 import { useStore } from '../store';
 import { DiscordSheetCard } from './AttendanceDiscord';
 import { TeamAccess } from './Auth';
@@ -43,7 +43,6 @@ export default function Portal() {
       <div className="page-head">
         <div>
           <h1>Portal Sync &amp; Settings</h1>
-          <p>Keep TrainerPulse wired to the Company / Trainee Portal — connection, two-way sync rules and the audit log.</p>
         </div>
         <div className="row">
           <Badge t={connected ? 'good' : 'bad'}>{connected ? '● Connected' : '● Disconnected'}</Badge>
@@ -56,20 +55,13 @@ export default function Portal() {
       <TeamAccess />
       <DiscordSheetCard />
 
-      {!live && (
-        <div className="card mb" style={{ borderColor: 'var(--warn)' }}>
-          <div className="card-body small">
-            <b>Mock adapter is active.</b> Sync, Test Connection and the audit log all work, but no data leaves TrainerPulse and inbound data is simulated. To connect the real portal, set <code>PORTAL_API_MODE</code> to <code>live</code> in <code>wrangler.jsonc</code> — the endpoints are defined in <code>worker/services/portalApi.ts</code>.
-          </div>
-        </div>
-      )}
 
       <div className="grid g2 mb">
         <Card title="Connection & Auth" icon={<KeyRound size={15} />}>
           <form className="form-grid" onSubmit={save} noValidate>
             <div className="field full"><label htmlFor="p-url">Portal Base URL</label><input id="p-url" className="input" value={form.portal_base_url} onChange={(e) => setForm({ ...form, portal_base_url: e.target.value })} placeholder="https://portal.yourcompany.com" /></div>
-            <div className="field"><label htmlFor="p-tok">API Key / Bearer Token</label><input id="p-tok" className="input" type="password" autoComplete="new-password" value={form.portal_api_token} onChange={(e) => setForm({ ...form, portal_api_token: e.target.value })} placeholder={st.portal_api_token_masked || 'Not set'} /><span className="small faint">Stored server-side and never sent back to the browser. Leave blank to keep the current key.</span></div>
-            <div className="field"><label htmlFor="p-sec">Webhook Secret</label><input id="p-sec" className="input" type="password" autoComplete="new-password" value={form.portal_webhook_secret} onChange={(e) => setForm({ ...form, portal_webhook_secret: e.target.value })} placeholder={st.portal_webhook_secret_masked || 'Not set'} /><span className="small faint">Signs inbound webhooks (HMAC-SHA256).</span></div>
+            <div className="field"><label htmlFor="p-tok">API Key / Bearer Token</label><input id="p-tok" className="input" type="password" autoComplete="new-password" value={form.portal_api_token} onChange={(e) => setForm({ ...form, portal_api_token: e.target.value })} placeholder={st.portal_api_token_masked || 'Not set'} /></div>
+            <div className="field"><label htmlFor="p-sec">Webhook Secret</label><input id="p-sec" className="input" type="password" autoComplete="new-password" value={form.portal_webhook_secret} onChange={(e) => setForm({ ...form, portal_webhook_secret: e.target.value })} placeholder={st.portal_webhook_secret_masked || 'Not set'} /></div>
             <div className="field"><label htmlFor="p-th">Passing threshold (%)</label><input id="p-th" className="input" type="number" min={0} max={100} value={form.passing_threshold} onChange={(e) => setForm({ ...form, passing_threshold: e.target.value })} /></div>
             <div className="field"><label htmlFor="p-cur">Currency symbol</label><input id="p-cur" className="input" maxLength={4} value={form.currency_symbol} onChange={(e) => setForm({ ...form, currency_symbol: e.target.value })} /></div>
             {err && <div className="full" style={{ color: 'var(--bad)' }} role="alert">{err}</div>}
@@ -86,13 +78,12 @@ export default function Portal() {
               <div className="row small strong muted" style={{ margin: '2px 0 4px' }}>{dir.startsWith('In') ? <ArrowDownLeft size={13} /> : <ArrowUpRight size={13} />} {dir}</div>
               {RULES.filter((r) => r.dir === dir).map((r) => (
                 <div key={r.key} className="row between" style={{ padding: '6px 0' }}>
-                  <div><div>{r.label}</div><div className="small faint">{r.hint}</div></div>
+                  <div>{r.label}</div>
                   <Switch on={st[r.key] === '1'} label={r.label} onChange={(v) => s.saveSettings({ [r.key]: v }, `${r.label}: ${v ? 'on' : 'off'}`)} />
                 </div>
               ))}
             </div>
           ))}
-          <div className="small muted row" style={{ alignItems: 'flex-start' }}><Webhook size={14} style={{ flex: 'none', marginTop: 2 }} /><span>Webhook endpoint for the portal: <code>POST {window.location.origin}/api/webhooks/portal</code> with header <code>x-portal-signature</code>.</span></div>
         </Card>
       </div>
 

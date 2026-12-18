@@ -343,11 +343,11 @@ body { font-family: 'IBM Plex Sans', Arial, Helvetica, sans-serif; }
 .sidebar { background: linear-gradient(180deg, #081226 0%, #0f2148 45%, #132a5c 100%); border-right: 0; color: #e6ebf5; }
 .brand { padding: 16px 14px; gap: 12px; border-bottom: 1px solid rgba(255,255,255,.08); position: relative; }
 .brand::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: linear-gradient(90deg, transparent 0%, #f97316 22%, #38bdf8 62%, transparent 100%); }
-.brand-plate { background: #fff; border-radius: 10px; padding: 5px 7px; display: grid; place-items: center; flex: none; box-shadow: 0 6px 18px -10px rgba(0,0,0,.6); }
-.brand-plate img { height: 46px; width: auto; display: block; }
-.brand-plate.gate img { height: 58px; }
+.brand-plate { background: #fff; border-radius: 9px; padding: 3px; display: grid; place-items: center; flex: none; box-shadow: 0 6px 18px -10px rgba(0,0,0,.6); }
+.brand-plate img { height: 44px; width: 44px; display: block; border-radius: 6px; }
+.brand-plate.gate img { height: 52px; width: 52px; }
 .brand-title { display: flex; flex-direction: column; line-height: 1.1; min-width: 0; }
-.brand-title .bt-top { font-size: 10.5px; letter-spacing: .08em; white-space: nowrap; text-transform: uppercase; color: #c9d3e8; font-weight: 600; }
+.brand-title .bt-top { font-size: 12.5px; letter-spacing: .06em; white-space: nowrap; text-transform: uppercase; color: #c9d3e8; font-weight: 600; }
 .brand-title .bt-main { font-size: 22px; font-weight: 800; letter-spacing: .02em; background: var(--gold); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .brand-title.dark .bt-top { color: var(--text-3); }
 .brand-title.dark .bt-main { background: none; color: var(--navy); }

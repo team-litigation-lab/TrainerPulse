@@ -60,7 +60,6 @@ export default function Trainees() {
       <div className="page-head">
         <div>
           <h1>Trainee Tracker</h1>
-          <p>Attendance, performance and action plans by cohort. Click a trainee to open their profile. Passing threshold: {th}%.</p>
         </div>
         <div className="row wrap">
           <Seg options={['All', 'In Training'] as const} value={scope} onChange={setScope} />
@@ -76,7 +75,7 @@ export default function Trainees() {
           <button className="btn btn-sm" onClick={() => setAnchor(addDays(anchor, -7))} aria-label="Previous week"><ChevronLeft size={14} /></button>
           <button className="btn btn-sm" onClick={() => setAnchor(today)}>This week</button>
           <button className="btn btn-sm" onClick={() => setAnchor(addDays(anchor, 7))} aria-label="Next week"><ChevronRight size={14} /></button>
-          <span className="muted small">{fmtFull(days[0])} – {fmtFull(days[days.length - 1])} · click a cell to cycle Present → Late → Absent → Excused</span>
+          <span className="muted small">{fmtFull(days[0])} – {fmtFull(days[days.length - 1])}</span>
         </div>
       )}
 

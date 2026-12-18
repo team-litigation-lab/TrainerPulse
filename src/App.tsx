@@ -69,7 +69,7 @@ function Shell() {
     <div className="app">
       <aside className={`sidebar ${menu ? 'open' : ''}`}>
         <div className="brand">
-          <span className="brand-plate"><img src="/lsh-logo.svg" alt="Legal Support Help" /></span>
+          <span className="brand-plate"><img src="/lsh-mark.png" alt="LSH" /></span>
           <span className="brand-title"><span className="bt-top">Legal Support Help</span><span className="bt-main">TrainerPulse</span></span>
         </div>
         <nav className="nav">

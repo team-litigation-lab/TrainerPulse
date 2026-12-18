@@ -14,7 +14,6 @@ export default function Operations() {
       <div className="page-head">
         <div>
           <h1>Dept. Tasks</h1>
-          <p>Delegate department tasks and track them to done.</p>
         </div>
         <div className="row">
           <button className="btn btn-primary" onClick={() => s.openForm('task')}><Plus size={14} /> New Task</button>
@@ -33,7 +32,6 @@ export function TrainerSchedule() {
       <div className="page-head">
         <div>
           <h1>Trainer Schedule</h1>
-          <p>The whole training team's schedule in one calendar. Click a time to add a block; drag a block to move it.</p>
         </div>
         <div className="row">
           <button className="btn btn-primary" onClick={() => s.openForm('event')}><Plus size={14} /> Schedule Block</button>
@@ -66,7 +64,6 @@ function Tasks() {
       <div className="row wrap mb">
         <Seg options={['Kanban', 'Table'] as const} value={view} onChange={setView} />
         <select className="input sm" value={who} onChange={(e) => setWho(e.target.value)} aria-label="Filter by assignee"><option value="">All assignees</option>{activeTrainers(db).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
-        <span className="small muted">Urgent tasks assigned by {lead?.name} are pinned to the assignee's workspace and the Home Hub.</span>
       </div>
       {view === 'Kanban' ? (
         <div className="kanban">

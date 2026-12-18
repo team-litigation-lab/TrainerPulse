@@ -74,7 +74,6 @@ export default function Attendance() {
       <div className="page-head">
         <div>
           <h1>Attendance Sheet</h1>
-          <p>Daily attendance by cohort, with exact Time In / Out from the Discord sheet. Click a cell to cycle Present → Late → Absent → Excused; right-click for times and the attendance sheet status.</p>
         </div>
         <div className="row wrap">
           <button className="btn" onClick={() => setImporting(true)}><MessageSquare size={14} /> Import Discord Sheet</button>

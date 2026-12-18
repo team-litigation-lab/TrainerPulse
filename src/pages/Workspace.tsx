@@ -47,7 +47,6 @@ export default function Workspace({ trainerId }: { trainerId: number }) {
           <span className="avatar" style={{ background: t.color_code, width: 40, height: 40, fontSize: 16 }}>{t.name[0]}</span>
           <div>
             <h1>{t.name}'s Workspace</h1>
-            <p>{t.role} · {t.email}{!t.is_active && ' · inactive'}</p>
           </div>
         </div>
         <div className="row">

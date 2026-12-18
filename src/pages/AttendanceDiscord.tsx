@@ -37,7 +37,6 @@ export function NeedsStatusPanel({ limit }: { limit?: number }) {
     return (
       <div className="card mb" style={{ borderLeft: '3px solid var(--info)', padding: '12px 14px' }}>
         <div className="row wrap"><BellRing size={16} /> <b>Discord time stamps are not connected yet.</b>
-          <span className="muted small">Import the Discord attendance sheet (button above) or set up its 15-minute sync in Portal Sync &amp; Settings. Then any trainee with no time stamp is flagged here for a status.</span>
         </div>
       </div>
     );
@@ -55,7 +54,6 @@ export function NeedsStatusPanel({ limit }: { limit?: number }) {
           <b>{items.length} trainee day{items.length === 1 ? '' : 's'} with no Discord time stamp — set a status</b>
           {mine.length > 0 && <Badge t="bad">{mine.length} in your cohorts</Badge>}
         </div>
-        <span className="small muted">No time in on the Discord sheet by {db.settings.no_stamp_after || '10:00'} ({(db.settings.attendance_tz || 'America/New_York').replace('America/New_York', 'Eastern')}). Choose NCNS, RL, EOP, Sick Leave or Absent with Notif — or Present / Late if they forgot to post.</span>
       </div>
       <div className="table-wrap">
         <table className="table">
