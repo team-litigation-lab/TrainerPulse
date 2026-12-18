@@ -10,7 +10,7 @@ import { ensureSchema, resetAll } from './seed.ts';
 import { getPortalApi, getPortalConfig, getPortalMode } from './services/portalApi.ts';
 import { importDiscordRows } from './discord.ts';
 import { applyAssessments, applyAttendance, applyFeedback, applyTrainees, runSync } from './services/sync.ts';
-import { changeLeadPin, changeTeamPassword, cookieOf, enter, hex, listDevices, revoke, same, sessionOf, setCookie, sha256 } from './auth.ts';
+import { changeLeadPin, changeTeamPassword, cookieOf, enter, hex, listDevices, revoke, same, sessionOf, setCookie, sha256, setTrainingRate } from './auth.ts';
 
 const SECRET_KEYS = ['portal_api_token', 'portal_webhook_secret', 'discord_sheet_key', 'sheets_report_key', 'google_sa_key'];
 
@@ -132,6 +132,7 @@ async function api(req: Request, env: Env, store: Store, path: string): Promise<
     await revoke(req, store, session, await body(req));
     return json(await listDevices(store, session));
   }
+  if (path === '/api/settings/training-rate' && m === 'POST') { await setTrainingRate(req, store, await body(req)); return json(publicSettings(env, await store.getSettings())); }
   if (path === '/api/auth/lead-pin' && m === 'POST') { await changeLeadPin(req, store, await body(req)); return json({ ok: true }); }
   if (path === '/api/auth/team-password' && m === 'POST') return json({ ok: true }, 200, { 'Set-Cookie': await changeTeamPassword(req, store, await body(req)) });
   if (path === '/api/bootstrap' && m === 'GET') {
@@ -143,7 +144,7 @@ async function api(req: Request, env: Env, store: Store, path: string): Promise<
   if (path === '/api/settings' && m === 'PUT') {
     const stmts: D1PreparedStatement[] = [];
     for (const [k, v] of Object.entries(await body(req))) {
-      if (!/^[a-z0-9_]+$/.test(k) || k.endsWith('_masked') || k === 'portal_api_mode' || k === 'schema_version' || k === 'team_password_hash' || k === 'lead_pin_hash') continue;
+      if (!/^[a-z0-9_]+$/.test(k) || k.endsWith('_masked') || k === 'portal_api_mode' || k === 'schema_version' || k === 'team_password_hash' || k === 'lead_pin_hash' || k.startsWith('training_rate') || k === 'training_break_min') continue;
       if (SECRET_KEYS.includes(k) && !v) continue; // blank secret = keep the stored one
       if (k === 'google_sa_key') {
         let sa;

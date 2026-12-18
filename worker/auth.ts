@@ -149,3 +149,12 @@ export async function changeLeadPin(req: Request, store: Store, body: Row) {
   if (!/^\d{8,12}$/.test(pin)) throw new HttpError(400, 'The Lead PIN must be 8 to 12 digits.');
   await (await saveHash(store, 'lead_pin_hash', pin)).run();
 }
+
+/** The training hourly rate and unpaid break (minutes): only with the Lead PIN. */
+export async function setTrainingRate(req: Request, store: Store, body: Row) {
+  await verify(req, store, body.pin, 'lead_pin_hash');
+  const rate = Number(body.rate), brk = Number(body.break_min ?? 0);
+  if (!Number.isFinite(rate) || rate < 0 || rate > 10000) throw new HttpError(400, 'Enter the hourly rate as a number, for example 5 or 5.50.');
+  if (!Number.isFinite(brk) || brk < 0 || brk > 180) throw new HttpError(400, 'The unpaid break must be 0 to 180 minutes.');
+  await store.batch([store.settingStmt('training_rate', String(rate)), store.settingStmt('training_break_min', String(Math.round(brk))), store.settingStmt('training_rate_updated', new Date().toISOString())]);
+}

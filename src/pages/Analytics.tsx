@@ -7,7 +7,7 @@ import AtAGlance from './AtAGlance';
 import { ytdSections } from '../lib/reports';
 import { Badge, Card, Empty, Kpi, Stars, Tabs } from '../components/ui';
 import { ChartTip, DownloadChart, Legend, SERIES } from '../components/charts';
-import { COST_CATEGORIES } from '../components/forms';
+import { breakOf, payByTrainee, payDays, rateOf, total, totalHours } from '../lib/salary';
 import { activeTrainers, attendanceRate, byId, cohortName, competencyDelta, eventHours, inRange, rangeBounds, traineeName, trainerName, type Row } from '../lib/metrics';
 import { avg, downloadCsv, fmtDate, fmtFull, fmtMonth, money, pct, sum, todayStr } from '../lib/util';
 
@@ -37,11 +37,12 @@ export default function Analytics() {
     const tids = new Set(trainees.map((t) => t.id));
     const deployed = trainees.filter((t) => t.deployment_status === 'Deployed');
     const dropped = trainees.filter((t) => t.deployment_status === 'Dropped/Attrited');
-    const costs = db.dept_costs.filter((c) => inRange(`${c.month_year}-15`, { from: `${b.from.slice(0, 7)}-01`, to: `${b.to.slice(0, 7)}-31` }) && (filters.cohortId === 'all' || c.cohort_id === filters.cohortId)).sort((a, b2) => a.month_year.localeCompare(b2.month_year) || a.category.localeCompare(b2.category));
+    const pay = payDays(db, b.from, b.to, (t) => filters.cohortId === 'all' || t.cohort_id === filters.cohortId);
+    const costs = payByTrainee(pay);
     const feedback = db.feedback_logs.filter((f) => inRange(f.date, b) && (filters.cohortId === 'all' || f.cohort_id === filters.cohortId)).sort((a, b2) => b2.date.localeCompare(a.date));
     const plans = db.trainee_action_plans.filter((p) => tids.has(p.trainee_id) && p.status !== 'Draft');
     const deltas = trainees.map((t) => competencyDelta(db, t.id)).filter(Boolean) as NonNullable<ReturnType<typeof competencyDelta>>[];
-    const totalCost = sum(costs.map((c) => c.actual_amount));
+    const totalCost = total(pay);
 
     const cohortRows = cohorts.map((c) => {
       const ts = trainees.filter((t) => t.cohort_id === c.id);
@@ -67,7 +68,7 @@ export default function Analytics() {
         'Improvement (pts)': dl ? r1(dl.delta) : null, 'Improvement %': dl ? r1(dl.pctChange) : null, 'Assessment %': t.assessment_score, 'QA %': t.qa_score, 'Attendance %': r1(attendanceRate(db, t.id) ?? NaN), Status: t.overall_status, Deployment: t.deployment_status,
       };
     });
-    const costRows = costs.map((c) => ({ _row: c, Month: c.month_year, Category: c.category, Cohort: c.cohort_id ? cohortName(db, c.cohort_id) : 'Department-wide', Description: c.description, Budgeted: c.budgeted_amount, Actual: c.actual_amount, Variance: c.budgeted_amount - c.actual_amount }));
+    const costRows = costs.map((c) => ({ _row: c.trainee, Trainee: c.trainee.full_name, Cohort: cohortName(db, c.trainee.cohort_id), 'Days Paid': c.days, 'Paid Hours': r1(c.hours), 'Salary To Date': Math.round(c.pay * 100) / 100, 'Days Without Time Out': c.noOut }));
     const events = db.schedule_events.filter((e) => inRange(e.start_datetime, b));
     const trainerRows = activeTrainers(db).map((t) => {
       const ev = events.filter((e) => e.trainer_id === t.id);
@@ -89,9 +90,9 @@ export default function Analytics() {
       const ts = trainees.filter((t) => cs.some((c) => c.id === t.cohort_id));
       const dls = ts.map((t) => competencyDelta(db, t.id)).filter(Boolean) as any[];
       const fb = feedback.filter((f) => cs.some((c) => c.id === f.cohort_id));
-      const cost = sum(costs.filter((c) => cs.some((x) => x.id === c.cohort_id)).map((c) => c.actual_amount));
+      const cost = total(costs.filter((c) => cs.some((x) => x.id === c.trainee.cohort_id)));
       const dep = ts.filter((t) => t.deployment_status === 'Deployed').length;
-      return { 'Program Track': track, Cohorts: cs.length, Trainees: ts.length, Deployed: dep, 'Avg Competency Improvement %': r1(avg(dls.map((x) => x.pctChange))), 'Avg Feedback (5)': r1(avg(fb.map((f) => f.overall_rating))), 'Cohort-Attributed Cost': Math.round(cost), 'Cost / Deployed': dep ? Math.round(cost / dep) : null };
+      return { 'Program Track': track, Cohorts: cs.length, Trainees: ts.length, Deployed: dep, 'Avg Competency Improvement %': r1(avg(dls.map((x) => x.pctChange))), 'Avg Feedback (5)': r1(avg(fb.map((f) => f.overall_rating))), 'Trainee Salary': Math.round(cost), 'Cost / Deployed': dep ? Math.round(cost / dep) : null };
     });
 
     // ---- chart data ----
@@ -101,13 +102,9 @@ export default function Analytics() {
       const rows = db.competency_scores.filter((c) => c.category === category && tids.has(c.trainee_id));
       return { name: category, 'Pre-Training': r1(avg(rows.map((x) => x.pre_score))), 'Post / Latest': r1(avg(rows.map((x) => x.post_score ?? x.mid_score ?? x.pre_score))) };
     });
-    const months = [...new Set(costs.map((c) => c.month_year))].sort();
-    const costCats = COST_CATEGORIES.filter((c) => costs.some((x) => x.category === c));
-    const costTrend = months.map((m) => {
-      const row: Row = { name: fmtMonth(m), Budget: sum(costs.filter((c) => c.month_year === m).map((c) => c.budgeted_amount)) };
-      costCats.forEach((c) => (row[c] = sum(costs.filter((x) => x.month_year === m && x.category === c).map((x) => x.actual_amount))));
-      return row;
-    });
+    const months = [...new Set(pay.map((p) => p.date.slice(0, 7)))].sort();
+    const costCats = ['Trainee Salary'];
+    const costTrend = months.map((m) => ({ name: fmtMonth(m), 'Trainee Salary': Math.round(total(pay.filter((p) => p.date.startsWith(m)))) }));
     const fbMonths = [...new Set(feedback.map((f) => f.date.slice(0, 7)))].sort();
     const fbTrend = fbMonths.map((m) => {
       const rows = feedback.filter((f) => f.date.slice(0, 7) === m);
@@ -168,7 +165,7 @@ export default function Analytics() {
             <Kpi label="Overall Retention Rate" value={pct(k.retention)} hint={`${d.dropped.length} dropped / attrited`} />
             <Kpi label="Avg Competency Improvement" value={Number.isNaN(k.improvement) ? '—' : `+${k.improvement.toFixed(1)}%`} hint="Pre → post / latest" />
             <Kpi label="Action Plan Completion" value={pct(k.planRate)} hint={`${d.plans.length} non-draft plan${d.plans.length === 1 ? '' : 's'}`} />
-            <Kpi label="Total Dept. Cost" value={money(d.totalCost, sym)} hint={`Budget ${money(sum(d.costs.map((c) => c.budgeted_amount)), sym)}`} />
+            <Kpi label="Trainee Salary To Date" value={money(d.totalCost, sym)} hint={rateOf(db) ? `${sym}${rateOf(db)}/h · ${Math.round(totalHours(d.costs))} paid hours` : 'Training rate not set'} />
             <Kpi label="Cost Per Deployed Trainee" value={Number.isNaN(k.costPer) ? '—' : money(k.costPer, sym)} />
             <Kpi label="Avg Feedback Rating" value={Number.isNaN(k.csat) ? '—' : `${k.csat.toFixed(2)} / 5`} hint={`${d.feedback.length} response${d.feedback.length === 1 ? '' : 's'}`} />
           </div>
@@ -195,14 +192,13 @@ export default function Analytics() {
               </BarChart>
             </ChartCard>
 
-            <ChartCard title="Department Cost Breakdown & Trend" empty={!d.costTrend.length} legend={d.costCats} extraLegend={<span><i style={{ background: 'var(--text)', height: 2, borderRadius: 0 }} />Budget</span>}>
+            <ChartCard title="Trainee Salary by Month" legend={[]} empty={!d.costTrend.length}>
               <ComposedChart data={d.costTrend} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
                 <CartesianGrid stroke="var(--grid)" vertical={false} />
                 <XAxis dataKey="name" tickLine={false} axisLine={{ stroke: 'var(--grid)' }} />
-                <YAxis tickLine={false} axisLine={false} tickFormatter={(v) => `${sym}${v >= 1000 ? `${Math.round(v / 1000)}k` : v}`} />
+                <YAxis tickLine={false} axisLine={false} tickFormatter={(v) => `${sym}${v >= 1000 ? `${+(v / 1000).toFixed(1)}k` : v}`} />
                 <Tooltip cursor={{ fill: 'var(--surface-2)' }} content={<ChartTip prefix={sym} />} />
-                {d.costCats.map((c, i) => <Bar key={c} dataKey={c} stackId="a" fill={i < 4 ? SERIES[i] : 'var(--text-3)'} stroke="var(--surface)" strokeWidth={2} maxBarSize={26} isAnimationActive={false} />)}
-                <Line dataKey="Budget" stroke="var(--text)" strokeWidth={2} strokeDasharray="5 4" dot={false} isAnimationActive={false} />
+                <Bar dataKey="Trainee Salary" fill={SERIES[0]} radius={[4, 4, 0, 0]} maxBarSize={36} isAnimationActive={false} />
               </ComposedChart>
             </ChartCard>
 
@@ -224,24 +220,24 @@ export default function Analytics() {
           <Report title="Table 1 · Cohort Retention & Deployment Report" rows={d.cohortRows} onExport={() => csv('cohort-retention-deployment', d.cohortRows)} fmt={{ Start: fmtDate, End: fmtDate, Status: (v) => <Badge>{v}</Badge> }} />
           <Report title="Table 2 · Trainee Competency Improvement Report" rows={d.traineeRows} onExport={() => csv('trainee-competency-improvement', d.traineeRows)} fmt={{ Status: (v) => <Badge>{v}</Badge>, Deployment: (v) => <Badge>{v}</Badge>, 'Improvement (pts)': (v) => (v === null ? '—' : <b>{v > 0 ? '+' : ''}{v}</b>) }} />
           <Report
-            title="Table 3 · Department Costs & ROI Report"
+            title="Table 3 · Trainee Salary To Date"
             rows={d.costRows}
-            onExport={() => csv('department-costs-roi', d.costRows)}
-            actions={<button className="btn btn-sm btn-primary" onClick={() => s.openForm('cost')}><Plus size={12} /> New Expense</button>}
-            fmt={{ Month: fmtMonth, Budgeted: (v) => money(v, sym), Actual: (v) => money(v, sym), Variance: (v) => <span style={{ color: v < 0 ? 'var(--bad)' : 'var(--good)' }}>{v < 0 ? '-' : '+'}{money(Math.abs(v), sym)}</span> }}
-            onEdit={(r) => s.openForm('cost', r._row)}
+            onExport={() => csv('trainee-salary-to-date', d.costRows)}
+            note={rateOf(db) ? `Paid hours (Time In to Time Out from the Discord sheet) × ${sym}${rateOf(db)}/h${breakOf(db) ? `, less a ${breakOf(db)}-minute unpaid break on days over 5 hours` : ''}. The rate is set by an admin on the Lead's workspace.` : 'The training hourly rate is not set yet: an admin sets it on the Lead\'s workspace.'}
+            fmt={{ 'Salary To Date': (v) => money(v, sym) }}
+            onEdit={(r) => s.openTrainee(r._row.id)}
             footer={
               <tr>
-                <td colSpan={4}>Total · {d.deployed.length} deployed → {Number.isNaN(k.costPer) ? '—' : `${money(k.costPer, sym)} per deployed trainee`} · {d.trainees.length ? `${money(d.totalCost / d.trainees.length, sym)} per onboarded trainee` : ''}</td>
-                <td className="num">{money(sum(d.costs.map((c) => c.budgeted_amount)), sym)}</td>
+                <td colSpan={3}>Total · {d.deployed.length} deployed → {Number.isNaN(k.costPer) ? '—' : `${money(k.costPer, sym)} per deployed trainee`}</td>
+                <td className="num">{Math.round(totalHours(d.costs))}</td>
                 <td className="num">{money(d.totalCost, sym)}</td>
-                <td className="num">{money(sum(d.costs.map((c) => c.budgeted_amount)) - d.totalCost, sym)}</td>
+                <td />
                 <td className="no-print" />
               </tr>
             }
           />
           <Report title="Table 4 · Trainer Utilization Report" rows={d.trainerRows} onExport={() => csv('trainer-utilization', d.trainerRows)} note="Hours come from Trainer Schedule blocks inside the selected range." />
-          <Report title="Table 4b · Program Summary Report" rows={d.programRows} onExport={() => csv('program-summary', d.programRows)} fmt={{ 'Cohort-Attributed Cost': (v) => money(v, sym), 'Cost / Deployed': (v) => (v === null ? '—' : money(v, sym)) }} />
+          <Report title="Table 4b · Program Summary Report" rows={d.programRows} onExport={() => csv('program-summary', d.programRows)} fmt={{ 'Trainee Salary': (v) => money(v, sym), 'Cost / Deployed': (v) => (v === null ? '—' : money(v, sym)) }} />
         </div>
       )}
 
