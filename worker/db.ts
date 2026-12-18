@@ -11,7 +11,7 @@ export interface Env {
 }
 export type Row = Record<string, any>;
 
-export const SCHEMA_VERSION = '3';
+export const SCHEMA_VERSION = '4';
 export const DDL = `
 CREATE TABLE IF NOT EXISTS trainers (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -205,6 +205,23 @@ CREATE TABLE IF NOT EXISTS portal_sync_logs (
   message TEXT,
   synced_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS roadmap_entries (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  headline TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'Training',
+  start_date TEXT NOT NULL,
+  end_date TEXT NOT NULL,
+  start_time TEXT,
+  end_time TEXT,
+  cohort_id INTEGER REFERENCES cohorts(id) ON DELETE SET NULL,
+  trainee_ids TEXT,
+  facilitator_id INTEGER REFERENCES trainers(id) ON DELETE SET NULL,
+  co_facilitator_id INTEGER REFERENCES trainers(id) ON DELETE SET NULL,
+  status TEXT DEFAULT 'Scheduled',
+  notes TEXT,
+  created_by_id INTEGER REFERENCES trainers(id) ON DELETE SET NULL,
+  created_at TEXT DEFAULT (datetime('now'))
+);
 CREATE TABLE IF NOT EXISTS trainee_flags (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   trainee_id INTEGER NOT NULL REFERENCES trainees(id) ON DELETE CASCADE,
@@ -244,7 +261,7 @@ export const TABLES = [
   'trainers', 'daily_pulse_updates', 'cohorts', 'trainees', 'attendance_records', 'coaching_logs',
   'trainee_action_plans', 'action_plan_milestones', 'competency_scores', 'dept_costs', 'feedback_logs',
   'tasks', 'schedule_events', 'personal_goals', 'personal_reminders', 'resources',
-  'resource_acknowledgments', 'portal_sync_logs', 'trainee_flags',
+  'resource_acknowledgments', 'portal_sync_logs', 'trainee_flags', 'roadmap_entries',
 ] as const;
 
 // Column whitelist, read from the DDL itself so there is one source of truth.

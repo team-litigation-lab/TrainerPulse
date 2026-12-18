@@ -29,6 +29,7 @@ export default function Links() {
     <>
       <div className="page-head">
         <div>
+          <div className="eyebrow">Resources</div>
           <h1>Common Links</h1>
         </div>
         <div className="row">

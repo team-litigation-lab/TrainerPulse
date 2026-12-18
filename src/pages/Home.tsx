@@ -62,14 +62,12 @@ export default function Home() {
     return (
       <section className={`card pulse-col ${cls}`}>
         <div className="card-head">
-          <div>
-            <h2>{icon}{title}</h2>
-          </div>
-          <button className="btn btn-sm" onClick={() => s.openForm('pulse', { column_type: col, target_date: date })}><Plus size={13} /> Add Update</button>
+          <h2>{icon}{title}</h2>
+          <button className="btn btn-sm" onClick={() => s.openForm('pulse', { column_type: col, target_date: date })}><Plus size={13} /> Add</button>
         </div>
         <div className="card-body col">
           {list.map((u) => <Note key={u.id} u={u} />)}
-          {!list.length && !children && <Empty>No updates yet — post the first note for the huddle.</Empty>}
+          {!list.length && !children && <div className="muted">No updates yet.</div>}
           {children}
         </div>
       </section>
@@ -80,6 +78,7 @@ export default function Home() {
     <>
       <div className="page-head">
         <div>
+          <div className="eyebrow">Today</div>
           <h1>Daily Calibration Hub</h1>
         </div>
       </div>

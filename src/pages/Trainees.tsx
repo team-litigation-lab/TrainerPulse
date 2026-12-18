@@ -59,6 +59,7 @@ export default function Trainees() {
     <>
       <div className="page-head">
         <div>
+          <div className="eyebrow">Trainees</div>
           <h1>Trainee Tracker</h1>
         </div>
         <div className="row wrap">

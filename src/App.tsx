@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  BarChart3, CalendarCheck, CalendarDays, CheckCircle2, ChevronDown, ClipboardList, Flag, Home as HomeIcon, Link2, Menu, MessageSquareText, Moon, Plus, RefreshCw, Search, Settings2, Sun, TriangleAlert, UserPlus, Users,
+  BarChart3, CalendarCheck, CalendarRange, CalendarDays, CheckCircle2, ChevronDown, ClipboardList, Flag, Home as HomeIcon, Link2, Menu, MessageSquareText, Moon, Plus, RefreshCw, Search, Settings2, Sun, TriangleAlert, UserPlus, Users,
 } from 'lucide-react';
 import { StoreProvider, useStore, type Toast } from './store';
 import { FormHost } from './components/forms';
@@ -17,9 +17,11 @@ import Workspace from './pages/Workspace';
 import Analytics from './pages/Analytics';
 import Links from './pages/Links';
 import Portal from './pages/Portal';
+import Roadmap from './pages/Roadmap';
 
 const NAV = [
   ['/home', 'Home', HomeIcon],
+  ['/roadmap', 'Training Roadmap', CalendarRange],
   ['/trainees', 'Trainees', Users],
   ['/attendance', 'Attendance', CalendarCheck],
   ['/schedule', 'Trainer Schedule', CalendarDays],
@@ -113,6 +115,7 @@ function Shell() {
           {page === 'attendance' && <Attendance />}
           {page === 'operations' && (s.route === '/operations/schedule' ? <TrainerSchedule /> : <Operations />)}
           {page === 'schedule' && <TrainerSchedule />}
+          {page === 'roadmap' && <Roadmap />}
           {page === 'workspace' && <Workspace trainerId={Number(s.route.split('/')[2])} />}
           {page === 'analytics' && <Analytics />}
           {page === 'links' && <Links />}

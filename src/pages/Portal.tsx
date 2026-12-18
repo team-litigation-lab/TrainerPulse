@@ -3,6 +3,7 @@ import { ArrowDownLeft, ArrowUpRight, KeyRound, PlugZap, RefreshCw, RotateCw, Sa
 import { useStore } from '../store';
 import { DiscordSheetCard } from './AttendanceDiscord';
 import { TeamAccess } from './Auth';
+import { SheetsReportsCard } from './Reports';
 import { Badge, Card, Empty, Switch } from '../components/ui';
 import { fmtStamp, relTime } from '../lib/util';
 
@@ -42,6 +43,7 @@ export default function Portal() {
     <>
       <div className="page-head">
         <div>
+          <div className="eyebrow">Setup</div>
           <h1>Portal Sync &amp; Settings</h1>
         </div>
         <div className="row">
@@ -53,6 +55,7 @@ export default function Portal() {
       </div>
 
       <TeamAccess />
+      <SheetsReportsCard />
       <DiscordSheetCard />
 
 

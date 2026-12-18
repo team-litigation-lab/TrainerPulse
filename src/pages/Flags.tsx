@@ -27,6 +27,7 @@ export default function Flags() {
     <>
       <div className="page-head">
         <div>
+          <div className="eyebrow">Trainees</div>
           <h1>Red Flags</h1>
         </div>
         <div className="row">

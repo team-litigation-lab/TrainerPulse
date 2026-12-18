@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { AlarmClock, CalendarDays, CheckSquare, Flame, ListTodo, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { useStore } from '../store';
+import { LeadDesk } from './LeadDesk';
 import { Avatar, Badge, Card, Empty } from '../components/ui';
 import { byId, catOf, eventsOn, matt, traineeName, trainerName } from '../lib/metrics';
 import { addDays, fmtDate, fmtDow, fmtTime, todayStr } from '../lib/util';
@@ -46,6 +47,7 @@ export default function Workspace({ trainerId }: { trainerId: number }) {
         <div className="row">
           <span className="avatar" style={{ background: t.color_code, width: 40, height: 40, fontSize: 16 }}>{t.name[0]}</span>
           <div>
+            <div className="eyebrow">Personal Workspace</div>
             <h1>{t.name}'s Workspace</h1>
           </div>
         </div>
@@ -138,7 +140,7 @@ export default function Workspace({ trainerId }: { trainerId: number }) {
           ))}
         </Card>
       </div>
-      <div className="row small faint mt"><Avatar name={t.name} color={t.color_code} /> Workspace generated from the standard trainer template — all four widgets stay in sync with Dept. Tasks, the Trainer Schedule and Action Plans.</div>
+      {t.id === lead?.id && <LeadDesk />}
     </>
   );
 }

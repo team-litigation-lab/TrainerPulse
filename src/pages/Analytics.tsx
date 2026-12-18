@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Bar, BarChart, CartesianGrid, ComposedChart, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Copy, Download, ExternalLink, Pencil, Plus, Printer, RefreshCw, Save } from 'lucide-react';
 import { useStore } from '../store';
+import { ReportsPanel } from './Reports';
+import { ytdSections } from '../lib/reports';
 import { Badge, Card, Empty, Kpi, Stars, Tabs } from '../components/ui';
 import { ChartTip, Legend, SERIES } from '../components/charts';
 import { COST_CATEGORIES } from '../components/forms';
@@ -145,6 +147,7 @@ export default function Analytics() {
     <>
       <div className="page-head">
         <div>
+          <div className="eyebrow">Reporting</div>
           <h1>YTD Analytics &amp; Reports</h1>
         </div>
         <div className="row no-print">
@@ -152,6 +155,7 @@ export default function Analytics() {
           <button className="btn btn-primary" onClick={() => setPrinting(true)}><Printer size={14} /> Print EOY Report</button>
         </div>
       </div>
+      <ReportsPanel ytd={ytdSections({ ...k, totalCost: d.totalCost }, d, sym)} />
       <Tabs tabs={[['overview', 'Executive Overview'], ['reports', 'Specific YTD Reports'], ['feedback', `Trainee Feedback Logs (${d.feedback.length})`]] as const} value={tab} onChange={setTab} />
 
       {show('overview') && (

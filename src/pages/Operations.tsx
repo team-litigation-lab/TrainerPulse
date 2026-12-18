@@ -13,6 +13,7 @@ export default function Operations() {
     <>
       <div className="page-head">
         <div>
+          <div className="eyebrow">Team</div>
           <h1>Dept. Tasks</h1>
         </div>
         <div className="row">
@@ -31,6 +32,7 @@ export function TrainerSchedule() {
     <>
       <div className="page-head">
         <div>
+          <div className="eyebrow">Team</div>
           <h1>Trainer Schedule</h1>
         </div>
         <div className="row">

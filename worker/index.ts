@@ -10,7 +10,7 @@ import { importDiscordRows } from './discord.ts';
 import { applyAssessments, applyAttendance, applyFeedback, applyTrainees, runSync } from './services/sync.ts';
 import { changeLeadPin, changeTeamPassword, cookieOf, enter, hex, listDevices, revoke, same, sessionOf, setCookie, sha256 } from './auth.ts';
 
-const SECRET_KEYS = ['portal_api_token', 'portal_webhook_secret', 'discord_sheet_key'];
+const SECRET_KEYS = ['portal_api_token', 'portal_webhook_secret', 'discord_sheet_key', 'sheets_report_key'];
 
 const json = (data: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers } });
@@ -71,6 +71,30 @@ async function webhook(req: Request, env: Env, store: Store): Promise<Response> 
   return json({ ok: true, processed: n });
 }
 
+/** Sends a report to the trainers' Google Sheet through the Google script (public/trainerpulse-reports.gs). */
+async function sendToSheets(req: Request, store: Store, b: Row): Promise<Row> {
+  const st = await store.getSettings();
+  const url = String(st.sheets_script_url || '').trim();
+  if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(url)) throw new HttpError(400, 'Google Sheets reports are not set up yet: Portal Sync & Settings → Google Sheets reports.', { code: 'sheets_setup' });
+  if (!st.sheets_report_key) throw new HttpError(400, 'Generate the report key first: Portal Sync & Settings → Google Sheets reports.', { code: 'sheets_setup' });
+  const report = b.ping ? undefined : { ...(b.report || {}), logo: `${new URL(req.url).origin}/lsh-mark.png`, timeZone: st.attendance_tz || 'America/New_York', currency: st.currency_symbol || '$' };
+  let res: Response;
+  try {
+    res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: st.sheets_report_key, ping: !!b.ping, report }), redirect: 'follow' });
+  } catch {
+    throw new HttpError(502, 'Could not reach the Google script.');
+  }
+  const text = await res.text();
+  let out: Row;
+  try { out = JSON.parse(text); } catch {
+    throw new HttpError(502, 'The Google script did not answer as expected. Check it is deployed as a Web app with access "Anyone", and that the URL ends in /exec.');
+  }
+  if (!out.ok) throw new HttpError(502, `Google script: ${out.error || 'failed'}`);
+  if (!b.ping) await store.setSetting('sheets_last_report', new Date().toISOString());
+  if (out.url) await store.setSetting('sheets_book_url', String(out.url).split('#')[0]);
+  return out;
+}
+
 async function api(req: Request, env: Env, store: Store, path: string): Promise<Response> {
   const m = req.method;
   if (path === '/api/health') return json({ ok: true, portal_api_mode: getPortalMode(env) });
@@ -128,6 +152,12 @@ async function api(req: Request, env: Env, store: Store, path: string): Promise<
     const result = await importDiscordRows(store, b.rows, { dryRun: !!b.dry_run, via: 'imported in the app' });
     return json(b.dry_run ? result : { ...result, data: await bootstrap(env, store) });
   }
+  if (path === '/api/settings/sheets-key' && m === 'POST') {
+    const key = 'tpr_' + hex(crypto.getRandomValues(new Uint8Array(24)).buffer);
+    await store.setSetting('sheets_report_key', key);
+    return json({ key, settings: publicSettings(env, await store.getSettings()) });
+  }
+  if (path === '/api/reports/sheets' && m === 'POST') return json(await sendToSheets(req, store, await body(req)));
   if (path === '/api/settings/discord-key' && m === 'POST') {
     const key = 'tpd_' + hex(crypto.getRandomValues(new Uint8Array(24)).buffer);
     await store.setSetting('discord_sheet_key', key);

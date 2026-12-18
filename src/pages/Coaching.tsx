@@ -15,6 +15,7 @@ export default function Coaching() {
     <>
       <div className="page-head">
         <div>
+          <div className="eyebrow">Trainees</div>
           <h1>Coaching Logs &amp; Action Plans</h1>
         </div>
         <div className="row">

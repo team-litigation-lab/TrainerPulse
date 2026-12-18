@@ -73,6 +73,7 @@ export default function Attendance() {
     <>
       <div className="page-head">
         <div>
+          <div className="eyebrow">Trainees</div>
           <h1>Attendance Sheet</h1>
         </div>
         <div className="row wrap">

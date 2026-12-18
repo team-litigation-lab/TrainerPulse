@@ -166,7 +166,7 @@ export function StoreProvider({ children, toasts }: { children: ReactNode; toast
         try {
           const settings = await http('PUT', '/api/settings', patch);
           setDb((d) => (d ? ({ ...d, settings } as DB) : d));
-          toast(toastMsg || 'Settings saved');
+          if (toastMsg !== '') toast(toastMsg || 'Settings saved');
         } catch (e) { fail(e); }
       },
       testConnection: async () => {
