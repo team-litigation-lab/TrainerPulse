@@ -3,17 +3,18 @@ import { addDays, parseDate, todayStr } from './util';
 
 /** The LSH training route, in order. Day counts are the defaults; each batch can override them. */
 export const ROUTE = [
-  { key: 'foundational', name: 'Foundational', days: 16 },
-  { key: 'litigation', name: 'Litigation', days: 8 },
-  { key: 'medsum', name: 'Medsum and Demand', days: 5 },
-  { key: 'settlement', name: 'Settlement and Liens Specialist', days: 5 },
-  { key: 'casemgmt', name: 'Case Management', days: 5 },
-  { key: 'eapa', name: 'EA/PA', days: 10 },
+  // Shift: Foundational runs 8:00–17:00; the other modules' hours are set per batch in Training Days.
+  { key: 'foundational', name: 'Foundational', days: 16, from: '08:00', to: '17:00' },
+  { key: 'litigation', name: 'Litigation', days: 8, from: '', to: '' },
+  { key: 'medsum', name: 'Medsum and Demand', days: 5, from: '', to: '' },
+  { key: 'settlement', name: 'Settlement and Liens Specialist', days: 5, from: '', to: '' },
+  { key: 'casemgmt', name: 'Case Management', days: 5, from: '', to: '' },
+  { key: 'eapa', name: 'EA/PA', days: 10, from: '', to: '' },
 ] as const;
 export type StageKey = (typeof ROUTE)[number]['key'];
 
-export type Stage = { key: StageKey; name: string; days: string[]; start: string; end: string; custom: boolean };
-type Overrides = Partial<Record<StageKey, { start?: string; days?: number }>>;
+export type Stage = { key: StageKey; name: string; days: string[]; start: string; end: string; custom: boolean; from: string; to: string };
+type Overrides = Partial<Record<StageKey, { start?: string; days?: number; from?: string; to?: string }>>;
 
 /* ---------- US holidays + the department's moved / extra off days ---------- */
 const ymd = (y: number, m: number, d: number) => `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
@@ -81,7 +82,7 @@ export function scheduleOf(c: Row | undefined): Stage[] {
     let d = nextWeekday(o.start || cursor);
     const days: string[] = [];
     for (let i = 0; i < n; i++) { days.push(d); d = nextWeekday(addDays(d, 1)); }
-    out.push({ key: r.key, name: r.name, days, start: days[0] || '', end: days[days.length - 1] || '', custom: !!(o.start || o.days !== undefined) });
+    out.push({ key: r.key, name: r.name, days, start: days[0] || '', end: days[days.length - 1] || '', custom: !!(o.start || o.days !== undefined), from: o.from ?? r.from, to: o.to ?? r.to });
     if (days.length) cursor = d;
   }
   return out;
@@ -95,6 +96,18 @@ export function stageOn(c: Row | undefined, date = todayStr()): { stage: Stage; 
   }
   return null;
 }
+/** The shift hours a batch keeps on a date (from its training that day); blank when that module has no hours set. */
+export function shiftOn(c: Row | undefined, date: string): { from: string; to: string; stage: string } | null {
+  const at = stageOn(c, date);
+  return at ? { from: at.stage.from, to: at.stage.to, stage: at.stage.name } : null;
+}
+const mins = (hm: string) => { const m = /^(\d{1,2}):(\d{2})/.exec(hm || ''); return m ? Number(m[1]) * 60 + Number(m[2]) : NaN; };
+/** Minutes late against a shift start plus grace (0 when on time or no start). */
+export function minutesLate(timeIn: string, from: string, grace = 0): number {
+  const d = mins(timeIn) - mins(from) - grace;
+  return Number.isNaN(d) || d <= 0 ? 0 : d;
+}
+
 export const stageLabel = (c: Row | undefined, date = todayStr()) => {
   const at = stageOn(c, date);
   return at ? `${at.stage.name} · Day ${at.day} of ${at.stage.days.length}` : '';

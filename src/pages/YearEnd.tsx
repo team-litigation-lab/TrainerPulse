@@ -149,7 +149,7 @@ export default function YearEnd() {
           <DownloadAllCharts />
           <button className="btn" onClick={toCsv}><Download size={14} /> Export CSV</button>
           <button className="btn" onClick={() => setPrinting(true)}><Printer size={14} /> Print Report</button>
-          <button className="btn btn-primary" onClick={toSheets} disabled={busy}><FileSpreadsheet size={14} /> {busy ? 'Sending…' : 'Send to Sheets'}</button>
+          {s.db.settings.sheets_script_url && <button className="btn btn-primary" onClick={toSheets} disabled={busy}><FileSpreadsheet size={14} /> {busy ? 'Sending…' : 'Send to Sheets'}</button>}
         </div>
       </div>
 

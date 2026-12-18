@@ -1,15 +1,16 @@
 import { useEffect, useState } from 'react';
-import { CalendarCog, CalendarOff, CheckCheck, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Download, DownloadCloud, Plus, Trash2 } from 'lucide-react';
+import { CalendarCog, CalendarOff, CheckCheck, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Download, DownloadCloud, Plus, Trash2, UserPlus } from 'lucide-react';
 import { useStore } from '../store';
 import { Badge, Empty, Kpi, Modal, Seg } from '../components/ui';
 import { attendanceRate, consecutiveAbsences, trainerName, type Row } from '../lib/metrics';
 import { downloadCsv, fmtDate, fmtFull, pct, todayStr } from '../lib/util';
 import {
-  offDaysBetween, offDaysOf, offRulesOf, overridesOf, ROUTE, scheduleOf, setOffDays, stageLabel, stageOn, statusPatch, statusTone,
+  offDaysBetween, offDaysOf, shiftOn, offRulesOf, overridesOf, ROUTE, scheduleOf, setOffDays, stageLabel, stageOn, statusPatch, statusTone,
   TRAINEE_STATUSES, traineeStatus, usHolidays, type Stage, type TraineeStatus,
 } from '../lib/program';
 import { AttCell } from './Trainees';
-import { AutoSyncBar, DiscordImport, NeedsStatusPanel } from './AttendanceDiscord';
+import { AddTrainees } from '../components/AddTrainees';
+import { AutoSyncBar, DiscordImport, NeedsStatusPanel, TodayWatch } from './AttendanceDiscord';
 
 const STATUSES = ['Present', 'Late', 'Absent', 'Excused'] as const;
 
@@ -29,6 +30,7 @@ export default function Attendance() {
   const [importing, setImporting] = useState(false);
   const [editing, setEditing] = useState<Row | null>(null);
   const [offDays, setOffDaysOpen] = useState(false);
+  const [adding, setAdding] = useState<number | 'any' | null>(null);
   const [folds, setFolds] = useFolds();
 
   const cohorts = db.cohorts
@@ -74,12 +76,14 @@ export default function Attendance() {
           <button className="btn" onClick={() => s.syncNow({ direction: 'inbound', entity: 'Attendance' })} disabled={s.syncing}><DownloadCloud size={14} /> Import Check-ins</button>
           <button className="btn" onClick={() => setOffDaysOpen(true)}><CalendarOff size={14} /> Holidays & Off Days</button>
           <button className="btn" onClick={exportCsv}><Download size={14} /> Export CSV</button>
-          <button className="btn btn-primary" onClick={() => s.openForm('attendance')}><Plus size={14} /> Log Attendance</button>
+          <button className="btn" onClick={() => s.openForm('attendance')}><Plus size={14} /> Log Attendance</button>
+          <button className="btn btn-primary" onClick={() => setAdding('any')}><UserPlus size={14} /> Add Trainees</button>
         </div>
       </div>
 
       <AutoSyncBar onManual={() => setImporting(true)} />
       {importing && <DiscordImport onClose={() => setImporting(false)} />}
+      <TodayWatch isTrainingDay={(c, d) => !!stageOn(c, d)} shiftOf={shiftOn} />
       <div id="needs-status"><NeedsStatusPanel /></div>
 
       <div className="kpi-strip mb">
@@ -103,16 +107,17 @@ export default function Attendance() {
         <BatchBlock key={c.id} c={c} open={batchOpen(c)} folds={folds}
           toggle={() => setFolds((f) => ({ ...f, [`b${c.id}`]: !batchOpen(c) }))}
           setFold={(k, v) => setFolds((f) => ({ ...f, [k]: v }))}
-          onSchedule={() => setEditing(c)} />
+          onSchedule={() => setEditing(c)} onAdd={() => setAdding(c.id)} />
       ))}
 
       {editing && <ScheduleEditor c={editing} onClose={() => setEditing(null)} />}
+      {adding !== null && <AddTrainees cohortId={adding === 'any' ? undefined : adding} onClose={() => setAdding(null)} />}
       {offDays && <OffDaysEditor onClose={() => setOffDaysOpen(false)} />}
     </>
   );
 }
 
-function BatchBlock({ c, open, folds, toggle, setFold, onSchedule }: { c: Row; open: boolean; folds: Record<string, boolean>; toggle: () => void; setFold: (k: string, v: boolean) => void; onSchedule: () => void }) {
+function BatchBlock({ c, open, folds, toggle, setFold, onSchedule, onAdd }: { c: Row; open: boolean; folds: Record<string, boolean>; toggle: () => void; setFold: (k: string, v: boolean) => void; onSchedule: () => void; onAdd: () => void }) {
   const s = useStore();
   const { db } = s;
   const today = todayStr();
@@ -148,11 +153,12 @@ function BatchBlock({ c, open, folds, toggle, setFold, onSchedule }: { c: Row; o
         {open ? <ChevronDown size={20} /> : <ChevronRight size={20} />}
         <b className="batch-name">{c.name}</b>
         <Badge>{c.status}</Badge>
-        {now && <span className="batch-now">{now.stage.name} · Day {now.day} of {now.stage.days.length}</span>}
+        {now && <span className="batch-now">{now.stage.name} · Day {now.day} of {now.stage.days.length}{now.stage.from ? ` · ${now.stage.from}–${now.stage.to}` : ' · set shift hours'}</span>}
         <span className="small muted">Lead: {trainerName(db, c.lead_trainer_id)} · {inTraining.length} in training{endorsed ? ` · ${endorsed} endorsed` : ''}{left ? ` · ${left} left` : ''}</span>
         <span className="grow" />
         <span className="row" onClick={(e) => e.stopPropagation()}>
           {now && c.status === 'Active' && <button className="btn btn-sm" onClick={markAllPresent} title="Marks every trainee in training without a record today as Present"><CheckCheck size={13} /> Mark All Present</button>}
+          <button className="btn btn-sm" onClick={onAdd}><UserPlus size={13} /> Add Names</button>
           <button className="btn btn-sm" onClick={onSchedule}><CalendarCog size={13} /> Training Days</button>
         </span>
       </div>
@@ -187,7 +193,7 @@ function BatchBlock({ c, open, folds, toggle, setFold, onSchedule }: { c: Row; o
                 </tr>
               </thead>
               <tbody>
-                {!list.length && <tr><td colSpan={scheduled.length + 8} className="faint">No trainees in this batch.</td></tr>}
+                {!list.length && <tr><td colSpan={scheduled.length + 8} className="faint">No trainees in this batch yet. <button className="btn btn-sm" onClick={onAdd}><UserPlus size={13} /> Add Names</button></td></tr>}
                 {list.map((t) => {
                   const st = traineeStatus(t);
                   const out = st !== 'In Training';
@@ -237,7 +243,7 @@ function ScheduleEditor({ c, onClose }: { c: Row; onClose: () => void }) {
   const [start, setStart] = useState<string>(c.start_date || todayStr());
   const [ov, setOv] = useState(overridesOf(c));
   const preview = scheduleOf({ ...c, start_date: start, schedule: JSON.stringify(ov) });
-  const set = (k: string, patch: { start?: string; days?: number }) => setOv((o: any) => {
+  const set = (k: string, patch: { start?: string; days?: number; from?: string; to?: string }) => setOv((o: any) => {
     const next = { ...(o[k] || {}), ...patch };
     Object.keys(next).forEach((x) => (next[x] === '' || next[x] === undefined) && delete next[x]);
     return { ...o, [k]: next };
@@ -255,10 +261,10 @@ function ScheduleEditor({ c, onClose }: { c: Row; onClose: () => void }) {
       <button className="btn btn-primary" onClick={save}>Save Training Days</button>
     </>}>
       <div className="modal-body">
-      <p className="small muted">Each training starts the next working day after the one before it. US holidays and off days are skipped. Set a start date only to move a training.</p>
+      <p className="small muted">Each training starts the next working day after the one before it; US holidays and off days are skipped. Set a start date only to move a training. Shift hours decide who is late: Foundational is 8:00–17:00; set the hours of the other modules here.</p>
       <label className="field"><span>Batch Start Date</span><input type="date" value={start} onChange={(e) => setStart(e.target.value)} /></label>
       <table className="table">
-        <thead><tr><th>Training</th><th>Starts</th><th className="num">Days</th><th>Runs</th></tr></thead>
+        <thead><tr><th>Training</th><th>Starts</th><th className="num">Days</th><th>Shift</th><th>Runs</th></tr></thead>
         <tbody>
           {ROUTE.map((r, i) => {
             const p = preview[i];
@@ -268,6 +274,12 @@ function ScheduleEditor({ c, onClose }: { c: Row; onClose: () => void }) {
                 <td><b>{r.name}</b></td>
                 <td><input type="date" value={o.start || ''} placeholder={p?.start} onChange={(e) => set(r.key, { start: e.target.value || undefined })} /> {!o.start && <span className="tiny muted">auto</span>}</td>
                 <td className="num"><input type="number" min={0} max={60} style={{ width: 70 }} value={o.days ?? r.days} onChange={(e) => set(r.key, { days: e.target.value === '' || Number(e.target.value) === r.days ? undefined : Number(e.target.value) })} /></td>
+                <td className="nowrap">
+                  <input type="time" value={o.from ?? r.from} onChange={(e) => set(r.key, { from: e.target.value === r.from ? undefined : e.target.value })} aria-label={`${r.name} shift start`} />
+                  {' – '}
+                  <input type="time" value={o.to ?? r.to} onChange={(e) => set(r.key, { to: e.target.value === r.to ? undefined : e.target.value })} aria-label={`${r.name} shift end`} />
+                  {!(o.from ?? r.from) && <div className="tiny" style={{ color: 'var(--warn)', fontWeight: 700 }}>Set the hours</div>}
+                </td>
                 <td className="small">{p?.days.length ? `${fmtFull(p.start)} – ${fmtFull(p.end)}` : <span className="faint">Skipped</span>}</td>
               </tr>
             );

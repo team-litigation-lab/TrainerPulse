@@ -1,42 +1,30 @@
 import { useState } from 'react';
-import { ArrowDownLeft, ArrowUpRight, KeyRound, PlugZap, RefreshCw, RotateCw, Save, ShieldCheck } from 'lucide-react';
-import { useStore } from '../store';
-import { DiscordSheetCard } from './AttendanceDiscord';
+import { RefreshCw, RotateCw, Save, ShieldCheck } from 'lucide-react';
+import { http, useStore } from '../store';
 import { TeamAccess } from './Auth';
-import { SheetsReportsCard } from './Reports';
-import { Badge, Card, Empty, Switch } from '../components/ui';
+import { Badge, Card, Empty } from '../components/ui';
 import { fmtStamp, relTime } from '../lib/util';
-
-const RULES: { dir: 'Inbound (Portal → TrainerPulse)' | 'Outbound (TrainerPulse → Portal)'; key: string; label: string; hint: string }[] = [
-  { dir: 'Inbound (Portal → TrainerPulse)', key: 'sync_in_rosters', label: 'Auto-import new Cohorts and Trainee Rosters', hint: 'Matched on external_portal_id — no manual double entry.' },
-  { dir: 'Inbound (Portal → TrainerPulse)', key: 'sync_in_assessments', label: 'Pull LMS Assessment Scores', hint: 'Assessment, mock call / simulation and QA scores.' },
-  { dir: 'Inbound (Portal → TrainerPulse)', key: 'sync_in_attendance', label: 'Pull portal Attendance / Check-ins', hint: 'Imported records are tagged with source = portal.' },
-  { dir: 'Inbound (Portal → TrainerPulse)', key: 'sync_in_feedback', label: 'Ingest Trainee Feedback Form responses', hint: 'Responses land directly in the Feedback Logs.' },
-  { dir: 'Outbound (TrainerPulse → Portal)', key: 'sync_out_deployment', label: 'Push trainee Deployment Status', hint: 'Ready for Production, Deployed and Dropped/Attrited.' },
-  { dir: 'Outbound (TrainerPulse → Portal)', key: 'sync_out_action_plans', label: 'Publish approved Personalized Action Plans', hint: 'Only plans with “Visible on Trainee Portal” toggled ON.' },
-  { dir: 'Outbound (TrainerPulse → Portal)', key: 'sync_out_resources', label: 'Push Management Updates / curriculum links', hint: 'Only resources flagged “Push to trainee-facing Portal”.' },
-];
 
 export default function Portal() {
   const s = useStore();
   const { db } = s;
   const st = db.settings;
-  const [form, setForm] = useState({ portal_base_url: st.portal_base_url || '', portal_api_token: '', portal_webhook_secret: '', passing_threshold: st.passing_threshold || '80', currency_symbol: st.currency_symbol || '$' });
-  const [err, setErr] = useState('');
   const [filter, setFilter] = useState('');
-  const logs = [...db.portal_sync_logs].filter((l) => !filter || l.status === filter || l.direction === filter).sort((a, b) => b.synced_at.localeCompare(a.synced_at));
-  const connected = st.portal_connected === '1';
-  const live = st.portal_api_mode === 'live';
+  const logs = [...db.portal_sync_logs].filter((l) => !filter || l.status === filter).sort((a, b) => b.synced_at.localeCompare(a.synced_at)).slice(0, 50);
+  const lsh = st.portal_api_mode === 'lsh';
+  const [ignore, setIgnore] = useState<string>(st.portal_ignore ?? 'matt, mitch, matt2, lei2');
+  const [gen, setGen] = useState({ passing_threshold: st.passing_threshold || '80', currency_symbol: st.currency_symbol || '$' });
+  const [dis, setDis] = useState({ attendance_tz: st.attendance_tz || 'America/New_York', late_grace: st.late_grace || '0', no_stamp_after: st.no_stamp_after || '10:00' });
+  const discordOk = !!st.discord_last_sync && !st.discord_error;
 
-  const save = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!/^https?:\/\/\S+$/i.test(form.portal_base_url.trim())) return setErr('Portal Base URL must be a valid http(s) URL.');
-    const th = Number(form.passing_threshold);
-    if (!(th >= 0 && th <= 100)) return setErr('Passing threshold must be between 0 and 100.');
-    if (!form.currency_symbol.trim()) return setErr('Currency symbol is required.');
-    setErr('');
-    await s.saveSettings({ ...form, portal_base_url: form.portal_base_url.trim() });
-    setForm((f) => ({ ...f, portal_api_token: '', portal_webhook_secret: '' }));
+  const saveDiscord = async () => {
+    try { new Intl.DateTimeFormat('en-US', { timeZone: dis.attendance_tz }); } catch { return s.toast('Time zone must be like America/New_York or Asia/Manila', 'error'); }
+    if (!/^\d{1,3}$/.test(dis.late_grace)) return s.toast('Grace is a number of minutes', 'error');
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(dis.no_stamp_after)) return s.toast('No-show time is HH:MM, 24-hour', 'error');
+    await s.saveSettings(dis, 'Attendance settings saved');
+  };
+  const readNow = async () => {
+    try { await http('POST', '/api/discord/pull'); await s.refresh(); s.toast('Discord sheet read'); } catch (e: any) { s.toast(e.message, 'error'); await s.refresh(); }
   };
 
   return (
@@ -47,72 +35,62 @@ export default function Portal() {
           <h1>Portal Sync &amp; Settings</h1>
         </div>
         <div className="row">
-          <Badge t={connected ? 'good' : 'bad'}>{connected ? '● Connected' : '● Disconnected'}</Badge>
-          <Badge t={live ? 'purple' : 'warn'} title="Set PORTAL_API_MODE to live in wrangler.jsonc to switch">{live ? 'Live API mode' : 'Mock adapter mode'}</Badge>
-          <button className="btn" onClick={s.testConnection} disabled={s.syncing}><PlugZap size={14} /> Check Connection</button>
-          <button className="btn btn-primary" onClick={() => s.syncNow()} disabled={s.syncing}><RefreshCw size={14} className={s.syncing ? 'spin' : ''} /> {s.syncing ? 'Syncing…' : 'Sync Portal'}</button>
+          <button className="btn btn-primary" onClick={() => s.syncNow()} disabled={s.syncing}><RefreshCw size={14} className={s.syncing ? 'spin' : ''} /> {s.syncing ? 'Syncing…' : 'Sync Now'}</button>
         </div>
       </div>
 
       <TeamAccess />
-      <SheetsReportsCard />
-      <DiscordSheetCard />
-
 
       <div className="grid g2 mb">
-        <Card title="Connection & Auth" icon={<KeyRound size={15} />}>
-          <form className="form-grid" onSubmit={save} noValidate>
-            <div className="field full"><label htmlFor="p-url">Portal Base URL</label><input id="p-url" className="input" value={form.portal_base_url} onChange={(e) => setForm({ ...form, portal_base_url: e.target.value })} placeholder="https://portal.yourcompany.com" /></div>
-            <div className="field"><label htmlFor="p-tok">API Key / Bearer Token</label><input id="p-tok" className="input" type="password" autoComplete="new-password" value={form.portal_api_token} onChange={(e) => setForm({ ...form, portal_api_token: e.target.value })} placeholder={st.portal_api_token_masked || 'Not set'} /></div>
-            <div className="field"><label htmlFor="p-sec">Webhook Secret</label><input id="p-sec" className="input" type="password" autoComplete="new-password" value={form.portal_webhook_secret} onChange={(e) => setForm({ ...form, portal_webhook_secret: e.target.value })} placeholder={st.portal_webhook_secret_masked || 'Not set'} /></div>
-            <div className="field"><label htmlFor="p-th">Passing threshold (%)</label><input id="p-th" className="input" type="number" min={0} max={100} value={form.passing_threshold} onChange={(e) => setForm({ ...form, passing_threshold: e.target.value })} /></div>
-            <div className="field"><label htmlFor="p-cur">Currency symbol</label><input id="p-cur" className="input" maxLength={4} value={form.currency_symbol} onChange={(e) => setForm({ ...form, currency_symbol: e.target.value })} /></div>
-            {err && <div className="full" style={{ color: 'var(--bad)' }} role="alert">{err}</div>}
-            <div className="full row between">
-              <span />
-              <button className="btn btn-primary" type="submit"><Save size={14} /> Save Changes</button>
-            </div>
-          </form>
+        <Card title="Training Portal" icon={<RotateCw size={15} />} actions={<Badge t={lsh && st.portal_connected === '1' ? 'good' : 'warn'}>{lsh ? (st.portal_connected === '1' ? 'Syncing automatically' : 'Waiting for first sync') : 'Not connected'}</Badge>}>
+          <p style={{ marginTop: 0 }}>Approved trainees and their batches come from the Training Portal every 15 minutes. Nothing to set up.</p>
+          {st.portal_last_sync && <p className="small muted">Last synced {relTime(st.portal_last_sync)}</p>}
+          <label className="field"><span>Portal logins to leave out (trainer test accounts)</span>
+            <span className="row" style={{ flexWrap: 'nowrap' }}>
+              <input className="input" value={ignore} onChange={(e) => setIgnore(e.target.value)} />
+              <button className="btn" onClick={() => s.saveSettings({ portal_ignore: ignore }, 'Saved')}><Save size={14} /> Save</button>
+            </span>
+          </label>
         </Card>
 
-        <Card title="Two-Way Sync Rules" icon={<RotateCw size={15} />}>
-          {(['Inbound (Portal → TrainerPulse)', 'Outbound (TrainerPulse → Portal)'] as const).map((dir) => (
-            <div key={dir} style={{ marginBottom: 10 }}>
-              <div className="row small strong muted" style={{ margin: '2px 0 4px' }}>{dir.startsWith('In') ? <ArrowDownLeft size={13} /> : <ArrowUpRight size={13} />} {dir}</div>
-              {RULES.filter((r) => r.dir === dir).map((r) => (
-                <div key={r.key} className="row between" style={{ padding: '6px 0' }}>
-                  <div>{r.label}</div>
-                  <Switch on={st[r.key] === '1'} label={r.label} onChange={(v) => s.saveSettings({ [r.key]: v }, `${r.label}: ${v ? 'on' : 'off'}`)} />
-                </div>
-              ))}
-            </div>
-          ))}
+        <Card title="Discord Attendance Sheet" icon={<RotateCw size={15} />} actions={<Badge t={discordOk ? 'good' : 'warn'}>{discordOk ? 'Reading automatically' : 'Not readable yet'}</Badge>}>
+          {discordOk
+            ? <p style={{ marginTop: 0 }}>Log-ins and log-outs are read every 15 minutes. Last read {relTime(st.discord_last_sync)}.</p>
+            : <div className="watch-note" style={{ margin: '0 0 12px', borderRadius: 8 }}>{st.discord_error || 'Not read yet.'}</div>}
+          <div className="form-grid">
+            <label className="field"><span>Sheet time zone</span><input className="input" value={dis.attendance_tz} onChange={(e) => setDis({ ...dis, attendance_tz: e.target.value })} /></label>
+            <label className="field"><span>Grace minutes before Late</span><input className="input" inputMode="numeric" value={dis.late_grace} onChange={(e) => setDis({ ...dis, late_grace: e.target.value })} /></label>
+            <label className="field"><span>Did not come in after (HH:MM)</span><input className="input" value={dis.no_stamp_after} onChange={(e) => setDis({ ...dis, no_stamp_after: e.target.value })} /></label>
+          </div>
+          <p className="small muted">Late is measured from each batch's shift: Foundational 8:00–5:00; other modules' hours are set in Attendance → Training Days.</p>
+          <div className="row"><button className="btn btn-primary" onClick={saveDiscord}><Save size={14} /> Save</button><button className="btn" onClick={readNow}><RefreshCw size={14} /> Read Now</button></div>
         </Card>
       </div>
 
-      <Card
-        flush
-        title="Sync Health & Audit Log"
-        actions={
-          <select className="input sm" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Filter log">
-            <option value="">All entries</option><option value="inbound">Inbound</option><option value="outbound">Outbound</option><option value="success">Success</option><option value="partial">Partial</option><option value="error">Error</option>
-          </select>
-        }
-      >
+      <Card title="General" icon={<ShieldCheck size={15} />} className="mb">
+        <div className="row wrap" style={{ alignItems: 'flex-end' }}>
+          <label className="field"><span>Passing score (%)</span><input className="input" type="number" min={0} max={100} style={{ width: 120 }} value={gen.passing_threshold} onChange={(e) => setGen({ ...gen, passing_threshold: e.target.value })} /></label>
+          <label className="field"><span>Currency symbol</span><input className="input" maxLength={4} style={{ width: 120 }} value={gen.currency_symbol} onChange={(e) => setGen({ ...gen, currency_symbol: e.target.value })} /></label>
+          <button className="btn btn-primary" onClick={() => s.saveSettings(gen, 'Saved')}><Save size={14} /> Save</button>
+        </div>
+      </Card>
+
+      <Card flush title="Sync History" actions={
+        <select className="input sm" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Filter log">
+          <option value="">All</option><option value="success">Success</option><option value="partial">Partial</option><option value="error">Error</option>
+        </select>}>
         <div className="table-wrap">
           <table className="table">
-            <thead><tr><th>Timestamp</th><th>Direction</th><th>Entity Type</th><th className="num">Records Synced</th><th>Status</th><th>Details</th><th /></tr></thead>
+            <thead><tr><th>When</th><th>What</th><th className="num">Records</th><th>Status</th><th>Details</th></tr></thead>
             <tbody>
-              {!logs.length && <tr><td colSpan={7}><Empty>No sync activity yet — press Sync Portal to run the first sync.</Empty></td></tr>}
+              {!logs.length && <tr><td colSpan={5}><Empty>No syncs yet.</Empty></td></tr>}
               {logs.map((l) => (
                 <tr key={l.id}>
                   <td className="nowrap">{fmtStamp(l.synced_at)} <span className="small faint">· {relTime(l.synced_at)}</span></td>
-                  <td><Badge t={l.direction === 'inbound' ? 'info' : 'purple'}>{l.direction === 'inbound' ? 'Inbound' : 'Outbound'}</Badge></td>
                   <td>{l.entity_type}</td>
                   <td className="num">{l.records_processed}</td>
                   <td><Badge t={{ success: 'good', partial: 'warn', error: 'bad' }[l.status as string]}>{l.status[0].toUpperCase() + l.status.slice(1)}</Badge></td>
                   <td style={l.status === 'error' ? { color: 'var(--bad)' } : undefined}>{l.message}</td>
-                  <td>{l.status !== 'success' && <button className="btn btn-sm" disabled={s.syncing} onClick={() => s.syncNow(undefined, l.id)}><RotateCw size={12} /> Retry Sync</button>}</td>
                 </tr>
               ))}
             </tbody>

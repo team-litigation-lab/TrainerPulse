@@ -1,9 +1,15 @@
-import { AlertTriangle, CalendarClock, Check, ExternalLink, Megaphone, Pencil, Pin, Plus, Sparkles, Sunrise, Target, Zap } from 'lucide-react';
+import { Activity, AlertTriangle, CalendarClock, Check, ChevronRight, ClipboardCheck, ExternalLink, Megaphone, MessageSquarePlus, Pencil, Pin, Plus, Sparkles, Sunrise, Target, UserCheck, Users, Zap } from 'lucide-react';
+import { shiftOn, stageOn, offDaysOf, setOffDays } from '../lib/program';
 import { useStore } from '../store';
 import { NeedsStatusPanel } from './AttendanceDiscord';
-import { Avatar, Badge, Card, Empty, Kpi } from '../components/ui';
+import { Avatar, Badge, Empty } from '../components/ui';
 import { activeTrainers, assigneeLabel, byId, catOf, cohortName, consecutiveAbsences, currentStatus, eventsOn, matt, missingStamps, spotlight, traineeName, trainerName, type Row } from '../lib/metrics';
-import { addDays, fmtDate, fmtDow, fmtTime, relTime, todayStr, tomorrowStr } from '../lib/util';
+import { addDays, fmtDate, fmtDow, fmtTime, initials, relTime, todayStr, tomorrowStr } from '../lib/util';
+
+const fmt12 = (hm: string) => { const [h, m] = hm.split(':').map(Number); return `${((h + 11) % 12) + 1}${m ? `:${String(m).padStart(2, '0')}` : ''}${h < 12 ? 'am' : 'pm'}`; };
+function HeroStat({ n, label, tone = '', onClick }: { n: number; label: string; tone?: string; onClick?: () => void }) {
+  return <div className={`ws-stat ${tone} ${onClick ? 'link' : ''}`} onClick={onClick}><div className="ws-stat-n">{n}</div><div className="ws-stat-l">{label}</div></div>;
+}
 
 export default function Home() {
   const s = useStore();
@@ -11,6 +17,7 @@ export default function Home() {
   const today = todayStr();
   const tomorrow = tomorrowStr();
   const lead = matt(db);
+  setOffDays(offDaysOf(db));
 
   const notes = (col: string) =>
     db.daily_pulse_updates
@@ -60,12 +67,13 @@ export default function Home() {
   const Column = ({ col, cls, title, icon, sub, date, children }: { col: string; cls: string; title: string; icon: React.ReactNode; sub: string; date: string; children?: React.ReactNode }) => {
     const list = notes(col);
     return (
-      <section className={`card pulse-col ${cls}`}>
-        <div className="card-head">
-          <h2>{icon}{title}</h2>
+      <section className={`ws-panel pulse-panel ${cls}`}>
+        <header>
+          <span className="ws-ico">{icon}</span>
+          <div className="grow"><h2>{title}</h2><div className="small faint">{sub}</div></div>
           <button className="btn btn-sm" onClick={() => s.openForm('pulse', { column_type: col, target_date: date })}><Plus size={13} /> New</button>
-        </div>
-        <div className="card-body col">
+        </header>
+        <div className="ws-panel-body col">
           {list.map((u) => <Note key={u.id} u={u} />)}
           {!list.length && !children && <div className="muted">No updates yet.</div>}
           {children}
@@ -74,84 +82,146 @@ export default function Home() {
     );
   };
 
+  // ---- hero numbers ----
+  const presentN = count('Present') + count('Late');
+  const absentN = count('Absent');
+  const notIn = Math.max(0, roster.length - todays.length);
+  const batches = db.cohorts.filter((c) => c.status !== 'Completed' && (filters.cohortId === 'all' || c.id === filters.cohortId) && db.trainees.some((t) => t.cohort_id === c.id && t.deployment_status === 'In Training'));
+  const hour = new Date().getHours();
+  const hello = hour < 12 ? 'Good Morning' : hour < 18 ? 'Good Afternoon' : 'Good Evening';
+
   return (
     <>
-      <div className="page-head">
-        <div>
-          <div className="eyebrow">Today</div>
-          <h1>Daily Calibration Hub</h1>
+      <div className="ws-hero home-hero">
+        <div className="ws-hero-top">
+          <span className="ws-avatar home-mark"><Activity size={30} /></span>
+          <div className="grow">
+            <div className="ws-eyebrow">Daily Pulse · {fmtDate(today, { weekday: 'long', month: 'long', day: 'numeric' })}</div>
+            <h1>{hello}, Training Team</h1>
+            <div className="ws-role">{roster.length} trainee{roster.length === 1 ? '' : 's'} in training across {batches.length} batch{batches.length === 1 ? '' : 'es'}</div>
+          </div>
+          <div className="ws-actions">
+            <button className="btn ws-ghost" onClick={() => s.navigate('/attendance')}><ClipboardCheck size={16} /> Attendance</button>
+            <button className="btn ws-ghost" onClick={() => s.openForm('log')}><MessageSquarePlus size={16} /> Log Coaching</button>
+            <button className="btn ws-gold" onClick={() => s.openForm('pulse', { column_type: 'whats_new', target_date: today })}><Plus size={16} /> Post Update</button>
+          </div>
+        </div>
+        <div className="ws-stats">
+          <div className="ws-stat good link" onClick={() => s.navigate('/attendance')}>
+            <div className="ws-stat-n">{presentN}<small>/{roster.length}</small></div>
+            <div className="ws-stat-l">In Today</div>
+            <div className="ws-meter"><i style={{ width: `${roster.length ? (presentN / roster.length) * 100 : 0}%` }} /></div>
+          </div>
+          <HeroStat n={count('Late')} label="Late" tone={count('Late') ? 'warn' : ''} onClick={() => s.navigate('/attendance')} />
+          <HeroStat n={absentN} label="Did Not Come In" tone={absentN ? 'bad' : ''} onClick={() => s.navigate('/attendance')} />
+          <HeroStat n={notIn} label="Not In Yet" onClick={() => s.navigate('/attendance')} />
+          <HeroStat n={spot.length} label="Need Attention" tone={spot.length ? 'bad' : 'good'} onClick={() => s.navigate('/trainees')} />
         </div>
       </div>
 
       {missingStamps(db).length > 0 && <NeedsStatusPanel limit={5} />}
 
+      {batches.length > 0 && (
+        <div className="home-batches mb">
+          {batches.map((c) => {
+            const at = stageOn(c, today);
+            const sh = shiftOn(c, today);
+            const kids = roster.filter((t) => t.cohort_id === c.id);
+            const recs = todays.filter((a) => kids.some((k) => k.id === a.trainee_id));
+            const inN = recs.filter((a) => a.status === 'Present' || a.status === 'Late').length;
+            const lateN = recs.filter((a) => a.status === 'Late').length;
+            const outN = recs.filter((a) => a.status === 'Absent').length;
+            const pct = at ? Math.round((at.day / at.stage.days.length) * 100) : 0;
+            return (
+              <button key={c.id} className="home-batch" onClick={() => s.navigate('/attendance')}>
+                <div className="row between">
+                  <b className="hb-name">{c.name}</b>
+                  <span className="hb-count"><Users size={14} /> {kids.length}</span>
+                </div>
+                <div className="hb-stage">{at ? at.stage.name : 'No training today'}</div>
+                <div className="small muted">{at ? `Day ${at.day} of ${at.stage.days.length}` : 'Weekend, holiday or off day'}{sh?.from ? ` · ${fmt12(sh.from)}–${fmt12(sh.to)}` : at ? ' · set shift hours' : ''}</div>
+                <div className="hb-meter"><i style={{ width: `${pct}%` }} /></div>
+                <div className="hb-pills">
+                  <span className="hb-pill good">{inN} in</span>
+                  {lateN > 0 && <span className="hb-pill warn">{lateN} late</span>}
+                  {outN > 0 && <span className="hb-pill bad">{outN} out</span>}
+                  {kids.length - recs.length > 0 && <span className="hb-pill">{kids.length - recs.length} not in yet</span>}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      <section className="ws-panel mb">
+        <header><span className="ws-ico"><UserCheck size={18} /></span><h2 className="grow">Trainer Lineup · Now</h2></header>
+        <div className="lineup">
+          {activeTrainers(db).map((t) => {
+            const st = currentStatus(db, t.id);
+            const open = db.tasks.filter((x) => x.assigned_to_id === t.id && x.status !== 'Done').length;
+            return (
+              <button key={t.id} className="lineup-card" style={{ ['--me' as any]: t.color_code || '#e8b54a' }} onClick={() => s.navigate(`/workspace/${t.id}`)}>
+                <span className="tr-avatar">{initials(t.name)}</span>
+                <span className="grow" style={{ minWidth: 0 }}>
+                  <b>{t.name}</b>
+                  <span className={`lineup-st ${st.cls}`}>{st.label}{st.event ? ` · ${fmtTime(st.event.start_datetime)}` : ''}</span>
+                  <span className="small faint">{open} open task{open === 1 ? '' : 's'}</span>
+                </span>
+                <ChevronRight size={16} className="faint" />
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
       <div className="grid g3 mb">
-        <Column col="whats_new" cls="new" title="What's New" icon={<Sparkles size={15} />} sub="Fresh updates & announcements" date={today}>
+        <Column col="whats_new" cls="new" title="What's New" icon={<Sparkles size={18} />} sub="Fresh updates & announcements" date={today}>
           {(syncAlerts.length > 0 || freshUpdates.length > 0) && (
             <div>
-              <div className="small faint strong" style={{ margin: '4px 0' }}>AUTO-PULLED</div>
-              {syncAlerts.map((l) => <Auto key={l.id} icon={<AlertTriangle size={13} />} onClick={() => s.navigate('/portal')}><b>Portal sync {l.status}:</b> {l.message} <span className="faint">· {relTime(l.synced_at)}</span></Auto>)}
-              {freshUpdates.map((r) => <Auto key={r.id} icon={<Megaphone size={13} />} onClick={() => s.navigate('/links')}><b>Management update:</b> {r.title}</Auto>)}
+              <div className="auto-head">Auto-Pulled</div>
+              {syncAlerts.map((l) => <Auto key={l.id} icon={<AlertTriangle size={14} />} onClick={() => s.navigate('/portal')}><b>Portal sync {l.status}:</b> {l.message} <span className="faint">· {relTime(l.synced_at)}</span></Auto>)}
+              {freshUpdates.map((r) => <Auto key={r.id} icon={<Megaphone size={14} />} onClick={() => s.navigate('/links')}><b>Management update:</b> {r.title}</Auto>)}
             </div>
           )}
         </Column>
 
-        <Column col="whats_up" cls="up" title="What's Up" icon={<Zap size={15} />} sub="Today's focus & live lineup" date={today}>
-          <div>
-            {urgentTasks.length > 0 && <div className="small faint strong" style={{ margin: '4px 0' }}>URGENT FROM {lead?.name.toUpperCase()}</div>}
-            {urgentTasks.map((t) => (
-              <Auto key={t.id} icon={<Target size={13} />} onClick={() => s.openForm('task', t)}>
-                <b>{trainerName(db, t.assigned_to_id)}:</b> {t.title} <Badge>{t.status}</Badge>
-              </Auto>
-            ))}
-            <div className="small faint strong" style={{ margin: '10px 0 4px' }}>TRAINER LINEUP · NOW</div>
-            <div className="col" style={{ gap: 5 }}>
-              {activeTrainers(db).map((t) => {
-                const st = currentStatus(db, t.id);
-                return (
-                  <div key={t.id} className="row between" style={{ cursor: 'pointer' }} onClick={() => s.navigate(`/workspace/${t.id}`)}>
-                    <span className="row"><Avatar name={t.name} color={t.color_code} /> <b>{t.name}</b></span>
-                    <span className={`cal-chip ${st.cls}`} style={{ margin: 0, cursor: 'pointer' }} title={st.event ? `${st.event.title} · ${fmtTime(st.event.start_datetime)}–${fmtTime(st.event.end_datetime)}` : undefined}>
-                      {st.label}{st.event ? ` · ${fmtTime(st.event.start_datetime)}` : ''}
-                    </span>
-                  </div>
-                );
-              })}
+        <Column col="whats_up" cls="up" title="What's Up" icon={<Zap size={18} />} sub="Today's focus" date={today}>
+          {urgentTasks.length > 0 && (
+            <div>
+              <div className="auto-head">Urgent From {lead?.name}</div>
+              {urgentTasks.map((t) => (
+                <Auto key={t.id} icon={<Target size={14} />} onClick={() => s.openForm('task', t)}>
+                  <b>{trainerName(db, t.assigned_to_id)}:</b> {t.title} <Badge>{t.status}</Badge>
+                </Auto>
+              ))}
             </div>
-          </div>
+          )}
         </Column>
 
-        <Column col="whats_tomorrow" cls="tomorrow" title="What's for Tomorrow" icon={<Sunrise size={15} />} sub={`Preview & prep · ${fmtDow(tomorrow)}`} date={tomorrow}>
+        <Column col="whats_tomorrow" cls="tomorrow" title="Tomorrow" icon={<Sunrise size={18} />} sub={`Preview & prep · ${fmtDow(tomorrow)}`} date={tomorrow}>
           <div>
-            <div className="small faint strong" style={{ margin: '4px 0' }}>AUTO-PULLED FOR {fmtDate(tomorrow).toUpperCase()}</div>
+            <div className="auto-head">Coming Up {fmtDate(tomorrow)}</div>
             {tomorrowEvents.filter(({ e }) => e.title !== 'Morning Huddle').map(({ e, who }) => (
               <Auto key={e.id} icon={<span className="dot" style={{ background: catOf(e.category).color }} />}><b>{fmtTime(e.start_datetime)}</b> {e.title} <span className="faint">· {who.join(', ')}</span></Auto>
             ))}
-            {tasksTomorrow.map((t) => <Auto key={`t${t.id}`} icon={<Target size={13} />} onClick={() => s.openForm('task', t)}><b>Task due:</b> {t.title} <span className="faint">· {trainerName(db, t.assigned_to_id)}</span></Auto>)}
-            {followUps.map((l) => <Auto key={`l${l.id}`} icon={<CalendarClock size={13} />} onClick={() => s.openForm('log', l)}><b>Coaching follow-up:</b> {traineeName(db, l.trainee_id)} ({l.focus_metric}) <span className="faint">· {trainerName(db, l.trainer_id)}</span></Auto>)}
-            {milestonesTomorrow.map((m) => <Auto key={`m${m.id}`} icon={<Check size={13} />} onClick={() => s.openPlan(m.action_plan_id)}><b>Plan milestone:</b> {m.step_description} <span className="faint">· {assigneeLabel(db, m)}</span></Auto>)}
+            {tasksTomorrow.map((t) => <Auto key={`t${t.id}`} icon={<Target size={14} />} onClick={() => s.openForm('task', t)}><b>Task due:</b> {t.title} <span className="faint">· {trainerName(db, t.assigned_to_id)}</span></Auto>)}
+            {followUps.map((l) => <Auto key={`l${l.id}`} icon={<CalendarClock size={14} />} onClick={() => s.openForm('log', l)}><b>Coaching follow-up:</b> {traineeName(db, l.trainee_id)} ({l.focus_metric}) <span className="faint">· {trainerName(db, l.trainer_id)}</span></Auto>)}
+            {milestonesTomorrow.map((m) => <Auto key={`m${m.id}`} icon={<Check size={14} />} onClick={() => s.openPlan(m.action_plan_id)}><b>Plan milestone:</b> {m.step_description} <span className="faint">· {assigneeLabel(db, m)}</span></Auto>)}
             {!tomorrowEvents.length && !tasksTomorrow.length && !followUps.length && !milestonesTomorrow.length && <div className="small faint">Nothing scheduled or due tomorrow.</div>}
           </div>
         </Column>
       </div>
 
-      <div className="row between mb">
-        <h2>Attendance Snapshot · Today</h2>
-        <div className="row">
+      {streaks.length > 0 && (
+        <div className="row wrap mb">
           {streaks.map(({ t, n }) => <a key={t.id} className="badge bad" style={{ cursor: 'pointer' }} onClick={() => s.openTrainee(t.id)}><AlertTriangle size={12} /> {t.full_name}: {n} consecutive absences</a>)}
-          <button className="btn btn-sm" onClick={() => s.openForm('attendance')}><Plus size={13} /> Log Attendance</button>
         </div>
-      </div>
-      <div className="kpi-strip mb">
-        <Kpi label="Present" value={count('Present')} toneCls="good" hint={`of ${roster.length} active trainees`} />
-        <Kpi label="Late" value={count('Late')} toneCls="warn" />
-        <Kpi label="Absent" value={count('Absent')} toneCls="bad" />
-        <Kpi label="Excused" value={count('Excused')} toneCls="info" />
-        <Kpi label="Not yet marked" value={roster.length - todays.length} hint={<a style={{ cursor: 'pointer' }} onClick={() => s.navigate('/attendance')}>Open attendance sheet</a>} />
-      </div>
+      )}
 
       <div className="grid g2">
-        <Card title="At-Risk / Spotlight VAs" icon={<AlertTriangle size={15} />} actions={<span className="badge bad">{spot.length}</span>}>
+        <section className="ws-panel">
+          <header><span className="ws-ico bad"><AlertTriangle size={18} /></span><h2 className="grow">Need Attention</h2><span className="ws-count">{spot.length}</span></header>
+          <div className="ws-panel-body">
           {spot.length === 0 && <Empty>No trainees need the spotlight right now.</Empty>}
           {spot.map(({ trainee: t, reasons }) => (
             <div key={t.id} className="list-item" style={{ cursor: 'pointer' }} onClick={() => s.openTrainee(t.id)}>
@@ -161,9 +231,12 @@ export default function Home() {
               </div>
             </div>
           ))}
-        </Card>
+          </div>
+        </section>
 
-        <Card title="Urgent Department Directives" icon={<Megaphone size={15} />} className={urgentTasks.length ? 'urgent' : ''}>
+        <section className="ws-panel">
+          <header><span className="ws-ico"><Megaphone size={18} /></span><h2 className="grow">Urgent Directives</h2><span className="ws-count">{urgentTasks.length + pinnedUpdates.length}</span></header>
+          <div className="ws-panel-body">
           {!urgentTasks.length && !pinnedUpdates.length && <Empty>No urgent directives. Enjoy the calm.</Empty>}
           {urgentTasks.map((t) => (
             <div key={t.id} className="list-item" style={{ cursor: 'pointer' }} onClick={() => s.openForm('task', t)}>
@@ -188,7 +261,8 @@ export default function Home() {
               </div>
             );
           })}
-        </Card>
+          </div>
+        </section>
       </div>
     </>
   );

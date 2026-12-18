@@ -7,6 +7,8 @@ export interface Env {
   PORTAL_API_TOKEN?: string;
   PORTAL_WEBHOOK_SECRET?: string;
   APP_TZ?: string;
+  PORTAL_DB?: D1Database;   // the LSH Training Portal's logins D1 (read-only)
+  COURSE_KV?: KVNamespace;  // the Portal courses' KV, for attendance (read-only)
   AUTH_DISABLED?: string;
 }
 export type Row = Record<string, any>;
