@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Activity, BarChart3, CalendarDays, CheckCircle2, ChevronDown, ClipboardList, Flag, Home as HomeIcon, Link2, Menu, MessageSquareText, Moon, Plus, RefreshCw, Search, Settings2, Sun, TriangleAlert, UserPlus, Users,
+  Activity, BarChart3, CalendarCheck, CalendarDays, CheckCircle2, ChevronDown, ClipboardList, Flag, Home as HomeIcon, Link2, Menu, MessageSquareText, Moon, Plus, RefreshCw, Search, Settings2, Sun, TriangleAlert, UserPlus, Users,
 } from 'lucide-react';
 import { StoreProvider, useStore, type Toast } from './store';
 import { FormHost } from './components/forms';
@@ -8,6 +8,7 @@ import { activeTrainers, traineeName, type Row } from './lib/metrics';
 import { fmtDate, relTime } from './lib/util';
 import Home from './pages/Home';
 import Trainees from './pages/Trainees';
+import Attendance from './pages/Attendance';
 import TraineeDrawer from './pages/TraineeDrawer';
 import Coaching, { PlanModal } from './pages/Coaching';
 import Flags from './pages/Flags';
@@ -20,6 +21,7 @@ import Portal from './pages/Portal';
 const NAV = [
   ['/home', 'Home', HomeIcon],
   ['/trainees', 'Trainee Tracker', Users],
+  ['/attendance', 'Attendance', CalendarCheck],
   ['/coaching', 'Coaching Logs', MessageSquareText],
   ['/flags', 'Trainee Flags', Flag],
   ['/operations', 'Dept. Operations', ClipboardList],
@@ -100,6 +102,7 @@ function Shell() {
         <main className="content">
           {page === 'home' && <Home />}
           {page === 'trainees' && <Trainees />}
+          {page === 'attendance' && <Attendance />}
           {page === 'coaching' && <Coaching />}
           {page === 'flags' && <Flags />}
           {page === 'operations' && <Operations />}

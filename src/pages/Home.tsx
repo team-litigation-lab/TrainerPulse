@@ -147,7 +147,7 @@ export default function Home() {
         <Kpi label="Late" value={count('Late')} toneCls="warn" />
         <Kpi label="Absent" value={count('Absent')} toneCls="bad" />
         <Kpi label="Excused" value={count('Excused')} toneCls="info" />
-        <Kpi label="Not yet marked" value={roster.length - todays.length} hint={<a style={{ cursor: 'pointer' }} onClick={() => s.navigate('/trainees')}>Open attendance matrix</a>} />
+        <Kpi label="Not yet marked" value={roster.length - todays.length} hint={<a style={{ cursor: 'pointer' }} onClick={() => s.navigate('/attendance')}>Open attendance sheet</a>} />
       </div>
 
       <div className="grid g2">

@@ -36,6 +36,7 @@ npm run seed:reset
 | --- | --- |
 | **Home** | Daily Pulse Board (What's New / What's Up / What's for Tomorrow, with auto-pulled items), attendance snapshot, At-Risk / Spotlight VAs, urgent directives |
 | **Trainee Tracker** | Master table by cohort, one-click attendance matrix, performance metrics, Portal ID links, slide-over profile drawer (trends, action plans, coaching & feedback, flags) |
+| **Attendance** | Dedicated attendance sheet: two-week or month view by cohort, one-click cells, per-trainee totals and rate, "mark rest Present", portal check-in pull, CSV export |
 | **Coaching Logs** | Filterable check-in logs with *Convert to Action Plan*, personalized action plans with nested milestones, templates, portal publishing and a print summary |
 | **Trainee Flags** | Log and track trainee-side issues — Tech Issue, Tools & Access, Compliance, Other — with severity, owner, impact, status and resolution notes |
 | **Dept. Operations** | Task board (Kanban with drag-and-drop, or table) and trainer schedule calendar (Day / Week / Month, click to add, drag to move) |

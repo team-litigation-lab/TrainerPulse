@@ -241,7 +241,7 @@ table.table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .auto-item { display: flex; gap: 8px; align-items: baseline; padding: 4px 0; font-size: 13px; }
 
 /* ---------- attendance ---------- */
-.att { width: 26px; height: 24px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); font-size: 11px; font-weight: 700; color: var(--text-3); padding: 0; }
+.att { display: inline-grid; place-items: center; width: 26px; height: 24px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); font-size: 11px; font-weight: 700; color: var(--text-3); padding: 0; }
 .att.P { background: var(--good-bg); color: var(--good); border-color: transparent; }
 .att.L { background: var(--warn-bg); color: var(--warn); border-color: transparent; }
 .att.A { background: var(--bad-bg); color: var(--bad); border-color: transparent; }
