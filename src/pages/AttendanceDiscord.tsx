@@ -288,9 +288,9 @@ export function AutoSyncBar({ onManual }: { onManual: () => void }) {
             {state === 'off' && <>{st.discord_error || 'Add TrainerPulse\'s robot email to the Discord sheet as a Viewer once; it then reads each trainee\'s Time In and Time Out every 15 minutes.'}</>}
           </span>
         </div>
-        {needs > 0 && <button className="sb-needs" onClick={() => document.getElementById('needs-status')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>{needs} need{needs === 1 ? 's' : ''} a status</button>}
+        {needs > 0 && <button className="sb-needs" onClick={() => document.getElementById('needs-status')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>{needs} counted NCNS</button>}
         {state !== 'live' && <button className="btn btn-primary" onClick={() => setSetup(true)}>{connected ? 'Fix It' : 'How To Connect'}</button>}
-        <button className="btn btn-sm" onClick={onManual}>Manual Import</button>
+        {state === 'live' && <button className="btn btn-sm" onClick={() => setSetup(true)}>Sheet Settings</button>}
       </div>
       {setup && <AutoSyncSetup onClose={() => setSetup(false)} />}
     </>

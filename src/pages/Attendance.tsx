@@ -219,7 +219,7 @@ function BatchBlock({ c, open, folds, toggle, setFold, onSchedule, onAdd }: { c:
                         }
                         return sg.days.map((d) => (
                           <td key={d} className={`day-cell ${d === today ? 'is-today' : ''}`}>
-                            {out && t.exit_date && d > t.exit_date && !rec(t.id, d) ? <span className="faint">–</span> : <AttCell traineeId={t.id} date={d} />}
+                            {out && t.exit_date && d > t.exit_date && !rec(t.id, d) ? <span className="faint">–</span> : <AttCell traineeId={t.id} date={d} times />}
                           </td>
                         ));
                       })}
