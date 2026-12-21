@@ -120,7 +120,7 @@ export default function TraineeDrawer({ id }: { id: number }) {
                     </div>
                   ))}
                 </div>
-              ) : <Empty action={<button className="btn btn-sm" onClick={() => s.openForm('attendance', { trainee_id: id })}>Log Attendance</button>}>No attendance logged yet.</Empty>}
+              ) : <Empty>No time stamps yet: they come in from the Discord sheet.</Empty>}
             </div>
           </div>
         </div>

@@ -16,11 +16,19 @@ export async function importDiscordRows(store: Store, input: unknown, opts: { dr
     timestamp: String(r?.timestamp ?? '').slice(0, 60),
     text: r?.text == null ? undefined : String(r.text).slice(0, 300),
     role: r?.role == null ? undefined : String(r.role).slice(0, 80),
+    reason: r?.reason == null ? undefined : String(r.reason).slice(0, 300),
   }));
   const [settings, trainees, cohorts] = await Promise.all([store.getSettings(), store.all('trainees'), store.all('cohorts')]);
   const ex = extractStamps(rows, trainees as any, settings.attendance_tz || 'America/New_York');
-  const summary = { days: ex.days.length, used: ex.used, unreadable: ex.unreadable, not_trainees: ex.notTrainees, skipped: ex.skipped.slice(0, 50), skipped_names: ex.skipped.length };
-  if (opts.dryRun || !ex.days.length) return { ...summary, saved: 0 };
+  const summary = { reasons: ex.reasons.length, days: ex.days.length, used: ex.used, unreadable: ex.unreadable, not_trainees: ex.notTrainees, skipped: ex.skipped.slice(0, 50), skipped_names: ex.skipped.length };
+  if (opts.dryRun || (!ex.days.length && !ex.reasons.length)) return { ...summary, saved: 0 };
+  // The sheet's reasons (why a trainee was out or late), kept per trainee-day for the attendance cell's card.
+  const why: D1PreparedStatement[] = [];
+  for (let i = 0; i < ex.reasons.length; i += 200) {
+    why.push(store.db.prepare(`INSERT INTO attendance_reasons (trainee_id, date, reason) VALUES ${ex.reasons.slice(i, i + 200).map((x) => `(${[x.trainee_id, x.date, x.reason].map(lit).join(',')})`).join(',')}
+      ON CONFLICT(trainee_id, date) DO UPDATE SET reason = excluded.reason`));
+  }
+  if (!ex.days.length) { await store.batch(why); return { ...summary, saved: 0 }; }
 
   // One statement per 200 days: a new day gets its status from the Time In; an existing day keeps the status a
   // trainer set, and its times widen to the earliest Time In and latest Time Out seen.
@@ -38,7 +46,7 @@ export async function importDiscordRows(store: Store, input: unknown, opts: { dr
   };
   // When times only widen, the status follows a Time In only if it is the earliest one seen.
   const ok = opts.replaceTimes ? AUTO_OK : `(${AUTO_OK} AND (attendance_records.time_in IS NULL OR excluded.time_in <= attendance_records.time_in))`;
-  const stmts: D1PreparedStatement[] = [];
+  const stmts: D1PreparedStatement[] = [...why];
   for (let i = 0; i < ex.days.length; i += 200) {
     const values = ex.days.slice(i, i + 200).map((d) => {
       const st = statusFor(d as any);

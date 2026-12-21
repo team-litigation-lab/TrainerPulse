@@ -3,7 +3,9 @@ import { CalendarCog, CalendarOff, CheckCheck, ChevronDown, ChevronRight, Chevro
 import { useStore } from '../store';
 import { Badge, Empty, Kpi, Modal, Seg } from '../components/ui';
 import { attendanceRate, consecutiveAbsences, trainerName, type Row } from '../lib/metrics';
-import { downloadCsv, fmtDate, fmtFull, pct, todayStr } from '../lib/util';
+import { downloadXlsx, type Note } from '../lib/xlsx';
+import { fmtDate, fmtFull, pct, todayStr } from '../lib/util';
+import { fmtClock } from '../lib/attendance';
 import {
   offDaysBetween, offDaysOf, shiftOn, offRulesOf, overridesOf, ROUTE, scheduleOf, setOffDays, stageLabel, stageOn, statusPatch, statusTone,
   TRAINEE_STATUSES, traineeStatus, usHolidays, type Stage, type TraineeStatus,
@@ -44,25 +46,35 @@ export default function Attendance() {
   const batchOpen = (c: Row) => folds[`b${c.id}`] ?? c.status === 'Active';
   const setAll = (open: boolean) => setFolds((f) => ({ ...f, ...Object.fromEntries(cohorts.map((c) => [`b${c.id}`, open])) }));
 
-  const exportCsv = () => {
-    const rows: Record<string, unknown>[] = [];
-    const head: Record<string, unknown> = { Batch: '', Trainee: '', Status: '', 'Left / Endorsed At': '' };
-    ROUTE.forEach((r) => { for (let i = 1; i <= 16; i++) head[`${r.name} D${i}`] = ''; });
+  /** The attendance sheet as .xlsx: one column per training day, log-in/out times in the cell, the sheet's reason as a note (a comment in Google Sheets). */
+  const exportSheet = () => {
+    const fixed = ['Batch', 'Trainee', 'Status', 'Left / Endorsed At'];
+    const cols: string[] = [];
+    const lines: { row: Record<string, string>; why: Record<string, string> }[] = [];
+    const reasonOf = new Map((db.attendance_reasons || []).map((r: Row) => [`${r.trainee_id}|${r.date}`, String(r.reason)]));
     for (const c of cohorts) {
       const stages = scheduleOf(c);
       for (const t of db.trainees.filter((x) => x.cohort_id === c.id)) {
-        const row: Record<string, unknown> = { ...head, Batch: c.name, Trainee: t.full_name, Status: traineeStatus(t), 'Left / Endorsed At': t.exit_stage || '' };
+        const row: Record<string, string> = { Batch: c.name, Trainee: t.full_name, Status: traineeStatus(t), 'Left / Endorsed At': t.exit_stage || '' };
+        const why: Record<string, string> = {};
         stages.forEach((st) => st.days.forEach((d, i) => {
+          const k = `${st.name} D${i + 1} (${d.slice(5).replace('-', '/')})`;
           const r = db.attendance_records.find((a) => a.trainee_id === t.id && a.date === d);
-          row[`${st.name} D${i + 1}`] = r ? `${r.org_status && r.org_status !== r.status ? r.org_status : r.status}${r.time_in ? ` ${r.time_in}` : ''}` : '';
+          if (!r) return;
+          if (!cols.includes(k)) cols.push(k);
+          row[k] = `${r.org_status && r.org_status !== r.status ? r.org_status : r.status}${r.time_in ? ` ${fmtClock(r.time_in)}` : ''}${r.time_out ? ` – ${fmtClock(r.time_out)}` : ''}`;
+          const w = reasonOf.get(`${t.id}|${d}`);
+          if (w) why[k] = w;
         }));
-        rows.push(row);
+        lines.push({ row, why });
       }
     }
-    // drop day columns no batch uses
-    const used = Object.keys(head).filter((k) => rows.some((r) => r[k] !== ''));
-    const keep = rows.map((r) => Object.fromEntries(['Batch', 'Trainee', 'Status', 'Left / Endorsed At', ...used.filter((k) => !(k in { Batch: 1, Trainee: 1, Status: 1, 'Left / Endorsed At': 1 }))].map((k) => [k, r[k]])));
-    downloadCsv(`attendance-sheet-${today}.csv`, keep) ? s.toast('Attendance sheet exported to CSV') : s.toast('Nothing to export', 'error');
+    if (!lines.length) return s.toast('Nothing to export', 'error');
+    const order = [...fixed, ...cols];
+    const notes: Note[] = [];
+    const grid = [order, ...lines.map(({ row, why }, i) => order.map((k, j) => { if (why[k]) notes.push({ row: i + 1, col: j, text: why[k] }); return row[k] || ''; }))];
+    downloadXlsx(`attendance-sheet-${today}.xlsx`, 'Attendance', grid, notes);
+    s.toast(`Attendance sheet exported${notes.length ? ` with ${notes.length} reason note(s)` : ''} — open it in Google Sheets`);
   };
 
   return (
@@ -75,8 +87,7 @@ export default function Attendance() {
         <div className="row wrap">
           <button className="btn" onClick={() => s.syncNow({ direction: 'inbound', entity: 'Attendance' })} disabled={s.syncing}><DownloadCloud size={14} /> Import Check-ins</button>
           <button className="btn" onClick={() => setOffDaysOpen(true)}><CalendarOff size={14} /> Holidays & Off Days</button>
-          <button className="btn" onClick={exportCsv}><Download size={14} /> Export CSV</button>
-          <button className="btn" onClick={() => s.openForm('attendance')}><Plus size={14} /> Log Attendance</button>
+          <button className="btn" onClick={exportSheet} title="Downloads an .xlsx file: open it in Google Sheets (File → Import) — each reason shows as a note on its cell"><Download size={14} /> Export to Sheets</button>
           <button className="btn btn-primary" onClick={() => setAdding('any')}><UserPlus size={14} /> Add Trainees</button>
         </div>
       </div>
@@ -153,7 +164,7 @@ function BatchBlock({ c, open, folds, toggle, setFold, onSchedule, onAdd }: { c:
         {open ? <ChevronDown size={20} /> : <ChevronRight size={20} />}
         <b className="batch-name">{c.name}</b>
         <Badge>{c.status}</Badge>
-        {now && <span className="batch-now">{now.stage.name} · Day {now.day} of {now.stage.days.length}{now.stage.from ? ` · ${now.stage.from}–${now.stage.to}` : ' · set shift hours'}</span>}
+        {now && <span className="batch-now">{now.stage.name} · Day {now.day} of {now.stage.days.length}{now.stage.from ? ` · ${now.stage.from}–${now.stage.to}` : ''}</span>}
         <span className="small muted">Lead: {trainerName(db, c.lead_trainer_id)} · {inTraining.length} in training{endorsed ? ` · ${endorsed} endorsed` : ''}{left ? ` · ${left} left` : ''}</span>
         <span className="grow" />
         <span className="row" onClick={(e) => e.stopPropagation()}>

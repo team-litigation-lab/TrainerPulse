@@ -17,6 +17,7 @@ const GUESS: Record<string, RegExp> = {
   timestamp: /time ?stamp|date ?time|^date$|^time$|logged ?at|posted|sent/i,
   text: /message|content|^text$|activity|action|remarks|^status$|log ?type|in ?\/ ?out/i,
   role: /^role$|position|designation|^type$|department|^team$/i,
+  reason: /^reasons?$|^notes?$|^comments?$|^explanation$/i,
 };
 
 type Sa = { client_email: string; private_key: string };
@@ -182,7 +183,7 @@ async function readSheet(store: Store): Promise<Row> {
       const cohorts = await store.all('cohorts');
       const since = cohorts.filter((c) => c.status !== 'Completed' && c.start_date).map((c) => String(c.start_date)).sort()[0] || '';
       const r = await importTable(store, g.vals, g.disp, tz, sheetTz(settings, g.disp, 0), since);
-      note = `History from the "${log.title}" tab${since ? ` since ${since}` : ''}: ${r.saved} trainee-day(s) from ${r.rows} row(s)${r.first ? `, earliest ${r.first}` : ''}.${r.saved ? '' : ` ${r.detail}`}`;
+      note = `History from the "${log.title}" tab${since ? ` since ${since}` : ''}: ${r.saved} trainee-day(s) from ${r.rows} row(s)${r.first ? `, earliest ${r.first}` : ''}; ${r.reasons} trainee-day reason(s). Status values: ${r.kinds}.${r.saved ? '' : ` ${r.detail}`}`;
     } catch (e: any) { note = `History could not be read from the Discord log tab: ${e?.message || e}`; }
     await store.setSetting('history_done', '1');
     await store.setSetting('history_note', note.slice(0, 1200));
@@ -357,13 +358,16 @@ async function importTable(store: Store, vals: any[][], disp: any[][], tz: strin
     const row: Row = { name, timestamp };
     if (col.text !== undefined) row.text = String(disp[r]?.[col.text] ?? '');
     if (col.role !== undefined) row.role = String(disp[r]?.[col.role] ?? '');
+    if (col.reason !== undefined) row.reason = String(disp[r]?.[col.reason] ?? '');
     rows.push(row);
   }
-  let saved = 0, notTrainees = 0, unreadable = 0;
+  let saved = 0, notTrainees = 0, unreadable = 0, reasons = 0;
+  const statuses = new Map<string, number>();
+  if (col.text !== undefined) for (const r of rows) { const k = String(r.text || '').trim().slice(0, 30) || '(blank)'; statuses.set(k, (statuses.get(k) || 0) + 1); }
   const skipped = new Map<string, number>();
   for (let i = 0; i < rows.length; i += 20000) {
     const r = await importDiscordRows(store, rows.slice(i, i + 20000), { via: since ? 'history' : 'read automatically' });
-    saved += Number(r.saved) || 0; notTrainees += Number(r.not_trainees) || 0; unreadable += Number(r.unreadable) || 0;
+    saved += Number(r.saved) || 0; reasons += Number(r.reasons) || 0; notTrainees += Number(r.not_trainees) || 0; unreadable += Number(r.unreadable) || 0;
     for (const x of (r.skipped as { name: string; rows: number }[]) || []) skipped.set(x.name, (skipped.get(x.name) || 0) + x.rows);
   }
   await store.setSetting('discord_last_sync', new Date().toISOString());
@@ -371,7 +375,8 @@ async function importTable(store: Store, vals: any[][], disp: any[][], tz: strin
   const top = [...skipped].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([n]) => n).join(', ');
   const sample = rows.slice(-1).map((r) => `${r.name} | ${r.timestamp} | ${r.text ?? ''} | ${r.role ?? ''}`.slice(0, 160))[0] || '';
   const detail = `Columns: ${used}${dateCol >= 0 ? `, date = "${head[dateCol]}"` : ''} (all: ${head.join(' | ').slice(0, 200)}). ${notTrainees ? `${notTrainees} row(s) left out because their role is not trainee. ` : ''}${unreadable ? `${unreadable} unreadable time(s). ` : ''}${top ? `Names not matched to a trainee: ${top}. ` : ''}${sample ? `Last row: ${sample}.` : ''}`;
-  return { saved, rows: rows.length, first, detail };
+  const kinds = [...statuses].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([k, n]) => `${k} ${n}`).join(', ');
+  return { saved, rows: rows.length, first, detail, reasons, kinds };
 }
 
 // ---- Time zones: the sheet writes wall-clock times (its headers say PST); TrainerPulse keeps them in attendance_tz ----
