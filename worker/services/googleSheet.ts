@@ -334,7 +334,7 @@ async function importTable(store: Store, vals: any[][], disp: any[][], tz: strin
   for (const k of Object.keys(GUESS)) { const i = head.findIndex((h) => GUESS[k].test(h)); if (i >= 0) col[k] = i; }
   if (col.name === undefined || col.timestamp === undefined) throw new Error(`Could not find the name and time stamp columns in: ${head.join(' | ').slice(0, 300)}`);
   // A log whose Timestamp column holds only the time ("12:38 PM") keeps the day in a Date column.
-  const dateCol = head.findIndex((h, i) => i !== col.timestamp && /^(log ?|shift ?|work ?|entry ?)?(date|day)$/i.test(h));
+  const dateCol = head.findIndex((h, i) => i !== col.timestamp && /^(log ?|shift ?|work ?|entry ?)?(date|day)( today)?$/i.test(h));
   const rows: Row[] = [];
   let first = '';
   // A history read takes every row from the given day on; an ordinary read takes the newest rows only.
