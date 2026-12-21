@@ -173,17 +173,18 @@ export async function pullDiscordSheet(store: Store): Promise<Row> {
   const order = manual ? tabs.filter((t) => t.gid === known) : tabs.filter((t) => t.gid !== logGid);
   // Otherwise every tab with Name / Time In / Time Out headers is a candidate; the one with the most rows wins
   // (a small legend or look-up tab can have the same headers).
-  let best: { t: Tab; g: Grid; cols: TsCols; rows: number } | null = null;
+  let best: { t: Tab; g: Grid; cols: TsCols; rows: number; latest: string } | null = null;
+  const recent = new Date(Date.now() - 3 * 864e5).toISOString().slice(0, 10);
   const seen: string[] = [];
   const looked: string[] = [];
-  const filled = (g: Grid, cols: TsCols) => g.disp.slice(cols.head + 1).filter((r) => String(r?.[cols.name] ?? '').trim() && (String(r?.[cols.in] ?? '').trim() || String(r?.[cols.out] ?? '').trim())).length;
   // Once the time stamps tab is known, read only it (a full scan is many downloads); scan again only if it stops working.
   const remembered = !manual && known && settings.timesheet_tab ? tabs.find((t) => t.gid === known) : undefined;
   if (remembered) {
     try {
       const g = await read(remembered);
       const cols = timesheetColumns(g.disp);
-      if (cols && filled(g, cols) >= 10) return { ...(await importTimesheet(store, g.disp, cols, remembered.title)), candidates: [`${remembered.title} (${filled(g, cols)})`], looked: [] };
+      const sum = cols && timesheetRows(g.disp, cols, remembered.title);
+      if (cols && sum && sum.rows.length && sum.latest >= recent) return { ...(await importTimesheet(store, g.disp, cols, remembered.title)), candidates: [`${remembered.title} (newest ${sum.latest})`], looked: [] };
     } catch { /* fall through to a full scan */ }
   }
   for (const t of order.slice(0, 25)) {
@@ -192,9 +193,12 @@ export async function pullDiscordSheet(store: Store): Promise<Row> {
     looked.push(`${t.title}: ${headerPreview(g.disp) || '(empty)'}`);
     const cols = timesheetColumns(g.disp);
     if (!cols) continue;
-    const rows = filled(g, cols);
-    seen.push(`${t.title} (${rows})`);
-    if (!best || rows > best.rows) best = { t, g, cols, rows };
+    const sum = timesheetRows(g.disp, cols, t.title);
+    const rows = sum.rows.length;
+    seen.push(`${t.title} (${rows} stamps${sum.latest ? `, newest ${sum.latest}` : ''})`);
+    if (!rows) continue;
+    // The tab with the newest time stamps wins (old copies and look-up tabs lose), then the one with more.
+    if (!best || sum.latest > best.latest || (sum.latest === best.latest && rows > best.rows)) best = { t, g, cols, rows, latest: sum.latest };
   }
   if (best) {
     if (best.t.gid !== known || settings.timesheet_tab !== best.t.title) {
@@ -214,14 +218,14 @@ export async function pullDiscordSheet(store: Store): Promise<Row> {
 
 // ---- The time stamps tab: one row per trainee per day with a Time In and a Time Out ----
 const TS = {
-  name: /^(trainee'?s? ?)?(full ?)?name$|^trainee$|display ?name|discord ?name|^member$|^va$|^employee$/i,
+  name: /^(trainee'?s? ?)?(full ?)?names?$|^trainees?$|display ?name|discord ?name|^member$|^va$|^employee$/i,
   date: /^(shift ?|work ?|log ?)?(date|day)$/i,
   in: /^(time|clock(ed)?|log(ged)?|sign(ed)?)[ _-]?in$|^in$|^log[ -]?in( time)?$|^first (stamp|log ?in)$|^start$/i,
   out: /^(time|clock(ed)?|log(ged)?|sign(ed)?)[ _-]?out$|^out$|^log[ -]?out( time)?$|^last (stamp|log ?out)$|^end$/i,
 };
 // Looser second pass, for headers like "VA Name", "Employee Name", "Clock-In Time", "Log In (EST)", "Punch Out".
 const TS_LOOSE = {
-  name: /\bname\b|^trainee|^agent|^employee|^member|^va\b|^staff|^user|^discord/i,
+  name: /\bnames?\b|^trainee|^agent|^employee|^member|^va\b|^staff|^user|^discord/i,
   date: /\b(date|day)\b/i,
   in: /\b(time|clock(ed)?|log(ged)?|sign(ed)?|punch(ed)?|check(ed)?)[\s_-]*in\b|^in\b|^log[\s-]?in|^first\b|^start\b/i,
   out: /\b(time|clock(ed)?|log(ged)?|sign(ed)?|punch(ed)?|check(ed)?)[\s_-]*out\b|^out\b|^log[\s-]?out|^last\b|^end\b/i,
@@ -259,9 +263,19 @@ export function stampOf(cell: string, day: string | null): string | null {
   return day && /^\d{1,2}:\d{2}/.test(s) ? `${day} ${s}` : null;
 }
 
-async function importTimesheet(store: Store, disp: any[][], c: TsCols, title: string): Promise<Row> {
+/** The trainee time stamps a time stamps tab holds, and the newest day among them. */
+export function timesheetRows(disp: any[][], c: TsCols, title: string): { rows: Row[]; latest: string } {
   const rows: Row[] = [];
-  let lastDay: string | null = dayOf(title.replace(/[_.]/g, '/')); // a tab per day, named by its date
+  // The day, when there is no date column: from the tab's name ("12/21") or a date written in the header row
+  // ("TIME IN DATE | 12/21/26").
+  const headDay = [...(disp[c.head] || []), ...(c.head > 0 ? disp[c.head - 1] || [] : [])]
+    .map((x: any) => String(x ?? '').trim()).filter((x) => /\d/.test(x) && /[\/-]/.test(x)).map(dayOf).find(Boolean) || null;
+  let lastDay: string | null = dayOf(title.replace(/[_.]/g, '/')) || headDay;
+  // "TIME IN DATE | 12/21/26 | TIME OUT DATE | 12/22/26": an overnight shift's Time Out falls on the next day.
+  const head = (disp[c.head] || []).map((x: any) => String(x ?? '').trim());
+  const after = (re: RegExp) => { const i = head.findIndex((x) => re.test(x)); return i >= 0 ? dayOf(head[i + 1] || '') : null; };
+  const inDay = after(/^time ?in ?date$/i), outDay = after(/^time ?out ?date$/i);
+  let latest = '';
   for (let r = Math.max(c.head + 1, disp.length - LAST_ROWS); r < disp.length; r++) {
     const cell = (i: number) => (i >= 0 ? String(disp[r]?.[i] ?? '') : '');
     const name = cell(c.name).trim();
@@ -269,10 +283,19 @@ async function importTimesheet(store: Store, disp: any[][], c: TsCols, title: st
     if (d) lastDay = d; // a date written once above a block of names
     const day = d || lastDay;
     if (!name) continue;
-    const tin = stampOf(cell(c.in), day), tout = stampOf(cell(c.out), day);
-    if (tin) rows.push({ name, timestamp: tin, text: 'time in' });
-    if (tout) rows.push({ name, timestamp: tout, text: 'time out' });
+    const tin = stampOf(cell(c.in), d || inDay || day), tout = stampOf(cell(c.out), d || outDay || day);
+    for (const [ts, text] of [[tin, 'time in'], [tout, 'time out']] as const) {
+      if (!ts) continue;
+      rows.push({ name, timestamp: ts, text });
+      const day2 = parseStamp(ts)?.date || '';
+      if (day2 > latest) latest = day2;
+    }
   }
+  return { rows, latest };
+}
+
+async function importTimesheet(store: Store, disp: any[][], c: TsCols, title: string): Promise<Row> {
+  const { rows } = timesheetRows(disp, c, title);
   const out = await importDiscordRows(store, rows, { via: `"${title}" tab`, replaceTimes: true });
   await store.setSetting('discord_last_sync', new Date().toISOString());
   return { ...out, rows: rows.length, tab: title };
