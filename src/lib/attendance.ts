@@ -18,7 +18,7 @@ export const ABSENCE_CODE: Record<string, string> = { NCNS: 'NC', 'Sick Leave': 
 
 // ---- Discord sheet ------------------------------------------------------------------------------
 /** One row as read from the Discord sheet: who, when (the cell exactly as written), and optionally the message and role. */
-export type SheetRow = { name: string; timestamp: string; text?: string; role?: string };
+export type SheetRow = { name: string; timestamp: string; text?: string; role?: string; reason?: string };
 export type Stamp = { date: string; time: string };
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -108,7 +108,11 @@ export type Extracted = {
   unreadable: number;
   /** Rows left out because the role column says they are not trainees. */
   notTrainees: number;
+  /** The sheet's Reason column per trainee-day (e.g. why a trainee was absent or late), joined. */
+  reasons: { trainee_id: number; date: string; reason: string }[];
 };
+/** A Status like "Absent", "Sick Leave" or "Emergency" is a notice, not a time stamp. */
+const ABSENCE = /absen|leave|sick|\bncns?\b|no call|emergenc|\b(vl|sl|el|pto)\b|holiday|day off|excused/i;
 
 /**
  * Turns Discord sheet rows into one Time In / Time Out per trainee per day, trainees only.
@@ -118,6 +122,7 @@ export type Extracted = {
 export function extractStamps<T extends { id: number; full_name: string; discord_name?: string | null }>(rows: SheetRow[], trainees: T[], tz?: string): Extracted {
   const skipped = new Map<string, number>();
   const per = new Map<string, { trainee_id: number; date: string; all: string[]; ins: string[]; outs: string[] }>();
+  const why = new Map<string, { trainee_id: number; date: string; reasons: string[] }>();
   let used = 0, unreadable = 0, notTrainees = 0;
   const cache = new Map<string, T | null>();
   for (const r of rows) {
@@ -131,9 +136,17 @@ export function extractStamps<T extends { id: number; full_name: string; discord
     if (!st) { unreadable++; continue; }
     used++;
     const k = `${t.id}|${st.date}`;
+    const text = String(r.text || '');
+    const reason = String(r.reason || '').trim();
+    if (reason) {
+      const w = why.get(k) || { trainee_id: t.id, date: st.date, reasons: [] };
+      const line = text.trim() ? `${text.trim()}: ${reason}` : reason;
+      if (!w.reasons.includes(line)) w.reasons.push(line);
+      why.set(k, w);
+    }
+    if (ABSENCE.test(text)) continue; // a notice of absence is not a log in
     const d = per.get(k) || { trainee_id: t.id, date: st.date, all: [], ins: [], outs: [] };
     d.all.push(st.time);
-    const text = String(r.text || '');
     if (OUT.test(text)) d.outs.push(st.time);
     else if (IN.test(text)) d.ins.push(st.time);
     per.set(k, d);
@@ -144,7 +157,8 @@ export function extractStamps<T extends { id: number; full_name: string; discord
     const time_out = outs.length ? outs[outs.length - 1] : all.length > 1 && all[all.length - 1] !== time_in ? all[all.length - 1] : null;
     return { trainee_id: d.trainee_id, date: d.date, time_in, time_out: time_out && time_out > time_in ? time_out : null };
   });
-  return { days, used, unreadable, notTrainees, skipped: [...skipped].map(([name, n]) => ({ name, rows: n })).sort((a, b) => b.rows - a.rows) };
+  const reasons = [...why.values()].map((w) => ({ trainee_id: w.trainee_id, date: w.date, reason: w.reasons.join(' · ').slice(0, 500) }));
+  return { days, used, unreadable, notTrainees, reasons, skipped: [...skipped].map(([name, n]) => ({ name, rows: n })).sort((a, b) => b.rows - a.rows) };
 }
 
 /** Status for a day with a Time In: Late after the "late after" time (HH:MM, optional), else Present. */

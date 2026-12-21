@@ -139,7 +139,7 @@ export default function Home() {
                   <span className="hb-count"><Users size={14} /> {kids.length}</span>
                 </div>
                 <div className="hb-stage">{at ? at.stage.name : 'No training today'}</div>
-                <div className="small muted">{at ? `Day ${at.day} of ${at.stage.days.length}` : 'Weekend, holiday or off day'}{sh?.from ? ` · ${fmt12(sh.from)}–${fmt12(sh.to)}` : at ? ' · set shift hours' : ''}</div>
+                <div className="small muted">{at ? `Day ${at.day} of ${at.stage.days.length}` : 'Weekend, holiday or off day'}{sh?.from ? ` · ${fmt12(sh.from)}–${fmt12(sh.to)}` : ''}</div>
                 <div className="hb-meter"><i style={{ width: `${pct}%` }} /></div>
                 <div className="hb-pills">
                   <span className="hb-pill good">{inN} in</span>

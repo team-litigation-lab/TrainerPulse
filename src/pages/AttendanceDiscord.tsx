@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react';
-import { BellRing, Upload } from 'lucide-react';
+import { BellRing, Clock, Upload } from 'lucide-react';
 import { http, useStore } from '../store';
 import { Badge, Modal } from '../components/ui';
 import { cohortName, missingStamps, nowIn, trainerName, type Row } from '../lib/metrics';
 import { fmtDate, todayStr } from '../lib/util';
 import { extractStamps, type SheetRow } from '../lib/attendance';
-import { statusPatch, type TraineeStatus } from '../lib/program';
+import { overridesOf, stageOn, statusPatch, type TraineeStatus } from '../lib/program';
 
 /** The only statuses a trainer sets by hand; everything else comes from the Discord time stamps (no stamp = NCNS). */
 export const MANUAL_STATUSES = ['Sick Leave', 'RL', 'EOP', 'Endorsed to Client'] as const;
@@ -272,25 +272,22 @@ export function AutoSyncBar({ onManual }: { onManual: () => void }) {
   const mins = last ? (Date.now() - Date.parse(last)) / 60000 : Infinity;
   const connected = !!last;
   const state = !last ? 'off' : st.discord_error || mins > 40 ? 'stale' : 'live';
-  const today = todayStr();
-  const inTraining = db.trainees.filter((t) => t.deployment_status === 'In Training');
-  const stamped = inTraining.filter((t) => db.attendance_records.some((a) => a.trainee_id === t.id && a.date === today && a.time_in)).length;
   const needs = missingStamps(db).length;
+  // Set up once: while the sheet syncs, nothing shows here (the connection lives in Portal Sync & Settings); it appears only if syncing stops.
+  if (state === 'live') return null;
   return (
     <>
       <div className={`sync-bar ${state}`}>
         <span className="sb-dot" />
         <div className="sb-main">
-          <b>{state === 'live' ? 'Discord Sheet Syncs Automatically' : state === 'stale' ? 'Discord Sheet Sync Has Stopped' : 'Discord Sheet Is Not Connected'}</b>
+          <b>{state === 'stale' ? 'Discord Sheet Sync Has Stopped' : 'Discord Sheet Is Not Connected'}</b>
           <span>
-            {state === 'live' && <>Read {ago(last)} · every 15 minutes · {stamped} of {inTraining.length} trainees stamped in today</>}
             {state === 'stale' && <>{st.discord_error || `Last read ${ago(last)}.`}</>}
             {state === 'off' && <>{st.discord_error || 'Add TrainerPulse\'s robot email to the Discord sheet as a Viewer once; it then reads each trainee\'s Time In and Time Out every 15 minutes.'}</>}
           </span>
         </div>
         {needs > 0 && <button className="sb-needs" onClick={() => document.getElementById('needs-status')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>{needs} counted NCNS</button>}
-        {state !== 'live' && <button className="btn btn-primary" onClick={() => setSetup(true)}>{connected ? 'Fix It' : 'How To Connect'}</button>}
-        {state === 'live' && <button className="btn btn-sm" onClick={() => setSetup(true)}>Sheet Settings</button>}
+        {<button className="btn btn-primary" onClick={() => setSetup(true)}>{connected ? 'Fix It' : 'How To Connect'}</button>}
       </div>
       {setup && <AutoSyncSetup onClose={() => setSetup(false)} />}
     </>
@@ -404,8 +401,6 @@ export function TodayWatch({ isTrainingDay, shiftOf }: { isTrainingDay: (cohort:
   const tz = st.attendance_tz || 'America/New_York';
   let now: { date: string; hm: string };
   try { now = nowIn(tz); } catch { now = nowIn('America/New_York'); }
-  const [edit, setEdit] = useState(false);
-  const [form, setForm] = useState({ late_grace: st.late_grace || '0', no_stamp_after: st.no_stamp_after || '10:00' });
   const grace = Number(st.late_grace) || 0;
   const lateAfter = /^\d{2}:\d{2}$/.test(st.late_after || '') ? st.late_after : '';
   const cutoff = /^\d{2}:\d{2}$/.test(st.no_stamp_after || '') ? st.no_stamp_after : '10:00';
@@ -433,12 +428,7 @@ export function TodayWatch({ isTrainingDay, shiftOf }: { isTrainingDay: (cohort:
   }
   late.sort((a, b) => b.mins - a.mins);
 
-  const save = async () => {
-    if (!/^\d{1,3}$/.test(form.late_grace)) return s.toast('Grace is a number of minutes', 'error');
-    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(form.no_stamp_after)) return s.toast('No-show time is HH:MM, 24-hour (e.g. 10:00)', 'error');
-    await s.saveSettings(form, 'Late and no-show times saved');
-    setEdit(false);
-  };
+
   if (!people.length) return null;
 
   return (
@@ -446,19 +436,9 @@ export function TodayWatch({ isTrainingDay, shiftOf }: { isTrainingDay: (cohort:
       <div className="card-head">
         <h2><BellRing size={17} /> Today's Watch · Late &amp; Did Not Come In</h2>
         <span className="row small">
-          {!edit ? <>
-            <span className="muted">Late = after the batch's shift start{grace ? ` + ${grace} min` : ''} · No-show after <b>{hm12(cutoff)}</b> ({tz.split('/').pop()?.replace('_', ' ')} time, now {hm12(now.hm)})</span>
-            <button className="btn btn-sm" onClick={() => setEdit(true)}>Change Times</button>
-          </> : <>
-            <label className="row">Grace (min) <input className="input sm" style={{ width: 70 }} placeholder="0" value={form.late_grace} onChange={(e) => setForm({ ...form, late_grace: e.target.value })} /></label>
-            <label className="row">No-show after <input className="input sm" style={{ width: 90 }} placeholder="10:00" value={form.no_stamp_after} onChange={(e) => setForm({ ...form, no_stamp_after: e.target.value })} /></label>
-            <button className="btn btn-sm btn-primary" onClick={save}>Save</button>
-            <button className="btn btn-sm" onClick={() => setEdit(false)}>Cancel</button>
-          </>}
+          <ShiftMenu />
         </span>
       </div>
-      {(() => { const missing = [...new Set(people.filter((t) => !shiftOf(cohorts.get(t.cohort_id), now.date)?.from).map((t) => `${cohorts.get(t.cohort_id)?.name} (${shiftOf(cohorts.get(t.cohort_id), now.date)?.stage || 'today'})`))];
-        return missing.length ? <div className="watch-note">No shift hours set for {missing.join(', ')}: set them in that batch's Training Days so late arrivals are flagged.</div> : null; })()}
       <div className="watch-grid">
         <div className="watch-col bad">
           <div className="wc-head"><span className="wc-n">{noShow.length}</span> Did Not Come In{!past && <span className="small muted"> · checked after {hm12(cutoff)}</span>}</div>
@@ -497,5 +477,45 @@ export function TodayWatch({ isTrainingDay, shiftOf }: { isTrainingDay: (cohort:
         </div>
       </div>
     </div>
+  );
+}
+
+const SHIFT_TIMES = Array.from({ length: 37 }, (_, i) => { const m = 300 + i * 30; return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; }); // 5:00 AM – 11:00 PM
+
+/** "Edit Shift": a dropdown with each active batch's module today and its start / end times (Eastern), saved to that batch's Training Days. */
+function ShiftMenu() {
+  const s = useStore();
+  const [open, setOpen] = useState(false);
+  const today = nowIn(s.db.settings.attendance_tz || 'America/New_York').date;
+  const rows = s.db.cohorts.filter((c) => c.status === 'Active').map((c) => ({ c, at: stageOn(c, today) })).filter((x) => x.at);
+  const save = async (c: Row, key: string, patch: { from?: string; to?: string }) => {
+    const ov: any = overridesOf(c);
+    await s.update('cohorts', c.id, { schedule: JSON.stringify({ ...ov, [key]: { ...(ov[key] || {}), ...patch } }) }, { toast: `${c.name}: shift saved` });
+  };
+  return (
+    <span style={{ position: 'relative' }}>
+      <button className="btn btn-sm" onClick={() => setOpen(!open)} aria-expanded={open}><Clock size={13} /> Edit Shift</button>
+      {open && (
+        <div className="popover" style={{ width: 340, padding: 12 }}>
+          <div className="small muted mb">Today's shift per batch (Eastern). Late counts after the start time. Saved in that batch's Training Days.</div>
+          {!rows.length && <div className="small muted">No batch has training today.</div>}
+          {rows.map(({ c, at }) => (
+            <div key={c.id} style={{ marginBottom: 10 }}>
+              <div><b>{c.name}</b> <span className="small muted">· {at!.stage.name}</span></div>
+              <div className="row" style={{ gap: 6, marginTop: 4 }}>
+              <select className="input sm" aria-label={`${c.name} shift start`} value={at!.stage.from} onChange={(e) => save(c, at!.stage.key, { from: e.target.value })}>
+                {SHIFT_TIMES.map((t) => <option key={t} value={t}>{hm12(t)}</option>)}
+              </select>
+              <span className="small">to</span>
+              <select className="input sm" aria-label={`${c.name} shift end`} value={at!.stage.to} onChange={(e) => save(c, at!.stage.key, { to: e.target.value })}>
+                {SHIFT_TIMES.map((t) => <option key={t} value={t}>{hm12(t)}</option>)}
+              </select>
+              </div>
+            </div>
+          ))}
+          <div className="row" style={{ justifyContent: 'flex-end' }}><button className="btn btn-sm" onClick={() => setOpen(false)}>Done</button></div>
+        </div>
+      )}
+    </span>
   );
 }

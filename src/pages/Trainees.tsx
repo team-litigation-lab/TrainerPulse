@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, DownloadCloud, ExternalLink, Pencil, Plus, UserPlus } from 'lucide-react';
 import { AddTrainees } from '../components/AddTrainees';
-import { useStore } from '../store';
+import { http, useStore } from '../store';
 import { ABSENCE_CODE, fmtClock } from '../lib/attendance';
 import { Badge, Empty, Progress, Seg } from '../components/ui';
 import { attendanceRate, openPlans, planProgress, threshold, trainerName, type Row } from '../lib/metrics';
@@ -32,21 +32,67 @@ const shortClock = (t?: string | null) => { const m = /^(\d{2}):(\d{2})/.exec(St
 export function AttCell({ traineeId, date, times: showTimes }: { traineeId: number; date: string; times?: boolean }) {
   const s = useStore();
   const toggle = useAttendance();
+  const [card, setCard] = useState<{ x: number; y: number } | null>(null);
+  const [draft, setDraft] = useState<string | null>(null);
+  const timer = useRef<number | undefined>(undefined);
   const rec = s.db.attendance_records.find((a) => a.trainee_id === traineeId && a.date === date);
+  const why = (s.db.attendance_reasons || []).find((a: Row) => a.trainee_id === traineeId && a.date === date);
+  const reason = why?.reason as string | undefined;
   const code = rec ? (rec.status === 'Absent' && rec.org_status ? ABSENCE_CODE[rec.org_status] || 'A' : rec.status[0]) : '·';
-  const times = rec?.time_in ? ` · In ${fmtClock(rec.time_in)}${rec.time_out ? ` · Out ${fmtClock(rec.time_out)}` : ''}` : '';
-  const label = rec ? `${rec.org_status && rec.org_status !== rec.status ? `${rec.status} — ${rec.org_status}` : rec.status}${times}${rec.source === 'discord' ? ' (Discord sheet)' : rec.source === 'portal' ? ' (portal check-in)' : ''}` : 'Not marked';
+  const what = rec ? (rec.org_status && rec.org_status !== rec.status ? `${rec.status} — ${rec.org_status}` : rec.status) : 'Not marked';
+  const from = rec?.source === 'discord' ? 'Discord sheet' : rec?.source === 'auto' ? 'no Discord time stamp' : rec?.source === 'portal' ? 'portal check-in' : rec ? 'set by a trainer' : '';
+  // The card opens on hover (or focus) for a marked day, stays open while the pointer is on it, and edits the day's reason.
+  const open = (e: { currentTarget: Element }) => {
+    window.clearTimeout(timer.current);
+    if (!rec && !reason) return;
+    const b = e.currentTarget.getBoundingClientRect();
+    const at = { x: Math.min(Math.max(b.left + b.width / 2, 150), window.innerWidth - 150), y: b.bottom + 6 };
+    timer.current = window.setTimeout(() => setCard(at), reason ? 120 : 450);
+  };
+  const close = () => { window.clearTimeout(timer.current); if (draft === null) timer.current = window.setTimeout(() => setCard(null), 220); };
+  const keep = () => window.clearTimeout(timer.current);
+  const saveReason = async () => {
+    const text = (draft ?? '').trim();
+    const ok = why
+      ? (text ? await s.update('attendance_reasons', why.id, { reason: text }, { silent: true }) : await http('DELETE', `/api/attendance_reasons/${why.id}`).then(() => s.refresh().then(() => true)))
+      : text ? await s.create('attendance_reasons', { trainee_id: traineeId, date, reason: text }, { silent: true }) : true;
+    if (ok) { s.toast('Reason saved'); setDraft(null); setCard(null); }
+  };
   const cell = (
-    <button className={`att ${rec ? rec.status[0] : ''}`} title={`${fmtDate(date)}: ${label} — click to change, right-click for details`}
+    <button className={`att ${rec ? rec.status[0] : ''}${reason ? ' has-reason' : ''}`} aria-label={`${fmtDate(date)}: ${what}${reason ? ` — ${reason}` : ''}`}
+      title={!rec && !reason ? `${fmtDate(date)}: Not marked` : undefined}
+      onMouseEnter={open} onMouseLeave={close} onFocus={open} onKeyDown={(e) => e.key === "Escape" && setCard(null)}
       onClick={(e) => { e.stopPropagation(); toggle(traineeId, date); }}
       onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); s.openForm('attendance', rec || { trainee_id: traineeId, date, status: 'Absent', org_status: '' }); }}>
       {code}
     </button>
   );
-  if (!showTimes || !rec?.time_in) return cell;
+  const pop = card ? (
+    <div className="att-card" role="dialog" aria-label={`${fmtDate(date)} details`} style={{ left: card.x, top: card.y }} onMouseEnter={keep} onMouseLeave={close} onClick={(e) => e.stopPropagation()}>
+      <div className="att-card-head">{fmtDate(date, { weekday: 'short', month: 'short', day: 'numeric' })} · {what}</div>
+      {rec?.time_in && <div className="small muted">In {fmtClock(rec.time_in)}{rec.time_out ? ` · Out ${fmtClock(rec.time_out)}` : ''}</div>}
+      {from && <div className="small muted">From {from}</div>}
+      <div className="att-card-label">Reason</div>
+      {draft === null ? (
+        <div className="row between" style={{ alignItems: 'flex-start', gap: 8 }}>
+          <span>{reason || <span className="muted">No reason yet.</span>}</span>
+          <button className="btn btn-sm" onClick={() => setDraft(reason || '')}>{reason ? 'Edit' : 'Add'}</button>
+        </div>
+      ) : (
+        <>
+          <textarea className="input" rows={3} autoFocus value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="e.g. Sick, informed the trainer at 7:30 AM" />
+          <div className="row mt" style={{ justifyContent: 'flex-end', gap: 6 }}>
+            <button className="btn btn-sm" onClick={() => { setDraft(null); setCard(null); }}>Cancel</button>
+            <button className="btn btn-sm btn-primary" onClick={saveReason}>Save</button>
+          </div>
+        </>
+      )}
+    </div>
+  ) : null;
+  if (!showTimes || !rec?.time_in) return <>{cell}{pop}</>;
   return (
     <div className="att-times">
-      {cell}
+      {cell}{pop}
       <span className="att-t" title="Log in (Discord)">{shortClock(rec.time_in)}</span>
       <span className="att-t out" title="Log out (Discord)">{rec.time_out ? shortClock(rec.time_out) : '—'}</span>
     </div>

@@ -215,7 +215,7 @@ function QuickAction() {
   const [open, setOpen] = useState(false);
   const ref = useOutside(() => setOpen(false));
   const actions: [string, string][] = [
-    ['pulse', 'New Huddle Update'], ['log', 'New Coaching Log'], ['plan', 'New Action Plan'], ['task', 'New Task'], ['attendance', 'Log Attendance'], ['feedback', 'Log Feedback'], ['flag', 'New Red Flag'],
+    ['pulse', 'New Huddle Update'], ['log', 'New Coaching Log'], ['plan', 'New Action Plan'], ['task', 'New Task'], ['feedback', 'Log Feedback'], ['flag', 'New Red Flag'],
   ];
   return (
     <div className="rel" ref={ref}>
