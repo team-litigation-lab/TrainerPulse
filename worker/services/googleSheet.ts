@@ -182,10 +182,10 @@ async function readSheet(store: Store): Promise<Row> {
       const cohorts = await store.all('cohorts');
       const since = cohorts.filter((c) => c.status !== 'Completed' && c.start_date).map((c) => String(c.start_date)).sort()[0] || '';
       const r = await importTable(store, g.vals, g.disp, tz, sheetTz(settings, g.disp, 0), since);
-      note = `History from the "${log.title}" tab${since ? ` since ${since}` : ''}: ${r.saved} trainee-day(s) from ${r.rows} row(s)${r.first ? `, earliest ${r.first}` : ''}.`;
+      note = `History from the "${log.title}" tab${since ? ` since ${since}` : ''}: ${r.saved} trainee-day(s) from ${r.rows} row(s)${r.first ? `, earliest ${r.first}` : ''}.${r.saved ? '' : ` ${r.detail}`}`;
     } catch (e: any) { note = `History could not be read from the Discord log tab: ${e?.message || e}`; }
     await store.setSetting('history_done', '1');
-    await store.setSetting('history_note', note.slice(0, 500));
+    await store.setSetting('history_note', note.slice(0, 1200));
     return note;
   };
 
@@ -349,10 +349,19 @@ async function importTable(store: Store, vals: any[][], disp: any[][], tz: strin
     if (col.role !== undefined) row.role = String(disp[r]?.[col.role] ?? '');
     rows.push(row);
   }
-  let saved = 0;
-  for (let i = 0; i < rows.length; i += 20000) saved += Number((await importDiscordRows(store, rows.slice(i, i + 20000), { via: since ? 'history' : 'read automatically' })).saved) || 0;
+  let saved = 0, notTrainees = 0, unreadable = 0;
+  const skipped = new Map<string, number>();
+  for (let i = 0; i < rows.length; i += 20000) {
+    const r = await importDiscordRows(store, rows.slice(i, i + 20000), { via: since ? 'history' : 'read automatically' });
+    saved += Number(r.saved) || 0; notTrainees += Number(r.not_trainees) || 0; unreadable += Number(r.unreadable) || 0;
+    for (const x of (r.skipped as { name: string; rows: number }[]) || []) skipped.set(x.name, (skipped.get(x.name) || 0) + x.rows);
+  }
   await store.setSetting('discord_last_sync', new Date().toISOString());
-  return { saved, rows: rows.length, first };
+  const used = Object.entries(col).map(([k, i]) => `${k} = "${head[i]}"`).join(', ');
+  const top = [...skipped].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([n]) => n).join(', ');
+  const sample = rows.slice(-1).map((r) => `${r.name} | ${r.timestamp} | ${r.text ?? ''} | ${r.role ?? ''}`.slice(0, 160))[0] || '';
+  const detail = `Columns: ${used}. ${notTrainees ? `${notTrainees} row(s) left out because their role is not trainee. ` : ''}${unreadable ? `${unreadable} unreadable time(s). ` : ''}${top ? `Names not matched to a trainee: ${top}. ` : ''}${sample ? `Last row: ${sample}.` : ''}`;
+  return { saved, rows: rows.length, first, detail };
 }
 
 // ---- Time zones: the sheet writes wall-clock times (its headers say PST); TrainerPulse keeps them in attendance_tz ----
