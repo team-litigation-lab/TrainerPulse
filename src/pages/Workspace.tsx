@@ -168,7 +168,7 @@ export default function Workspace({ trainerId }: { trainerId: number }) {
       <TraineeTracks trainerId={t.id} />
 
       <div className="ws-grid">
-        <Panel title="My Tasks" icon={<ListTodo size={18} />} actions={<span className="ws-count">{tasks.length}</span>}>
+        <Panel title="My Tasks" icon={<ListTodo size={18} />} actions={<span className="row"><span className="ws-count">{tasks.length}</span><button className="btn btn-primary btn-sm" onClick={() => s.openForm('task', { assigned_to_id: t.id, assigned_by_id: s.me || t.id })}><Plus size={13} /> Add</button></span>}>
           {!tasks.length && <Empty>All caught up.</Empty>}
           {tasks.map((x) => (
             <div key={x.id} className={`ws-row ${isUrgent(x) ? 'urgent' : ''}`}>
