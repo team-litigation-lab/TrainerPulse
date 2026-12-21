@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight, DownloadCloud, ExternalLink, Pencil, Plus, U
 import { AddTrainees } from '../components/AddTrainees';
 import { http, useStore } from '../store';
 import { ABSENCE_CODE, fmtClock } from '../lib/attendance';
+import { StatusPicker } from './AttendanceDiscord';
 import { Badge, Empty, Modal, Progress, Seg } from '../components/ui';
 import { attendanceRate, openPlans, planProgress, threshold, trainerName, type Row } from '../lib/metrics';
 import { addDays, fmtDate, fmtFull, pct, startOfWeek, todayStr } from '../lib/util';
@@ -31,12 +32,13 @@ const shortClock = (t?: string | null) => { const m = /^(\d{2}):(\d{2})/.exec(St
 
 export function AttCell({ traineeId, date, times: showTimes }: { traineeId: number; date: string; times?: boolean }) {
   const s = useStore();
-  const toggle = useAttendance();
   const [card, setCard] = useState<{ x: number; y: number } | null>(null);
   const [draft, setDraft] = useState<string | null>(null);
   const [lookup, setLookup] = useState(false);
+  const [pinned, setPinned] = useState(false);
   const timer = useRef<number | undefined>(undefined);
   const rec = s.db.attendance_records.find((a) => a.trainee_id === traineeId && a.date === date);
+  const trainee = s.db.trainees.find((t) => t.id === traineeId);
   const why = (s.db.attendance_reasons || []).find((a: Row) => a.trainee_id === traineeId && a.date === date);
   const reason = why?.reason as string | undefined;
   const code = rec ? (rec.status === 'Absent' && rec.org_status ? ABSENCE_CODE[rec.org_status] || 'A' : rec.status[0]) : '·';
@@ -45,12 +47,15 @@ export function AttCell({ traineeId, date, times: showTimes }: { traineeId: numb
   // The card opens on hover (or focus) for a marked day, stays open while the pointer is on it, and edits the day's reason.
   const open = (e: { currentTarget: Element }) => {
     window.clearTimeout(timer.current);
-    if (!rec && !reason) return;
+    if (pinned) return;
     const b = e.currentTarget.getBoundingClientRect();
     const at = { x: Math.min(Math.max(b.left + b.width / 2, 150), window.innerWidth - 150), y: b.bottom + 6 };
-    timer.current = window.setTimeout(() => setCard(at), reason ? 120 : 450);
+    timer.current = window.setTimeout(() => setCard(at), reason ? 120 : 500);
   };
-  const close = () => { window.clearTimeout(timer.current); if (draft === null) timer.current = window.setTimeout(() => setCard(null), 220); };
+  const close = () => { window.clearTimeout(timer.current); if (draft === null && !pinned) timer.current = window.setTimeout(() => setCard(null), 220); };
+  const shut = () => { window.clearTimeout(timer.current); setPinned(false); setDraft(null); setCard(null); };
+  // A pinned card closes on a click anywhere else.
+  useEffect(() => { if (!pinned) return; const off = () => shut(); const id = window.setTimeout(() => document.addEventListener('click', off), 0); return () => { window.clearTimeout(id); document.removeEventListener('click', off); }; }, [pinned]);
   const keep = () => window.clearTimeout(timer.current);
   const saveReason = async () => {
     const text = (draft ?? '').trim();
@@ -61,19 +66,25 @@ export function AttCell({ traineeId, date, times: showTimes }: { traineeId: numb
   };
   const cell = (
     <button className={`att ${rec ? rec.status[0] : ''}${reason ? ' has-reason' : ''}`} aria-label={`${fmtDate(date)}: ${what}${reason ? ` — ${reason}` : ''}`}
-      title={!rec && !reason ? `${fmtDate(date)}: Not marked` : undefined}
-      onMouseEnter={open} onMouseLeave={close} onFocus={open} onKeyDown={(e) => e.key === "Escape" && setCard(null)}
-      onClick={(e) => { e.stopPropagation(); toggle(traineeId, date); }}
-      onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); s.openForm('attendance', rec || { trainee_id: traineeId, date, status: 'Absent', org_status: '' }); }}>
+      onMouseEnter={open} onMouseLeave={close} onFocus={open} onKeyDown={(e) => e.key === 'Escape' && shut()}
+      onClick={(e) => {
+        // Attendance comes from the Discord sheet: a click opens the day's card (reason, sheet check, the four manual statuses).
+        e.stopPropagation(); window.clearTimeout(timer.current);
+        const b = e.currentTarget.getBoundingClientRect();
+        setCard({ x: Math.min(Math.max(b.left + b.width / 2, 150), window.innerWidth - 150), y: b.bottom + 6 }); setPinned(true);
+      }}>
       {code}
     </button>
   );
   const pop = card ? (
     <div className="att-card" role="dialog" aria-label={`${fmtDate(date)} details`} style={{ left: card.x, top: card.y }} onMouseEnter={keep} onMouseLeave={close} onClick={(e) => e.stopPropagation()}>
-      <div className="att-card-head">{fmtDate(date, { weekday: 'short', month: 'short', day: 'numeric' })} · {what}</div>
+      <div className="att-card-head row between">{fmtDate(date, { weekday: 'short', month: 'short', day: 'numeric' })} · {what}{pinned && <button className="icon-btn" aria-label="Close" onClick={shut}>×</button>}</div>
       {rec?.time_in && <div className="small muted">In {fmtClock(rec.time_in)}{rec.time_out ? ` · Out ${fmtClock(rec.time_out)}` : ''}</div>}
       {from && <div className="small muted">From {from}</div>}
-      <button className="btn btn-sm mt" onClick={() => { setLookup(true); setCard(null); }}>Check the Sheet</button>
+      <div className="row mt" style={{ gap: 6 }}>
+        <button className="btn btn-sm" onClick={() => { setLookup(true); shut(); }}>Check the Sheet</button>
+        {trainee && <StatusPicker trainee={trainee} date={date} record={rec || null} compact />}
+      </div>
       <div className="att-card-label">Reason</div>
       {draft === null ? (
         <div className="row between" style={{ alignItems: 'flex-start', gap: 8 }}>
@@ -91,7 +102,6 @@ export function AttCell({ traineeId, date, times: showTimes }: { traineeId: numb
       )}
     </div>
   ) : null;
-  const trainee = s.db.trainees.find((t) => t.id === traineeId);
   const look = lookup && trainee ? <SheetLookup name={trainee.full_name} date={date} onClose={() => setLookup(false)} /> : null;
   if (!showTimes || !rec?.time_in) return <>{cell}{pop}{look}</>;
   return (
