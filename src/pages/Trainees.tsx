@@ -195,7 +195,7 @@ export default function Trainees() {
                         <span className="row wrap">
                           {c.name} <Badge>{c.status}</Badge>
                           {c.external_portal_id && <Badge outline title="Portal cohort ID">{c.external_portal_id}</Badge>}
-                          <span className="small muted" style={{ fontWeight: 400 }}>{fmtFull(c.start_date)} – {fmtFull(c.end_date)} · Lead: {trainerName(db, c.lead_trainer_id)} · {list.length} trainee{list.length === 1 ? '' : 's'}</span>
+                          <span className="small muted" style={{ fontWeight: 400 }}>Lead: {trainerName(db, c.lead_trainer_id)} · {list.length} trainee{list.length === 1 ? '' : 's'}</span>
                         </span>
                         <button className="icon-btn" title="Edit cohort" onClick={() => s.openForm('cohort', c)}><Pencil size={13} /></button>
                       </span>
