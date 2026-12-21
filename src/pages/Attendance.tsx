@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CalendarCog, CalendarOff, CheckCheck, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Download, DownloadCloud, Plus, Trash2, UserPlus } from 'lucide-react';
+import { CalendarCog, CalendarOff, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Download, DownloadCloud, Plus, Trash2, UserPlus } from 'lucide-react';
 import { useStore } from '../store';
 import { Badge, Empty, Kpi, Modal, Seg } from '../components/ui';
 import { attendanceRate, consecutiveAbsences, trainerName, type Row } from '../lib/metrics';
@@ -147,12 +147,6 @@ function BatchBlock({ c, open, folds, toggle, setFold, onSchedule, onAdd }: { c:
   const current = now?.stage.key ?? [...stages].reverse().find((st) => st.start <= today)?.key ?? stages[0]?.key;
   const stageOpen = (st: Stage) => folds[`s${c.id}:${st.key}`] ?? st.key === current;
 
-  const markAllPresent = async () => {
-    const missing = inTraining.filter((t) => !rec(t.id, today));
-    if (!missing.length) return s.toast('Everyone in this batch is already marked for today', 'error');
-    await Promise.all(missing.map((t) => s.create('attendance_records', { trainee_id: t.id, date: today, status: 'Present', source: 'manual', logged_by_trainer_id: s.me }, { silent: true })));
-    s.toast(`Marked ${missing.length} trainee${missing.length === 1 ? '' : 's'} Present for today`);
-  };
   const setStatus = async (t: Row, st: TraineeStatus) => {
     if (st === traineeStatus(t)) return;
     await s.update('trainees', t.id, statusPatch(t, c, st), { toast: `${t.full_name}: ${st}` });
@@ -168,7 +162,6 @@ function BatchBlock({ c, open, folds, toggle, setFold, onSchedule, onAdd }: { c:
         <span className="small muted">Lead: {trainerName(db, c.lead_trainer_id)} · {inTraining.length} in training{endorsed ? ` · ${endorsed} endorsed` : ''}{left ? ` · ${left} left` : ''}</span>
         <span className="grow" />
         <span className="row" onClick={(e) => e.stopPropagation()}>
-          {now && c.status === 'Active' && <button className="btn btn-sm" onClick={markAllPresent} title="Marks every trainee in training without a record today as Present"><CheckCheck size={13} /> Mark All Present</button>}
           <button className="btn btn-sm" onClick={onAdd}><UserPlus size={13} /> Add Names</button>
           <button className="btn btn-sm" onClick={onSchedule}><CalendarCog size={13} /> Training Days</button>
         </span>
