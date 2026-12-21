@@ -770,6 +770,9 @@ table.table { font-size: 17.5px; }
 .att-grid .day-head.folded { font-size: 12px; white-space: nowrap; }
 .att-grid .day-cell { text-align: center; padding: 6px 3px; }
 .att-grid .day-cell.is-today { background: #fdf4e0; }
+.att-times { display: flex; flex-direction: column; align-items: center; gap: 1px; }
+.att-t { font-size: 10.5px; line-height: 1.15; font-variant-numeric: tabular-nums; color: var(--text-2); white-space: nowrap; }
+.att-t.out { color: var(--text-3, #6b7280); }
 .att-grid .day-cell.folded { font-weight: 700; font-size: 14.5px; color: var(--text-2); background: #f3f5f9; }
 .att-grid tr.exited td:not(:nth-child(2)) { opacity: .55; }
 .st-select { font-weight: 800; font-size: 14.5px; border-radius: 8px; padding: 4px 8px; border: 1.5px solid var(--border); background: var(--surface); }

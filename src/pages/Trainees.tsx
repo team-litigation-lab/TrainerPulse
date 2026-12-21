@@ -26,19 +26,30 @@ export function useAttendance() {
   };
 }
 
-export function AttCell({ traineeId, date }: { traineeId: number; date: string }) {
+/** "07:56:00" → "7:56a" for the narrow day cells. */
+const shortClock = (t?: string | null) => { const m = /^(\d{2}):(\d{2})/.exec(String(t || '')); if (!m) return ''; const h = Number(m[1]); return `${h % 12 || 12}:${m[2]}${h < 12 ? 'a' : 'p'}`; };
+
+export function AttCell({ traineeId, date, times: showTimes }: { traineeId: number; date: string; times?: boolean }) {
   const s = useStore();
   const toggle = useAttendance();
   const rec = s.db.attendance_records.find((a) => a.trainee_id === traineeId && a.date === date);
   const code = rec ? (rec.status === 'Absent' && rec.org_status ? ABSENCE_CODE[rec.org_status] || 'A' : rec.status[0]) : '·';
   const times = rec?.time_in ? ` · In ${fmtClock(rec.time_in)}${rec.time_out ? ` · Out ${fmtClock(rec.time_out)}` : ''}` : '';
   const label = rec ? `${rec.org_status && rec.org_status !== rec.status ? `${rec.status} — ${rec.org_status}` : rec.status}${times}${rec.source === 'discord' ? ' (Discord sheet)' : rec.source === 'portal' ? ' (portal check-in)' : ''}` : 'Not marked';
-  return (
+  const cell = (
     <button className={`att ${rec ? rec.status[0] : ''}`} title={`${fmtDate(date)}: ${label} — click to change, right-click for details`}
       onClick={(e) => { e.stopPropagation(); toggle(traineeId, date); }}
       onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); s.openForm('attendance', rec || { trainee_id: traineeId, date, status: 'Absent', org_status: '' }); }}>
       {code}
     </button>
+  );
+  if (!showTimes || !rec?.time_in) return cell;
+  return (
+    <div className="att-times">
+      {cell}
+      <span className="att-t" title="Log in (Discord)">{shortClock(rec.time_in)}</span>
+      <span className="att-t out" title="Log out (Discord)">{rec.time_out ? shortClock(rec.time_out) : '—'}</span>
+    </div>
   );
 }
 
