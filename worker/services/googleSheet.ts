@@ -7,7 +7,7 @@
  */
 import type { Row, Store } from '../db.ts';
 import { autoNcns, importDiscordRows } from '../discord.ts';
-import { parseStamp } from '../../src/lib/attendance.ts';
+import { matchTrainee, parseStamp } from '../../src/lib/attendance.ts';
 
 export const DISCORD_SHEET_ID = '1s2919BfaxPvt3y5EeEfuxJeWpvn2Z0NVoo_tAXOfNOs';
 export const DISCORD_SHEET_GID = 564695155;
@@ -183,7 +183,7 @@ async function readSheet(store: Store): Promise<Row> {
       const cohorts = await store.all('cohorts');
       const since = cohorts.filter((c) => c.status !== 'Completed' && c.start_date).map((c) => String(c.start_date)).sort()[0] || '';
       const r = await importTable(store, g.vals, g.disp, tz, sheetTz(settings, g.disp, 0), since);
-      note = `History from the "${log.title}" tab${since ? ` since ${since}` : ''}: ${r.saved} trainee-day(s) from ${r.rows} row(s)${r.first ? `, earliest ${r.first}` : ''}; ${r.reasons} trainee-day reason(s). Status values: ${r.kinds}.${r.saved ? '' : ` ${r.detail}`}`;
+      note = `History from the "${log.title}" tab${since ? ` since ${since}` : ''}: ${r.saved} trainee-day(s) from ${r.rows} row(s)${r.first ? `, earliest ${r.first}` : ''}; ${r.reasons} trainee-day reason(s). Status values: ${r.kinds}.${r.gaps ? ` No rows at all on: ${r.gaps}.` : ''}${r.saved ? '' : ` ${r.detail}`}`;
     } catch (e: any) { note = `History could not be read from the Discord log tab: ${e?.message || e}`; }
     await store.setSetting('history_done', '1');
     await store.setSetting('history_note', note.slice(0, 1200));
@@ -338,11 +338,21 @@ async function importTable(store: Store, vals: any[][], disp: any[][], tz: strin
   const dateCol = head.findIndex((h, i) => i !== col.timestamp && /^(log ?|shift ?|work ?|entry ?)?(date|day)( today)?$/i.test(h));
   const rows: Row[] = [];
   let first = '';
+  // Only trainees' rows are parsed (a large log is mostly staff); names and dates are looked up once each.
+  const trainees = await store.all('trainees');
+  const isTrainee = new Map<string, boolean>();
+  const dayCache = new Map<string, string | null>();
+  const dateOf = (x: string) => { if (!dayCache.has(x)) dayCache.set(x, dayOf(x)); return dayCache.get(x)!; };
+  const anyRows = new Set<string>(); // every day the log has rows for, anyone
   // A history read takes every row from the given day on; an ordinary read takes the newest rows only.
   for (let r = since ? 1 : Math.max(1, vals.length - LAST_ROWS); r < vals.length; r++) {
     const name = String(disp[r]?.[col.name] ?? '').trim();
     const v = vals[r]?.[col.timestamp];
     if (!name || v === '' || v == null) continue;
+    const listed = dateCol >= 0 ? dateOf(String(disp[r]?.[dateCol] ?? '')) : null;
+    if (listed) { if (since && listed < since) continue; anyRows.add(listed); }
+    if (!isTrainee.has(name)) isTrainee.set(name, !!matchTrainee(name, trainees as any));
+    if (!isTrainee.get(name)) continue;
     const shown = String(disp[r]?.[col.timestamp] ?? v).trim();
     let timestamp: string;
     if (typeof v === 'number' && v >= 1) timestamp = serialToIso(v, tz); // a full date-time serial
@@ -376,7 +386,16 @@ async function importTable(store: Store, vals: any[][], disp: any[][], tz: strin
   const sample = rows.slice(-1).map((r) => `${r.name} | ${r.timestamp} | ${r.text ?? ''} | ${r.role ?? ''}`.slice(0, 160))[0] || '';
   const detail = `Columns: ${used}${dateCol >= 0 ? `, date = "${head[dateCol]}"` : ''} (all: ${head.join(' | ').slice(0, 200)}). ${notTrainees ? `${notTrainees} row(s) left out because their role is not trainee. ` : ''}${unreadable ? `${unreadable} unreadable time(s). ` : ''}${top ? `Names not matched to a trainee: ${top}. ` : ''}${sample ? `Last row: ${sample}.` : ''}`;
   const kinds = [...statuses].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([k, n]) => `${k} ${n}`).join(', ');
-  return { saved, rows: rows.length, first, detail, reasons, kinds };
+  // Weekdays with no rows at all in the log (nobody logged anything: likely a day off, or the log missed it).
+  const gaps: string[] = [];
+  if (since && anyRows.size) {
+    const last = [...anyRows].sort().pop()!;
+    for (let d = since; d <= last; d = new Date(Date.parse(`${d}T12:00:00Z`) + 864e5).toISOString().slice(0, 10)) {
+      const w = new Date(`${d}T12:00:00Z`).getUTCDay();
+      if (w !== 0 && w !== 6 && !anyRows.has(d)) gaps.push(d);
+    }
+  }
+  return { saved, rows: rows.length, first, detail, reasons, kinds, gaps: gaps.join(', ') };
 }
 
 // ---- Time zones: the sheet writes wall-clock times (its headers say PST); TrainerPulse keeps them in attendance_tz ----
@@ -401,17 +420,34 @@ export function zoned(ts: string, zone: string): string {
   return `${st.date}T${st.time}${sign}${String(Math.floor(a / 60)).padStart(2, '0')}:${String(a % 60).padStart(2, '0')}`;
 }
 
-/** RFC 4180 CSV → rows of cells. */
-function parseCsv(text: string): string[][] {
-  const out: string[][] = []; let row: string[] = [], cell = '', q = false;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (q) { if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c; }
-    else if (c === '"') q = true;
-    else if (c === ',') { row.push(cell); cell = ''; }
-    else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(cell); out.push(row); row = []; cell = ''; }
-    else cell += c;
+/** RFC 4180 CSV → rows of cells. Slices plain cells instead of building them a character at a time (large logs). */
+export function parseCsv(text: string): string[][] {
+  const out: string[][] = [];
+  const n = text.length;
+  let i = 0, row: string[] = [];
+  while (i < n) {
+    let cell: string;
+    if (text.charCodeAt(i) === 34) { // "quoted"
+      let j = i + 1, buf = '';
+      for (;;) {
+        const q = text.indexOf('"', j);
+        if (q < 0) { buf += text.slice(j); i = n; break; }
+        buf += text.slice(j, q);
+        if (text.charCodeAt(q + 1) === 34) { buf += '"'; j = q + 2; continue; }
+        i = q + 1; break;
+      }
+      cell = buf;
+    } else {
+      let j = i;
+      while (j < n) { const c = text.charCodeAt(j); if (c === 44 || c === 10 || c === 13) break; j++; }
+      cell = text.slice(i, j); i = j;
+    }
+    row.push(cell);
+    const c = text.charCodeAt(i);
+    if (c === 44) { i++; if (i === n) row.push(''); continue; }
+    if (c === 13 && text.charCodeAt(i + 1) === 10) i += 2; else if (c === 10 || c === 13) i++;
+    out.push(row); row = [];
   }
-  if (cell || row.length) { row.push(cell); out.push(row); }
+  if (row.length) out.push(row);
   return out;
 }
