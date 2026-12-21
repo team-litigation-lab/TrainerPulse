@@ -1,9 +1,11 @@
 /** Attendance from the Discord attendance sheet: trainees' exact time stamps, merged into attendance_records. */
 import { extractStamps, statusForTimeIn, type SheetRow } from '../src/lib/attendance.ts';
-import { minutesLate, offDaysOf, setOffDays, shiftOn } from '../src/lib/program.ts';
+import { minutesLate, offDaysOf, setOffDays, shiftOn, stageOn } from '../src/lib/program.ts';
 import { HttpError, lit, type Row, type Store } from './db.ts';
 
 const MAX_ROWS = 20000;
+/** A day's status follows its time stamps unless a trainer set Sick Leave, RL, EOP (or another absence) by hand; an automatic NCNS gives way. */
+const AUTO_OK = `(attendance_records.source = 'auto' OR attendance_records.org_status IS NULL OR attendance_records.org_status IN ('', 'Present', 'Late'))`;
 
 /** Reads sheet rows, keeps trainees only, and saves one Time In / Time Out per trainee per day. */
 export async function importDiscordRows(store: Store, input: unknown, opts: { dryRun?: boolean; via: string; replaceTimes?: boolean }): Promise<Row> {
@@ -34,6 +36,8 @@ export async function importDiscordRows(store: Store, input: unknown, opts: { dr
     if (sh?.from) return minutesLate(d.time_in || '', sh.from, grace) > 0 ? 'Late' : 'Present';
     return statusForTimeIn(d.time_in || '', lateAfter);
   };
+  // When times only widen, the status follows a Time In only if it is the earliest one seen.
+  const ok = opts.replaceTimes ? AUTO_OK : `(${AUTO_OK} AND (attendance_records.time_in IS NULL OR excluded.time_in <= attendance_records.time_in))`;
   const stmts: D1PreparedStatement[] = [];
   for (let i = 0; i < ex.days.length; i += 200) {
     const values = ex.days.slice(i, i + 200).map((d) => {
@@ -43,11 +47,12 @@ export async function importDiscordRows(store: Store, input: unknown, opts: { dr
     stmts.push(store.db.prepare(`INSERT INTO attendance_records (trainee_id, date, status, org_status, time_in, time_out, source) VALUES ${values.join(',')}
       ON CONFLICT(trainee_id, date) DO UPDATE SET ${opts.replaceTimes ? `
         time_in = COALESCE(excluded.time_in, attendance_records.time_in),
-        time_out = COALESCE(excluded.time_out, attendance_records.time_out),
-        status = CASE WHEN attendance_records.org_status IS NULL OR attendance_records.org_status IN ('', 'Present', 'Late') THEN excluded.status ELSE attendance_records.status END,
-        org_status = CASE WHEN attendance_records.org_status IS NULL OR attendance_records.org_status IN ('', 'Present', 'Late') THEN excluded.org_status ELSE attendance_records.org_status END` : `
+        time_out = COALESCE(excluded.time_out, attendance_records.time_out),` : `
         time_in = CASE WHEN attendance_records.time_in IS NULL OR excluded.time_in < attendance_records.time_in THEN excluded.time_in ELSE attendance_records.time_in END,
-        time_out = CASE WHEN excluded.time_out IS NOT NULL AND (attendance_records.time_out IS NULL OR excluded.time_out > attendance_records.time_out) THEN excluded.time_out ELSE attendance_records.time_out END`}`));
+        time_out = CASE WHEN excluded.time_out IS NOT NULL AND (attendance_records.time_out IS NULL OR excluded.time_out > attendance_records.time_out) THEN excluded.time_out ELSE attendance_records.time_out END,`}
+        status = CASE WHEN ${ok} THEN excluded.status ELSE attendance_records.status END,
+        org_status = CASE WHEN ${ok} THEN excluded.org_status ELSE attendance_records.org_status END,
+        source = CASE WHEN attendance_records.source = 'auto' THEN 'discord' ELSE attendance_records.source END`));
   }
   const first = ex.days.reduce((m, d) => (d.date < m ? d.date : m), ex.days[0].date);
   if (!settings.discord_since || first < settings.discord_since) stmts.push(store.settingStmt('discord_since', first));
@@ -59,4 +64,53 @@ export async function importDiscordRows(store: Store, input: unknown, opts: { dr
   }));
   await store.batch(stmts);
   return { ...summary, saved: ex.days.length };
+}
+
+/**
+ * Counts a finished training day with no Discord time stamp as NCNS, automatically (source 'auto'), for each
+ * trainee in training. A day counts only once the sheet has time stamps for someone that day (so a sheet that
+ * stopped updating marks nobody), and today only after the "No time stamp by" time. A later time stamp replaces it;
+ * a trainer changes it only for Sick Leave, RL, EOP or Endorsed to Client.
+ */
+export async function autoNcns(store: Store): Promise<number> {
+  const settings = await store.getSettings();
+  if (!settings.discord_since) return 0;
+  const tz = settings.attendance_tz || 'America/New_York';
+  const now = nowIn(tz);
+  const cutoff = /^\d{2}:\d{2}$/.test(settings.no_stamp_after || '') ? settings.no_stamp_after : '10:00';
+  const [trainees, cohorts] = await Promise.all([store.all('trainees'), store.all('cohorts')]);
+  const active = trainees.filter((t) => t.deployment_status === 'In Training');
+  if (!active.length) return 0;
+  const from = cohorts.reduce((m, c) => (c.start_date && c.start_date < m ? c.start_date : m), now.date);
+  const start = from > settings.discord_since ? from : settings.discord_since;
+  const r1 = await store.db.prepare(`SELECT DISTINCT date FROM attendance_records WHERE source = 'discord' AND time_in IS NOT NULL AND date >= ?`).bind(start).all();
+  const fed = new Set((r1.results || []).map((r: any) => String(r.date)));
+  const r2 = await store.db.prepare(`SELECT trainee_id, date FROM attendance_records WHERE date >= ?`).bind(start).all();
+  const have = new Set((r2.results || []).map((r: any) => `${r.trainee_id}|${r.date}`));
+  setOffDays(offDaysOf({ settings } as any));
+  const cohortOf = new Map(cohorts.map((c) => [c.id, c]));
+  const rows: string[] = [];
+  for (const t of active) {
+    const c = cohortOf.get(t.cohort_id);
+    if (!c?.start_date) continue;
+    for (const d of fed) {
+      if (d < c.start_date || d < start || (c.end_date && d > c.end_date)) continue;
+      if (d > now.date || (d === now.date && now.hm < cutoff)) continue;
+      if (have.has(`${t.id}|${d}`) || !stageOn(c, d)) continue;
+      rows.push(`(${[t.id, d, 'Absent', 'NCNS', 'auto'].map(lit).join(',')})`);
+    }
+  }
+  const stmts: D1PreparedStatement[] = [];
+  for (let i = 0; i < rows.length; i += 200) {
+    stmts.push(store.db.prepare(`INSERT INTO attendance_records (trainee_id, date, status, org_status, source) VALUES ${rows.slice(i, i + 200).join(',')} ON CONFLICT(trainee_id, date) DO NOTHING`));
+  }
+  if (stmts.length) await store.batch(stmts);
+  return rows.length;
+}
+
+/** The date and HH:MM now in a time zone. */
+function nowIn(tz: string): { date: string; hm: string } {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+    .formatToParts(new Date()).map((x) => [x.type, x.value]));
+  return { date: `${p.year}-${p.month}-${p.day}`, hm: `${p.hour}:${p.minute}` };
 }

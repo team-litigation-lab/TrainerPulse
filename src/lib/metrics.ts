@@ -113,7 +113,7 @@ export function nowIn(tz: string): { date: string; hm: string } {
 /**
  * Trainees in training with no Discord time stamp and no status for a training day (weekdays, last 14 days,
  * since the Discord sheet was connected). Today counts once it is past "No time stamp by" in the sheet's time zone.
- * A trainer must give each one a status (NCNS, RL, EOP, Sick Leave, Absent with Notif, or Present / Late).
+ * Each is counted NCNS automatically (source 'auto'); a trainer changes one only for Sick Leave, RL, EOP or Endorsed.
  */
 export function missingStamps(db: DB): { trainee: Row; date: string; record: Row | null }[] {
   const st = db.settings || {};
@@ -139,7 +139,7 @@ export function missingStamps(db: DB): { trainee: Row; date: string; record: Row
       if (c?.start_date && d < c.start_date) continue;
       if (c?.end_date && d > c.end_date) continue;
       const r = recs.get(`${t.id}|${d}`) || null;
-      if (r && (r.time_in || r.status !== 'Absent' || r.org_status)) continue;
+      if (r && (r.time_in || r.status !== 'Absent' || (r.org_status && r.source !== 'auto'))) continue;
       out.push({ trainee: t, date: d, record: r });
     }
   }
