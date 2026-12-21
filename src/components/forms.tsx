@@ -35,7 +35,7 @@ export const TRAINER_FOCUS = ['Coaching Quality', 'Scoring Consistency', 'Facili
 export const SHARE_OPTIONS = [{ value: 'Private', label: 'Private: only Matt (Lead)' }, { value: 'Trainer', label: 'Share with this trainer' }, { value: 'Team', label: 'Share with the whole team' }];
 /** ROYGBIV font colors for Pulse Updates (shades in styles.css stay readable in light and dark mode). */
 export const TEXT_COLORS = ['Red', 'Orange', 'Yellow', 'Green', 'Blue', 'Indigo', 'Violet'];
-export const FOCUS_METRICS = ['Communication', 'Accuracy', 'Attendance', 'Tool Mastery', 'Productivity'];
+export const FOCUS_METRICS = ['Communication', 'Accuracy', 'Attendance', 'Tool Mastery', 'Productivity', 'Compliance (Company Policies)', 'Overall Check-In'];
 export const PLAN_TYPES = ['Remediation / At-Risk', 'Skill Improvement', 'Attendance Recovery', 'Fast-Track / Upskill'];
 export const PLAN_STATUSES = ['Draft', 'Active', 'Completed', 'On Hold', 'Escalated'];
 export const TASK_STATUSES = ['To Do', 'In Progress', 'Blocked', 'Done'];
