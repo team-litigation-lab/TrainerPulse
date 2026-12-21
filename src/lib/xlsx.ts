@@ -3,6 +3,9 @@
  * Google Sheets shows each note on hover, like a comment. No library: the parts are zipped uncompressed.
  */
 export type Note = { row: number; col: number; text: string };
+/** A dropdown on a range (e.g. "C2:C40") offering `list`, each choice with its own text and fill color (hex, no #). */
+export type Dropdown = { range: string; list: { value: string; fg: string; bg: string }[] };
+export const cellRange = (r1: number, c1: number, r2: number, c2: number) => `${ref(r1, c1)}:${ref(r2, c2)}`;
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
   // eslint-disable-next-line no-control-regex
@@ -10,13 +13,21 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 const colName = (c: number) => { let s = ''; c++; while (c) { const m = (c - 1) % 26; s = String.fromCharCode(65 + m) + s; c = Math.floor((c - 1) / 26); } return s; };
 const ref = (r: number, c: number) => `${colName(c)}${r + 1}`;
 
-export function xlsxBlob(sheet: string, rows: string[][], notes: Note[] = []): Blob {
+export function xlsxBlob(sheet: string, rows: string[][], notes: Note[] = [], dropdowns: Dropdown[] = []): Blob {
   const hasNotes = notes.length > 0;
+  // every color rule shares one style list (dxfs); a rule colors a cell whose value equals its choice
+  const dxfs: string[] = [];
+  let prio = 0;
+  const cf = dropdowns.map((d) => `<conditionalFormatting sqref="${d.range}">${d.list.map((o) => {
+    dxfs.push(`<dxf><font><b/><color rgb="FF${o.fg}"/></font><fill><patternFill patternType="solid"><fgColor rgb="FF${o.bg}"/><bgColor rgb="FF${o.bg}"/></patternFill></fill></dxf>`);
+    return `<cfRule type="cellIs" dxfId="${dxfs.length - 1}" priority="${++prio}" operator="equal"><formula>"${esc(o.value)}"</formula></cfRule>`;
+  }).join('')}</conditionalFormatting>`).join('');
+  const dv = dropdowns.length ? `<dataValidations count="${dropdowns.length}">${dropdowns.map((d) => `<dataValidation type="list" allowBlank="1" showErrorMessage="1" errorStyle="warning" sqref="${d.range}"><formula1>"${esc(d.list.map((o) => o.value).join(','))}"</formula1></dataValidation>`).join('')}</dataValidations>` : '';
   const sheetXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
 <sheetViews><sheetView workbookViewId="0"><pane xSplit="2" ySplit="1" topLeftCell="C2" activePane="bottomRight" state="frozen"/></sheetView></sheetViews>
 <sheetData>${rows.map((r, i) => `<row r="${i + 1}">${r.map((v, j) => (v === '' || v == null ? '' : i > 0 && /^-?\d+(\.\d+)?$/.test(String(v)) ? `<c r="${ref(i, j)}"><v>${v}</v></c>` : `<c r="${ref(i, j)}" t="inlineStr"${i === 0 ? ' s="1"' : ''}><is><t xml:space="preserve">${esc(String(v))}</t></is></c>`)).join('')}</row>`).join('')}</sheetData>
-${hasNotes ? '<legacyDrawing r:id="rId2"/>' : ''}</worksheet>`;
+${cf}${dv}${hasNotes ? '<legacyDrawing r:id="rId2"/>' : ''}</worksheet>`;
   const files: [string, string][] = [
     ['[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
@@ -35,7 +46,7 @@ ${hasNotes ? '<Override PartName="/xl/comments1.xml" ContentType="application/vn
     ['xl/_rels/workbook.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`],
     ['xl/styles.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="2"><xf/><xf fontId="1" applyFont="1"/></cellXfs></styleSheet>`],
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="2"><xf/><xf fontId="1" applyFont="1"/></cellXfs>${dxfs.length ? `<dxfs count="${dxfs.length}">${dxfs.join('')}</dxfs>` : ''}</styleSheet>`],
     ['xl/worksheets/sheet1.xml', sheetXml],
   ];
   if (hasNotes) {
@@ -51,8 +62,8 @@ ${notes.map((n, i) => `<v:shape id="_x0000_s${1025 + i}" type="#_x0000_t202" sty
   return new Blob([zipStore(files) as Uint8Array<ArrayBuffer>], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
 }
 
-export function downloadXlsx(filename: string, sheet: string, rows: string[][], notes: Note[] = []): void {
-  const url = URL.createObjectURL(xlsxBlob(sheet, rows, notes));
+export function downloadXlsx(filename: string, sheet: string, rows: string[][], notes: Note[] = [], dropdowns: Dropdown[] = []): void {
+  const url = URL.createObjectURL(xlsxBlob(sheet, rows, notes, dropdowns));
   const a = document.createElement('a');
   a.href = url; a.download = filename.endsWith('.xlsx') ? filename : `${filename}.xlsx`;
   document.body.appendChild(a); a.click(); a.remove();

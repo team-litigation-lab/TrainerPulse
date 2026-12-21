@@ -3,15 +3,16 @@ import { FileBarChart, CalendarCog, CalendarOff, ChevronDown, ChevronRight, Chev
 import { useStore } from '../store';
 import { Badge, Empty, Kpi, Modal, Seg } from '../components/ui';
 import { attendanceRate, consecutiveAbsences, trainerName, type Row } from '../lib/metrics';
-import { downloadXlsx, type Note } from '../lib/xlsx';
+import { cellRange, downloadXlsx, type Dropdown, type Note } from '../lib/xlsx';
 import { fmtDate, fmtFull, pct, todayStr } from '../lib/util';
 import { fmtClock } from '../lib/attendance';
 import {
-  offDaysBetween, offDaysOf, shiftOn, offRulesOf, overridesOf, ROUTE, scheduleOf, setOffDays, stageLabel, stageOn, statusPatch, statusTone,
+  offDaysBetween, offDaysOf, shiftOn, offRulesOf, overridesOf, ROUTE, scheduleOf, setOffDays, stageLabel, stageOn, statusPatch,
   TRAINEE_STATUSES, traineeStatus, usHolidays, type Stage, type TraineeStatus,
 } from '../lib/program';
 import { AttCell } from './Trainees';
 import { BatchReport } from '../components/BatchReport';
+import { DayLegend, SHEET_DAY_LIST, SHEET_STATUS_LIST, StatusMenu } from '../components/StatusColors';
 import { AddTrainees } from '../components/AddTrainees';
 import { AutoSyncBar, DiscordImport, NeedsStatusPanel, TodayWatch } from './AttendanceDiscord';
 
@@ -63,9 +64,12 @@ export default function Attendance() {
           const r = db.attendance_records.find((a) => a.trainee_id === t.id && a.date === d);
           if (!r) return;
           if (!cols.includes(k)) cols.push(k);
-          row[k] = `${r.org_status && r.org_status !== r.status ? r.org_status : r.status}${r.time_in ? ` ${fmtClock(r.time_in)}` : ''}${r.time_out ? ` – ${fmtClock(r.time_out)}` : ''}`;
+          // the cell holds only the day's status (a color-coded dropdown); the times and the reason go in its note
+          row[k] = r.status === 'Absent' && r.org_status ? r.org_status : r.status;
+          const times = r.time_in ? `In ${fmtClock(r.time_in)}${r.time_out ? ` · Out ${fmtClock(r.time_out)}` : ''}` : '';
           const w = reasonOf.get(`${t.id}|${d}`);
-          if (w) why[k] = w;
+          const note = [times, w ? `Reason: ${w}` : ''].filter(Boolean).join('\n');
+          if (note) why[k] = note;
         }));
         lines.push({ row, why });
       }
@@ -74,8 +78,11 @@ export default function Attendance() {
     const order = [...fixed, ...cols];
     const notes: Note[] = [];
     const grid = [order, ...lines.map(({ row, why }, i) => order.map((k, j) => { if (why[k]) notes.push({ row: i + 1, col: j, text: why[k] }); return row[k] || ''; }))];
-    downloadXlsx(`attendance-sheet-${today}.xlsx`, 'Attendance', grid, notes);
-    s.toast(`Attendance sheet exported${notes.length ? ` with ${notes.length} reason note(s)` : ''} — open it in Google Sheets`);
+    const last = grid.length - 1;
+    const dropdowns: Dropdown[] = [{ range: cellRange(1, 2, last, 2), list: SHEET_STATUS_LIST }];
+    if (cols.length) dropdowns.push({ range: cellRange(1, fixed.length, last, order.length - 1), list: SHEET_DAY_LIST });
+    downloadXlsx(`attendance-sheet-${today}.xlsx`, 'Attendance', grid, notes, dropdowns);
+    s.toast('Attendance sheet exported, with color-coded dropdowns — open it in Google Sheets');
   };
 
   return (
@@ -111,7 +118,7 @@ export default function Attendance() {
         <button className="btn btn-sm" onClick={() => setAll(true)}><ChevronsUpDown size={14} /> Expand All</button>
         <button className="btn btn-sm" onClick={() => setAll(false)}><ChevronsDownUp size={14} /> Collapse All</button>
         <span className="grow" />
-        <span className="row small muted"><span className="att P">P</span> Present <span className="att L">L</span> Late <span className="att A">A</span> <span title="Absent: NC = NCNS · SL = Sick Leave · RL = RL · EO = EOP · AN = Absent with Notif">Absent (NC · SL · RL · EO · AN)</span> <span className="att E">E</span> Excused</span>
+        <DayLegend />
       </div>
 
       {!cohorts.length && <div className="card"><Empty>No batches yet. Add one from Trainees → Batches.</Empty></div>}
@@ -212,11 +219,8 @@ function BatchBlock({ c, open, folds, toggle, setFold, onSchedule, onAdd }: { c:
                     <tr key={t.id} className={out ? 'exited' : ''}>
                       <td className="nowrap sticky-col"><a style={{ cursor: 'pointer' }} onClick={() => s.openTrainee(t.id)}><b>{t.full_name}</b></a> {streak >= 2 && !out && <Badge t="bad">{streak} absences in a row</Badge>}</td>
                       <td className="nowrap">
-                        <select className={`st-select ${statusTone(st)}`} value={TRAINEE_STATUSES.includes(st as TraineeStatus) ? st : ''} onChange={(e) => setStatus(t, e.target.value as TraineeStatus)}
-                          title={out && t.exit_stage ? `${st} at ${t.exit_stage}${t.exit_date ? ` on ${fmtFull(t.exit_date)}` : ''}` : 'Update when a trainee is endorsed or leaves'}>
-                          {!TRAINEE_STATUSES.includes(st as TraineeStatus) && <option value="">{st}</option>}
-                          {TRAINEE_STATUSES.map((o) => <option key={o}>{o}</option>)}
-                        </select>
+                        <StatusMenu value={st} options={TRAINEE_STATUSES} onChange={(v) => setStatus(t, v as TraineeStatus)}
+                          title={out && t.exit_stage ? `${st} at ${t.exit_stage}${t.exit_date ? ` on ${fmtFull(t.exit_date)}` : ''}` : 'Update when a trainee is endorsed or leaves'} />
                         {out && t.exit_stage && <div className="tiny muted">at {t.exit_stage}</div>}
                       </td>
                       {stages.map((sg) => {

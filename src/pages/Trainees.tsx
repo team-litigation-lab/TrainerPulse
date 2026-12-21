@@ -65,7 +65,7 @@ export function AttCell({ traineeId, date, times: showTimes }: { traineeId: numb
     if (ok) { s.toast('Reason saved'); setDraft(null); setCard(null); }
   };
   const cell = (
-    <button className={`att ${rec ? rec.status[0] : ''}${reason ? ' has-reason' : ''}`} aria-label={`${fmtDate(date)}: ${what}${reason ? ` — ${reason}` : ''}`}
+    <button className={`att ${rec ? (code.length === 2 ? code : rec.status[0]) : ''}${reason ? ' has-reason' : ''}`} aria-label={`${fmtDate(date)}: ${what}${reason ? ` — ${reason}` : ''}`}
       onMouseEnter={open} onMouseLeave={close} onFocus={open} onKeyDown={(e) => e.key === 'Escape' && shut()}
       onClick={(e) => {
         // Attendance comes from the Discord sheet: a click opens the day's card (reason, sheet check, the four manual statuses).
