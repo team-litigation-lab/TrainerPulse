@@ -8,7 +8,7 @@ import { parseSaKey, pullDiscordSheet } from './services/googleSheet.ts';
 import { HttpError, Store, TABLES, type Env, type Row } from './db.ts';
 import { ensureSchema, resetAll } from './seed.ts';
 import { getPortalApi, getPortalConfig, getPortalMode } from './services/portalApi.ts';
-import { importDiscordRows } from './discord.ts';
+import { autoNcns, importDiscordRows } from './discord.ts';
 import { calendarStatus, checkIcsUrl, syncAllCalendars, syncCalendar } from './services/calendar.ts';
 import { applyAssessments, applyAttendance, applyFeedback, applyTrainees, runSync } from './services/sync.ts';
 import { changeLeadPin, changeTeamPassword, cookieOf, enter, hex, listDevices, revoke, same, sessionOf, setCookie, sha256, signInTrainers, trainerRegister, trainerSignIn, resetTrainerPassword, changeMyPassword, sessionTrainer, setTrainingRate } from './auth.ts';
@@ -111,6 +111,7 @@ async function api(req: Request, env: Env, store: Store, path: string): Promise<
     if (!given || !same(await sha256(given), await sha256(key))) throw new HttpError(401, 'Wrong sheet key.');
     const b = await body(req);
     const out = await importDiscordRows(store, b.rows, { via: 'auto-sync' });
+    await autoNcns(store);
     await store.setSetting('discord_last_sync', new Date().toISOString()); // heartbeat: the sheet's script is running
     return json({ ok: true, ...out });
   }
@@ -204,7 +205,8 @@ async function api(req: Request, env: Env, store: Store, path: string): Promise<
   if (path === '/api/attendance/discord' && m === 'POST') {
     const b = await body(req);
     const result = await importDiscordRows(store, b.rows, { dryRun: !!b.dry_run, via: 'imported in the app' });
-    return json(b.dry_run ? result : { ...result, data: await boot() });
+    if (b.dry_run) return json(result);
+    return json({ ...result, ncns: await autoNcns(store), data: await boot() });
   }
   if (path === '/api/settings/sheets-key' && m === 'POST') {
     const key = 'tpr_' + hex(crypto.getRandomValues(new Uint8Array(24)).buffer);

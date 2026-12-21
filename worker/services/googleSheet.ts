@@ -6,7 +6,7 @@
  * account's email as a Viewer, once. Rows go through the same importer the old script used.
  */
 import type { Row, Store } from '../db.ts';
-import { importDiscordRows } from '../discord.ts';
+import { autoNcns, importDiscordRows } from '../discord.ts';
 import { parseStamp } from '../../src/lib/attendance.ts';
 
 export const DISCORD_SHEET_ID = '1s2919BfaxPvt3y5EeEfuxJeWpvn2Z0NVoo_tAXOfNOs';
@@ -131,6 +131,12 @@ async function publicCsv(id: string, gid: number): Promise<Grid> {
  * remembered once found); falls back to the raw Discord log tab when the file has no such tab.
  */
 export async function pullDiscordSheet(store: Store): Promise<Row> {
+  const r = await readSheet(store);
+  const ncns = await autoNcns(store);
+  return { ...r, ncns };
+}
+
+async function readSheet(store: Store): Promise<Row> {
   const settings = await store.getSettings();
   const id = settings.discord_sheet_id || DISCORD_SHEET_ID;
   const logGid = Number(settings.discord_sheet_gid || DISCORD_SHEET_GID);
@@ -165,6 +171,24 @@ export async function pullDiscordSheet(store: Store): Promise<Row> {
     }
   }
 
+  // History back to each batch's first day: the time stamps tab holds only today, so the raw Discord log tab is
+  // read once in full (from the earliest batch start) and its days are merged in. "Load History Again" repeats it.
+  const history = async (): Promise<string> => {
+    if (settings.history_done === '1') return '';
+    let note: string;
+    try {
+      const log = tabs.find((t) => t.gid === logGid) || { gid: logGid, title: 'Discord log' };
+      const g = await read(log);
+      const cohorts = await store.all('cohorts');
+      const since = cohorts.filter((c) => c.status !== 'Completed' && c.start_date).map((c) => String(c.start_date)).sort()[0] || '';
+      const r = await importTable(store, g.vals, g.disp, tz, sheetTz(settings, g.disp, 0), since);
+      note = `History from the "${log.title}" tab${since ? ` since ${since}` : ''}: ${r.saved} trainee-day(s) from ${r.rows} row(s)${r.first ? `, earliest ${r.first}` : ''}.`;
+    } catch (e: any) { note = `History could not be read from the Discord log tab: ${e?.message || e}`; }
+    await store.setSetting('history_done', '1');
+    await store.setSetting('history_note', note.slice(0, 500));
+    return note;
+  };
+
   // The time stamps tab: the remembered one first, then every other tab except the raw log.
   const known = Number(settings.timesheet_gid);
   // A time stamps tab saved from its link is tried even when the tab list could not be read.
@@ -184,7 +208,7 @@ export async function pullDiscordSheet(store: Store): Promise<Row> {
       const g = await read(remembered);
       const cols = timesheetColumns(g.disp);
       const sum = cols && timesheetRows(g.disp, cols, remembered.title);
-      if (cols && sum && sum.rows.length && sum.latest >= recent) return { ...(await importTimesheet(store, g.disp, cols, remembered.title)), candidates: [`${remembered.title} (newest ${sum.latest})`], looked: [] };
+      if (cols && sum && sum.rows.length && sum.latest >= recent) return { ...(await importTimesheet(store, g.disp, cols, remembered.title, sheetTz(settings, g.disp, cols.head))), candidates: [`${remembered.title} (newest ${sum.latest})`], looked: [], history: await history() };
     } catch { /* fall through to a full scan */ }
   }
   for (const t of order.slice(0, 25)) {
@@ -205,7 +229,7 @@ export async function pullDiscordSheet(store: Store): Promise<Row> {
       await store.setSetting('timesheet_gid', String(best.t.gid));
       await store.setSetting('timesheet_tab', best.t.title);
     }
-    return { ...(await importTimesheet(store, best.g.disp, best.cols, best.t.title)), candidates: seen, looked };
+    return { ...(await importTimesheet(store, best.g.disp, best.cols, best.t.title, sheetTz(settings, best.g.disp, best.cols.head))), candidates: seen, looked, history: await history() };
   }
   const found = looked.length ? ` Tabs found: ${looked.join(' • ').slice(0, 1500)}` : ' The list of tabs could not be read.';
   if (manual) throw new Error(`The saved time stamps tab has no Name / Time In / Time Out columns or could not be opened.${found}`);
@@ -213,7 +237,9 @@ export async function pullDiscordSheet(store: Store): Promise<Row> {
   const log = tabs.find((t) => t.gid === logGid) || { gid: logGid, title: '' };
   let g: Grid;
   try { g = await read(log); } catch (e: any) { throw new Error(`No tab with Name / Time In / Time Out columns was found, and the Discord log tab could not be read (${e?.message || e}).${found}`); }
-  return { ...(await importTable(store, g.vals, g.disp, tz)), looked };
+  const out = await importTable(store, g.vals, g.disp, tz, sheetTz(settings, g.disp, 0));
+  await store.setSetting('history_done', '1');
+  return { ...out, looked };
 }
 
 // ---- The time stamps tab: one row per trainee per day with a Time In and a Time Out ----
@@ -294,32 +320,61 @@ export function timesheetRows(disp: any[][], c: TsCols, title: string): { rows: 
   return { rows, latest };
 }
 
-async function importTimesheet(store: Store, disp: any[][], c: TsCols, title: string): Promise<Row> {
-  const { rows } = timesheetRows(disp, c, title);
+async function importTimesheet(store: Store, disp: any[][], c: TsCols, title: string, zone: string): Promise<Row> {
+  const rows = timesheetRows(disp, c, title).rows.map((r) => ({ ...r, timestamp: zoned(r.timestamp, zone) }));
   const out = await importDiscordRows(store, rows, { via: `"${title}" tab`, replaceTimes: true });
   await store.setSetting('discord_last_sync', new Date().toISOString());
-  return { ...out, rows: rows.length, tab: title };
+  return { ...out, rows: rows.length, tab: title, sheet_tz: zone };
 }
 
-async function importTable(store: Store, vals: any[][], disp: any[][], tz: string): Promise<Row> {
+async function importTable(store: Store, vals: any[][], disp: any[][], tz: string, zone: string, since = ''): Promise<Row> {
   if (vals.length < 2) { await store.setSetting('discord_last_sync', new Date().toISOString()); return { saved: 0, rows: 0 }; }
   const head = (disp[0] || []).map((h: any) => String(h).trim());
   const col: Record<string, number> = {};
   for (const k of Object.keys(GUESS)) { const i = head.findIndex((h) => GUESS[k].test(h)); if (i >= 0) col[k] = i; }
-  if (col.name === undefined || col.timestamp === undefined) throw new Error(`Could not find the name and time stamp columns in: ${head.join(' | ')}`);
+  if (col.name === undefined || col.timestamp === undefined) throw new Error(`Could not find the name and time stamp columns in: ${head.join(' | ').slice(0, 300)}`);
   const rows: Row[] = [];
-  for (let r = Math.max(1, vals.length - LAST_ROWS); r < vals.length; r++) {
+  let first = '';
+  // A history read takes every row from the given day on; an ordinary read takes the newest rows only.
+  for (let r = since ? 1 : Math.max(1, vals.length - LAST_ROWS); r < vals.length; r++) {
     const name = String(disp[r]?.[col.name] ?? '').trim();
     const v = vals[r]?.[col.timestamp];
     if (!name || v === '' || v == null) continue;
-    const row: Row = { name, timestamp: typeof v === 'number' ? serialToIso(v, tz) : String(disp[r]?.[col.timestamp] ?? v).trim() };
+    const timestamp = typeof v === 'number' ? serialToIso(v, tz) : zoned(String(disp[r]?.[col.timestamp] ?? v).trim(), zone);
+    const day = parseStamp(timestamp)?.date || '';
+    if (since && day && day < since) continue;
+    if (day && (!first || day < first)) first = day;
+    const row: Row = { name, timestamp };
     if (col.text !== undefined) row.text = String(disp[r]?.[col.text] ?? '');
     if (col.role !== undefined) row.role = String(disp[r]?.[col.role] ?? '');
     rows.push(row);
   }
-  const out = await importDiscordRows(store, rows, { via: 'read automatically' });
+  let saved = 0;
+  for (let i = 0; i < rows.length; i += 20000) saved += Number((await importDiscordRows(store, rows.slice(i, i + 20000), { via: since ? 'history' : 'read automatically' })).saved) || 0;
   await store.setSetting('discord_last_sync', new Date().toISOString());
-  return { ...out, rows: rows.length };
+  return { saved, rows: rows.length, first };
+}
+
+// ---- Time zones: the sheet writes wall-clock times (its headers say PST); TrainerPulse keeps them in attendance_tz ----
+const ZONES: [RegExp, string][] = [
+  [/\b(PST|PDT|PT|pacific)\b/i, 'America/Los_Angeles'], [/\b(EST|EDT|ET|eastern)\b/i, 'America/New_York'],
+  [/\b(CST|CDT|CT|central)\b/i, 'America/Chicago'], [/\b(MST|MDT|MT|mountain)\b/i, 'America/Denver'], [/\b(PHT|PHST|manila)\b/i, 'Asia/Manila'],
+];
+/** The time zone a tab's times are written in: the one chosen in the Connect window, else one its headers name, else Pacific. */
+export function sheetTz(settings: Record<string, string>, disp: any[][], head: number): string {
+  if (settings.sheet_tz) return settings.sheet_tz;
+  const text = [disp[head], disp[head - 1], disp[0]].map((r) => (r || []).join(' ')).join(' ');
+  return ZONES.find(([re]) => re.test(text))?.[1] || 'America/Los_Angeles';
+}
+/** "2026-12-21 04:56" written in Pacific time → "2026-12-21T04:56:00-08:00", which parseStamp turns into attendance_tz. */
+export function zoned(ts: string, zone: string): string {
+  if (/(Z|[+-]\d{2}:?\d{2})$/i.test(ts) || /^\d{10}(\d{3})?$/.test(ts)) return ts;
+  const st = parseStamp(ts);
+  if (!st) return ts;
+  const wall = Date.parse(`${st.date}T${st.time}Z`);
+  const off = offsetMin(zone, new Date(wall - offsetMin(zone, new Date(wall)) * 60000));
+  const sign = off < 0 ? '-' : '+', a = Math.abs(off);
+  return `${st.date}T${st.time}${sign}${String(Math.floor(a / 60)).padStart(2, '0')}:${String(a % 60).padStart(2, '0')}`;
 }
 
 /** RFC 4180 CSV → rows of cells. */

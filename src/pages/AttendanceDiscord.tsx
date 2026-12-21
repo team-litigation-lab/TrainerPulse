@@ -4,30 +4,46 @@ import { http, useStore } from '../store';
 import { Badge, Modal } from '../components/ui';
 import { cohortName, missingStamps, nowIn, trainerName, type Row } from '../lib/metrics';
 import { fmtDate, todayStr } from '../lib/util';
-import { ORG_STATUSES, extractStamps, statusOfOrg, type SheetRow } from '../lib/attendance';
+import { extractStamps, type SheetRow } from '../lib/attendance';
+import { statusPatch, type TraineeStatus } from '../lib/program';
 
-/** The status dropdown for a day with no Discord time stamp: the org sheet's absences first. */
+/** The only statuses a trainer sets by hand; everything else comes from the Discord time stamps (no stamp = NCNS). */
+export const MANUAL_STATUSES = ['Sick Leave', 'RL', 'EOP', 'Endorsed to Client'] as const;
+
+/** Changes a day counted NCNS (or any day) to Sick Leave, RL, EOP or Endorsed to Client. RL, EOP and Endorsed also end the trainee's training. */
 export function StatusPicker({ trainee, date, record, compact }: { trainee: Row; date: string; record: Row | null; compact?: boolean }) {
   const s = useStore();
   const [busy, setBusy] = useState(false);
-  const set = async (org: string) => {
-    if (!org) return;
+  const set = async (st: string) => {
+    if (!st) return;
+    const leaves = st !== 'Sick Leave';
+    if (leaves && !window.confirm(`${trainee.full_name}: ${st} from ${fmtDate(date)}? This ends their training in TrainerPulse.`)) return;
     setBusy(true);
-    const data = { status: statusOfOrg(org) || 'Absent', org_status: org, source: 'manual', logged_by_trainer_id: s.me };
-    const ok = record ? await s.update('attendance_records', record.id, data, { silent: true }) : await s.create('attendance_records', { trainee_id: trainee.id, date, ...data }, { silent: true });
-    if (ok) s.toast(`${trainee.full_name} · ${fmtDate(date)}: ${org}`);
+    let ok = true;
+    if (st === 'Endorsed to Client') {
+      // Endorsed: no longer expected in training, so an automatic NCNS for that day goes away.
+      if (record?.source === 'auto') ok = await http('DELETE', `/api/attendance_records/${record.id}`).then(() => true, (e) => { s.toast(e.message, 'error'); return false; });
+    } else {
+      const data = { status: 'Absent', org_status: st, source: 'manual', logged_by_trainer_id: s.me || null };
+      ok = !!(record ? await s.update('attendance_records', record.id, data, { silent: true }) : await s.create('attendance_records', { trainee_id: trainee.id, date, ...data }, { silent: true }));
+    }
+    if (ok && leaves) {
+      const c = s.db.cohorts.find((x) => x.id === trainee.cohort_id);
+      ok = !!(await s.update('trainees', trainee.id, { ...statusPatch(trainee, c, st as TraineeStatus), exit_date: date }, { silent: true }));
+    }
+    if (ok) s.toast(`${trainee.full_name} · ${fmtDate(date)}: ${st}`);
+    if (ok && st === 'Endorsed to Client') await s.refresh();
     setBusy(false);
   };
   return (
-    <select className="input" style={{ maxWidth: compact ? 190 : 240, borderColor: 'var(--bad)' }} value="" disabled={busy} onChange={(e) => set(e.target.value)} aria-label={`Status for ${trainee.full_name} on ${date}`}>
-      <option value="">Set status…</option>
-      <optgroup label="Absent">{ORG_STATUSES.Absent.map((o) => <option key={o}>{o}</option>)}</optgroup>
-      <optgroup label="Was there (no time stamp)">{[...ORG_STATUSES.Present, ...ORG_STATUSES.Late].map((o) => <option key={o}>{o}</option>)}</optgroup>
+    <select className="input" style={{ maxWidth: compact ? 190 : 240 }} value="" disabled={busy} onChange={(e) => set(e.target.value)} aria-label={`Change status for ${trainee.full_name} on ${date}`}>
+      <option value="">Change to…</option>
+      {MANUAL_STATUSES.map((o) => <option key={o}>{o}</option>)}
     </select>
   );
 }
 
-/** Trainees with no Discord time stamp and no status: every trainer sees them, their own cohorts first. */
+/** Training days with no Discord time stamp: counted NCNS automatically; a trainer changes one only for Sick Leave, RL, EOP or Endorsed. */
 export function NeedsStatusPanel({ limit }: { limit?: number }) {
   const s = useStore();
   const { db } = s;
@@ -47,17 +63,18 @@ export function NeedsStatusPanel({ limit }: { limit?: number }) {
   const sorted = [...mine, ...items.filter((m) => leadOf(m) !== s.me)];
   const shown = all || !limit ? sorted : sorted.slice(0, limit);
   return (
-    <div className="card mb" style={{ borderLeft: '3px solid var(--bad)', padding: '12px 14px' }}>
+    <div className="card mb" style={{ borderLeft: '3px solid var(--warn)', padding: '12px 14px' }}>
       <div className="row between wrap mb">
         <div className="row wrap">
-          <BellRing size={16} color="var(--bad)" />
-          <b>{items.length} trainee day{items.length === 1 ? '' : 's'} with no Discord time stamp — set a status</b>
+          <BellRing size={16} color="var(--warn)" />
+          <b>{items.length} trainee day{items.length === 1 ? '' : 's'} with no Discord time stamp — counted as NCNS automatically</b>
+          <span className="small muted">Change one only if it was Sick Leave, RL, EOP or Endorsed to Client.</span>
           {mine.length > 0 && <Badge t="bad">{mine.length} in your cohorts</Badge>}
         </div>
       </div>
       <div className="table-wrap">
         <table className="table">
-          <thead><tr><th>Date</th><th>Trainee</th><th>Cohort</th><th>Lead Trainer</th><th>Status</th></tr></thead>
+          <thead><tr><th>Date</th><th>Trainee</th><th>Cohort</th><th>Lead Trainer</th><th>Status</th><th>Change</th></tr></thead>
           <tbody>
             {shown.map((m) => (
               <tr key={`${m.trainee.id}|${m.date}`}>
@@ -65,6 +82,7 @@ export function NeedsStatusPanel({ limit }: { limit?: number }) {
                 <td><a style={{ cursor: 'pointer' }} onClick={() => s.openTrainee(m.trainee.id)}><b>{m.trainee.full_name}</b></a>{m.trainee.discord_name ? <span className="small muted"> · {m.trainee.discord_name}</span> : null}</td>
                 <td className="muted">{cohortName(db, m.trainee.cohort_id)}</td>
                 <td>{trainerName(db, leadOf(m))}{leadOf(m) === s.me ? <Badge t="info">You</Badge> : null}</td>
+                <td><Badge t="bad">NCNS</Badge>{!m.record && <span className="small muted"> pending</span>}</td>
                 <td><StatusPicker trainee={m.trainee} date={m.date} record={m.record} compact /></td>
               </tr>
             ))}
@@ -279,6 +297,9 @@ export function AutoSyncBar({ onManual }: { onManual: () => void }) {
   );
 }
 
+const SHEET_ZONES: [string, string][] = [['America/Los_Angeles', 'Pacific (PST)'], ['America/Denver', 'Mountain (MST)'], ['America/Chicago', 'Central (CST)'], ['America/New_York', 'Eastern (EST)'], ['Asia/Manila', 'Philippines (PHT)']];
+const tzName = (z: string) => SHEET_ZONES.find(([k]) => k === z)?.[1] || z;
+
 /** Connect once: a Google service account key, then share the sheet with its email (Viewer). No script in the sheet. */
 export function AutoSyncSetup({ onClose }: { onClose: () => void }) {
   const s = useStore();
@@ -311,7 +332,7 @@ export function AutoSyncSetup({ onClose }: { onClose: () => void }) {
     try {
       const r = await http<any>('POST', '/api/discord/pull');
       setLooked(r.looked || []); setNoneSaved(!r.saved);
-      setResult(`${r.tab ? `Read the "${r.tab}" tab, ` : 'Read '}${r.rows} row(s): ${r.saved} trainee-day time stamp(s) saved${r.skipped_names ? `, ${r.skipped_names} non-trainee name(s) skipped` : ''}.${r.candidates?.length > 1 ? ` Tabs with time columns: ${r.candidates.join(', ')}.` : ''}`);
+      setResult(`${r.tab ? `Read the "${r.tab}" tab, ` : 'Read '}${r.rows} row(s): ${r.saved} trainee-day time stamp(s) saved${r.skipped_names ? `, ${r.skipped_names} non-trainee name(s) skipped` : ''}.${r.sheet_tz ? ` Times read as ${tzName(r.sheet_tz)} time.` : ''}${r.ncns ? ` ${r.ncns} day(s) with no time stamp counted as NCNS.` : ''}${r.history ? ` ${r.history}` : ''}${r.candidates?.length > 1 ? ` Tabs with time columns: ${r.candidates.join(', ')}.` : ''}`);
       await s.refresh();
     } catch (e: any) { setErr(e.message); }
     setBusy(false);
@@ -348,7 +369,17 @@ export function AutoSyncSetup({ onClose }: { onClose: () => void }) {
           <li>
             <b>Check it</b>
             <span>After this, TrainerPulse reads the time stamps tab every 15 minutes on its own.</span>
-            <div className="row wrap mt"><button className="btn btn-primary btn-sm" onClick={pull} disabled={busy || !email}>{busy ? 'Reading…' : 'Check Now'}</button></div>
+            <div className="row wrap mt">
+              <button className="btn btn-primary btn-sm" onClick={pull} disabled={busy || !email}>{busy ? 'Reading…' : 'Check Now'}</button>
+              <button className="btn btn-sm" disabled={busy || !email} title="Reads the Discord log tab again from each batch's first day" onClick={async () => { await s.saveSettings({ history_done: '' }, 'Loading history…'); await pull(); }}>Load History Again</button>
+              <label className="row small">The sheet's times are in
+                <select className="input sm" value={st.sheet_tz || ''} onChange={(e) => s.saveSettings({ sheet_tz: e.target.value }, 'Sheet time zone saved')}>
+                  <option value="">Auto (Pacific unless the tab says)</option>
+                  {SHEET_ZONES.map(([z, n]) => <option key={z} value={z}>{n}</option>)}
+                </select>
+              </label>
+            </div>
+            {st.history_note && !result && <div className="small muted mt">{st.history_note}</div>}
             {result && <div className="mt"><Badge t="good">Connected</Badge> {result}</div>}
             {looked.length > 0 && <details className="mt" open={noneSaved}><summary className="small"><b>What TrainerPulse found in each tab</b></summary>
               <ul className="small muted" style={{ margin: '6px 0 0', paddingLeft: 18 }}>{looked.map((l) => <li key={l}>{l}</li>)}</ul></details>}
@@ -433,7 +464,7 @@ export function TodayWatch({ isTrainingDay, shiftOf }: { isTrainingDay: (cohort:
           <div className="wc-head"><span className="wc-n">{noShow.length}</span> Did Not Come In{!past && <span className="small muted"> · checked after {hm12(cutoff)}</span>}</div>
           {noShow.map(({ t, r }) => (
             <div key={t.id} className="wc-row">
-              <span className="grow"><b className="link" onClick={() => s.openTrainee(t.id)}>{t.full_name}</b><div className="small muted">{cohortName(db, t.cohort_id)} · no time stamp</div></span>
+              <span className="grow"><b className="link" onClick={() => s.openTrainee(t.id)}>{t.full_name}</b><div className="small muted">{cohortName(db, t.cohort_id)} · no time stamp · NCNS</div></span>
               <StatusPicker trainee={t} date={now.date} record={r} compact />
             </div>
           ))}
@@ -441,6 +472,7 @@ export function TodayWatch({ isTrainingDay, shiftOf }: { isTrainingDay: (cohort:
             <div key={t.id} className="wc-row">
               <span className="grow"><b className="link" onClick={() => s.openTrainee(t.id)}>{t.full_name}</b><div className="small muted">{cohortName(db, t.cohort_id)}</div></span>
               <Badge t="bad">{r.org_status || 'Absent'}</Badge>
+              {r.source === 'auto' && <StatusPicker trainee={t} date={now.date} record={r} compact />}
             </div>
           ))}
           {!noShow.length && !absent.length && <div className="small muted">{past ? 'Everyone came in.' : 'Nobody yet.'}</div>}
