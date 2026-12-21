@@ -124,7 +124,7 @@ function Shell() {
         <TopBar onMenu={() => setMenu(true)} />
         <main className="content">
           {page === 'home' && <Home />}
-          {page === 'trainees' && <TraineesHub tab={s.route === '/trainees/coaching' ? 'coaching' : s.route === '/trainees/flags' ? 'flags' : 'tracker'} />}
+          {page === 'trainees' && <TraineesHub tab={s.route === '/trainees/coaching' ? 'coaching' : s.route === '/trainees/flags' ? 'flags' : s.route === '/trainees/profiles' ? 'profiles' : 'tracker'} />}
           {page === 'coaching' && <TraineesHub tab="coaching" />}
           {page === 'flags' && <TraineesHub tab="flags" />}
           {page === 'attendance' && <Attendance />}

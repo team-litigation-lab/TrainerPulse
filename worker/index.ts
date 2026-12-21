@@ -5,6 +5,7 @@
  */
 import { hasLshPortal, syncLshPortal } from './services/lshPortal.ts';
 import { lookupSheet, parseSaKey, pullDiscordSheet } from './services/googleSheet.ts';
+import { openProfileSheet, sheetIdOf, traineeProfile } from './services/profileSheet.ts';
 import { HttpError, Store, TABLES, type Env, type Row } from './db.ts';
 import { ensureSchema, resetAll } from './seed.ts';
 import { getPortalApi, getPortalConfig, getPortalMode } from './services/portalApi.ts';
@@ -12,7 +13,7 @@ import { autoNcns, importDiscordRows } from './discord.ts';
 import { syncCourseScores } from './services/courseScores.ts';
 import { calendarStatus, checkIcsUrl, syncAllCalendars, syncCalendar } from './services/calendar.ts';
 import { applyAssessments, applyAttendance, applyFeedback, applyTrainees, runSync } from './services/sync.ts';
-import { changeLeadPin, changeTeamPassword, cookieOf, enter, hex, listDevices, revoke, same, sessionOf, setCookie, sha256, signInTrainers, trainerRegister, trainerSignIn, resetTrainerPassword, changeMyPassword, sessionTrainer, setTrainingRate } from './auth.ts';
+import { changeLeadPin, changeTeamPassword, cookieOf, enter, hex, listDevices, revoke, same, sessionOf, setCookie, sha256, signInTrainers, trainerRegister, trainerSignIn, resetTrainerPassword, changeMyPassword, sessionTrainer, setTrainingRate, verifyLeadPin } from './auth.ts';
 
 const SECRET_KEYS = ['portal_api_token', 'portal_webhook_secret', 'discord_sheet_key', 'sheets_report_key', 'google_sa_key'];
 
@@ -190,7 +191,7 @@ async function api(req: Request, env: Env, store: Store, path: string): Promise<
   if (path === '/api/settings' && m === 'PUT') {
     const stmts: D1PreparedStatement[] = [];
     for (const [k, v] of Object.entries(await body(req))) {
-      if (!/^[a-z0-9_]+$/.test(k) || k.endsWith('_masked') || k === 'portal_api_mode' || k === 'schema_version' || k === 'team_password_hash' || k === 'lead_pin_hash' || k.startsWith('training_rate') || k === 'training_break_min') continue;
+      if (!/^[a-z0-9_]+$/.test(k) || k.endsWith('_masked') || k === 'portal_api_mode' || k === 'schema_version' || k === 'team_password_hash' || k === 'lead_pin_hash' || k.startsWith('training_rate') || k === 'training_break_min' || k.startsWith('profile_sheet')) continue;
       if (SECRET_KEYS.includes(k) && !v) continue; // blank secret = keep the stored one
       if (k === 'google_sa_key') {
         let sa;
@@ -221,6 +222,18 @@ async function api(req: Request, env: Env, store: Store, path: string): Promise<
     // Shown once; after this the app only sees the masked key.
     return json({ key, settings: publicSettings(env, await store.getSettings()) });
   }
+  // Trainee profiles: the Lead links the profile sheet; anyone signed in reads a trainee's profile from it.
+  if (path === '/api/profiles/sheet' && m === 'POST') {
+    const b = await body(req);
+    if (!isLead) await verifyLeadPin(req, store, b.pin);
+    const url = String(b.url || '').trim();
+    if (url && !sheetIdOf(url)) throw new HttpError(400, 'Paste the Google Sheet link (it has /d/ in it).');
+    await store.batch([store.settingStmt('profile_sheet_url', url), store.settingStmt('profile_sheet_linked_by', viewer === 'all' || viewer === null ? 'Lead' : String((await store.get('trainers', viewer))?.name || 'Lead'))]);
+    if (url) { try { await openProfileSheet(await store.getSettings()); } catch (e: any) { throw new HttpError(400, `Link saved. ${e.message}`); } }
+    return json({ ok: true });
+  }
+  { const pm = /^\/api\/profiles\/(\d+)$/.exec(path);
+    if (pm && m === 'GET') { try { return json(await traineeProfile(store, Number(pm[1]))); } catch (e: any) { throw new HttpError(400, e.message); } } }
   if (path === '/api/discord/lookup' && m === 'POST') {
     const b = await body(req);
     try { return json(await lookupSheet(store, String(b.name || ''), String(b.date || ''))); } catch (e: any) { throw new HttpError(400, e.message); }

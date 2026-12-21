@@ -138,8 +138,8 @@ export async function pullDiscordSheet(store: Store): Promise<Row> {
 }
 
 /** Opens the Discord sheet: its tabs and a reader for one tab (Sheets API, else the export link, else public CSV). */
-async function openSheet(settings: Record<string, string>): Promise<{ tabs: Tab[]; read: (t: Tab) => Promise<Grid>; tz: string; logGid: number }> {
-  const id = settings.discord_sheet_id || DISCORD_SHEET_ID;
+export async function openSheet(settings: Record<string, string>, sheetId?: string): Promise<{ tabs: Tab[]; read: (t: Tab) => Promise<Grid>; tz: string; logGid: number }> {
+  const id = sheetId || settings.discord_sheet_id || DISCORD_SHEET_ID;
   const logGid = Number(settings.discord_sheet_gid || DISCORD_SHEET_GID);
   let tz = settings.attendance_tz || 'America/New_York';
   let tabs: Tab[];
@@ -147,7 +147,7 @@ async function openSheet(settings: Record<string, string>): Promise<{ tabs: Tab[
   if (!settings.google_sa_key) {
     tabs = await publicTabs(id);
     read = (t) => publicCsv(id, t.gid);
-    if (!tabs.length) await publicCsv(id, logGid); // throws the "share it" message when the file is private
+    if (!tabs.length) await publicCsv(id, sheetId ? 0 : logGid); // throws the "share it" message when the file is private
   } else {
     const token = await accessToken(parseSaKey(settings.google_sa_key));
     let meta: any = null;

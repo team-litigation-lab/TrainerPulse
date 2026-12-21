@@ -1056,3 +1056,14 @@ table.table { font-size: 17.5px; }
 .legend-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 50; min-width: 230px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.18); }
 .legend-row { display: flex; align-items: center; gap: 10px; padding: 3px 0; font-weight: 600; }
 .legend-row .att { min-width: 30px; height: 24px; font-size: 12px; }
+
+/* ---- Trainee Profile (TraineeProfile.tsx) ---- */
+.profile-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+.profile-sec { border: 1px solid var(--border); border-left: 4px solid var(--info); border-radius: 12px; padding: 12px 14px; background: var(--surface); }
+.profile-sec.tone-good { border-left-color: var(--good); }
+.profile-sec.tone-bad { border-left-color: var(--bad); }
+.profile-sec.tone-warn { border-left-color: var(--warn); }
+.profile-sec h3 { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; font-size: 15px; }
+.profile-sec dl { margin: 0; display: grid; gap: 6px; }
+.profile-sec dt { font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.profile-sec dd { margin: 0; white-space: pre-wrap; }

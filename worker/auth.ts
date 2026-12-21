@@ -188,6 +188,9 @@ export async function changeMyPassword(req: Request, store: Store, session: stri
   await store.db.prepare('UPDATE trainer_logins SET password_hash = ?, updated_at = ? WHERE trainer_id = ?').bind(await hashPassword(String(body.password)), isoNow(), me).run();
 }
 
+/** Checks the Lead PIN (with the same lockout as every password). */
+export const verifyLeadPin = (req: Request, store: Store, pin: unknown) => verify(req, store, pin, 'lead_pin_hash');
+
 async function verify(req: Request, store: Store, password: unknown, key: Secret = 'team_password_hash') {
   const stored = await storedHash(store, key);
   if (!stored) throw new HttpError(503, `The ${NAME[key]} has not been set up yet.`);
