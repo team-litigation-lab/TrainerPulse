@@ -69,11 +69,21 @@ async function exportTabs(id: string, token: string): Promise<Tab[]> {
   if (!res.ok || !/html/.test(res.headers.get('content-type') || '')) return [];
   return tabsFromHtml(await res.text());
 }
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+let lastExport = 0;
+/** One tab as CSV. Google throttles quick downloads (429), so calls are spaced out and retried with a pause. */
 async function exportCsv(id: string, gid: number, token: string): Promise<Grid> {
-  const res = await fetch(`https://docs.google.com/spreadsheets/d/${id}/export?format=csv&gid=${gid}`, { headers: { Authorization: `Bearer ${token}` }, redirect: 'follow' });
-  if (!res.ok || !/csv/.test(res.headers.get('content-type') || '')) throw new Error(NOT_SHARED);
-  const t = parseCsv(await res.text());
-  return { vals: t, disp: t };
+  for (let attempt = 0; ; attempt++) {
+    const wait = lastExport + 1200 - Date.now();
+    if (wait > 0) await sleep(wait);
+    lastExport = Date.now();
+    const res = await fetch(`https://docs.google.com/spreadsheets/d/${id}/export?format=csv&gid=${gid}`, { headers: { Authorization: `Bearer ${token}` }, redirect: 'follow' });
+    const type = res.headers.get('content-type') || '';
+    if (res.ok && /csv/.test(type)) { const t = parseCsv(await res.text()); return { vals: t, disp: t }; }
+    if ((res.status === 429 || res.status >= 500) && attempt < 3) { await sleep(3000 * (attempt + 1)); continue; }
+    if (res.status === 401 || res.status === 403 || res.status === 404) throw new Error(`${NOT_SHARED} (Google answered ${res.status}.)`);
+    throw new Error(res.status === 429 ? 'Google is limiting how fast the sheet can be read (429). It will be tried again in 15 minutes.' : `Google answered ${res.status}${/html/.test(type) ? ' with a web page instead of the tab' : ''}.`);
+  }
 }
 
 /** Minutes east of UTC for a time zone at a moment. */
@@ -166,13 +176,23 @@ export async function pullDiscordSheet(store: Store): Promise<Row> {
   let best: { t: Tab; g: Grid; cols: TsCols; rows: number } | null = null;
   const seen: string[] = [];
   const looked: string[] = [];
+  const filled = (g: Grid, cols: TsCols) => g.disp.slice(cols.head + 1).filter((r) => String(r?.[cols.name] ?? '').trim() && (String(r?.[cols.in] ?? '').trim() || String(r?.[cols.out] ?? '').trim())).length;
+  // Once the time stamps tab is known, read only it (a full scan is many downloads); scan again only if it stops working.
+  const remembered = !manual && known && settings.timesheet_tab ? tabs.find((t) => t.gid === known) : undefined;
+  if (remembered) {
+    try {
+      const g = await read(remembered);
+      const cols = timesheetColumns(g.disp);
+      if (cols && filled(g, cols) >= 10) return { ...(await importTimesheet(store, g.disp, cols, remembered.title)), candidates: [`${remembered.title} (${filled(g, cols)})`], looked: [] };
+    } catch { /* fall through to a full scan */ }
+  }
   for (const t of order.slice(0, 25)) {
     let g: Grid;
-    try { g = await read(t); } catch { looked.push(`${t.title}: could not be read`); continue; }
+    try { g = await read(t); } catch (e: any) { looked.push(`${t.title}: could not be read: ${e?.message || e}`); continue; }
     looked.push(`${t.title}: ${headerPreview(g.disp) || '(empty)'}`);
     const cols = timesheetColumns(g.disp);
     if (!cols) continue;
-    const rows = g.disp.slice(cols.head + 1).filter((r) => String(r?.[cols.name] ?? '').trim() && (String(r?.[cols.in] ?? '').trim() || String(r?.[cols.out] ?? '').trim())).length;
+    const rows = filled(g, cols);
     seen.push(`${t.title} (${rows})`);
     if (!best || rows > best.rows) best = { t, g, cols, rows };
   }
@@ -183,10 +203,12 @@ export async function pullDiscordSheet(store: Store): Promise<Row> {
     }
     return { ...(await importTimesheet(store, best.g.disp, best.cols, best.t.title)), candidates: seen, looked };
   }
-  if (manual) throw new Error(`The saved time stamps tab has no Name / Time In / Time Out columns${tabs.length ? '' : ' or could not be opened'}. Paste the link of the right tab in the Connect window.`);
+  const found = looked.length ? ` Tabs found: ${looked.join(' • ').slice(0, 1500)}` : ' The list of tabs could not be read.';
+  if (manual) throw new Error(`The saved time stamps tab has no Name / Time In / Time Out columns or could not be opened.${found}`);
   if (settings.timesheet_tab) await store.setSetting('timesheet_tab', '');
   const log = tabs.find((t) => t.gid === logGid) || { gid: logGid, title: '' };
-  const g = await read(log);
+  let g: Grid;
+  try { g = await read(log); } catch (e: any) { throw new Error(`No tab with Name / Time In / Time Out columns was found, and the Discord log tab could not be read (${e?.message || e}).${found}`); }
   return { ...(await importTable(store, g.vals, g.disp, tz)), looked };
 }
 
