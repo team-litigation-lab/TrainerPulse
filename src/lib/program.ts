@@ -3,13 +3,13 @@ import { addDays, parseDate, todayStr } from './util';
 
 /** The LSH training route, in order. Day counts are the defaults; each batch can override them. */
 export const ROUTE = [
-  // Shift: Foundational runs 8:00–17:00; the other modules' hours are set per batch in Training Days.
+  // Shift: standard training runs 8:00–17:00 Eastern in every module; a batch can change a module's hours in Training Days.
   { key: 'foundational', name: 'Foundational', days: 16, from: '08:00', to: '17:00' },
-  { key: 'litigation', name: 'Litigation', days: 8, from: '', to: '' },
-  { key: 'medsum', name: 'Medsum and Demand', days: 5, from: '', to: '' },
-  { key: 'settlement', name: 'Settlement and Liens Specialist', days: 5, from: '', to: '' },
-  { key: 'casemgmt', name: 'Case Management', days: 5, from: '', to: '' },
-  { key: 'eapa', name: 'EA/PA', days: 10, from: '', to: '' },
+  { key: 'litigation', name: 'Litigation', days: 8, from: '08:00', to: '17:00' },
+  { key: 'medsum', name: 'Medsum and Demand', days: 5, from: '08:00', to: '17:00' },
+  { key: 'settlement', name: 'Settlement and Liens Specialist', days: 5, from: '08:00', to: '17:00' },
+  { key: 'casemgmt', name: 'Case Management', days: 5, from: '08:00', to: '17:00' },
+  { key: 'eapa', name: 'EA/PA', days: 10, from: '08:00', to: '17:00' },
 ] as const;
 export type StageKey = (typeof ROUTE)[number]['key'];
 
