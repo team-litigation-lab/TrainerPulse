@@ -137,8 +137,8 @@ export async function pullDiscordSheet(store: Store): Promise<Row> {
   return { ...r, ncns };
 }
 
-async function readSheet(store: Store): Promise<Row> {
-  const settings = await store.getSettings();
+/** Opens the Discord sheet: its tabs and a reader for one tab (Sheets API, else the export link, else public CSV). */
+async function openSheet(settings: Record<string, string>): Promise<{ tabs: Tab[]; read: (t: Tab) => Promise<Grid>; tz: string; logGid: number }> {
   const id = settings.discord_sheet_id || DISCORD_SHEET_ID;
   const logGid = Number(settings.discord_sheet_gid || DISCORD_SHEET_GID);
   let tz = settings.attendance_tz || 'America/New_York';
@@ -159,19 +159,61 @@ async function readSheet(store: Store): Promise<Row> {
       read = (t) => exportCsv(id, t.gid, token);
       if (!tabs.length && !Number(settings.timesheet_gid)) await exportCsv(id, logGid, token); // "share it" when it can't open the file
     } else {
-    tz = meta.properties?.timeZone || tz;
-    tabs = (meta.sheets || []).map((x: any) => ({ gid: x.properties.sheetId, title: String(x.properties.title) }));
-    read = async (t) => {
-      const base = `https://sheets.googleapis.com/v4/spreadsheets/${id}/values/${encodeURIComponent(`'${t.title.replace(/'/g, "''")}'`)}`;
-      const [raw, shown] = await Promise.all([
-        gget(`${base}?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER`, token),
-        gget(`${base}?valueRenderOption=FORMATTED_VALUE`, token),
-      ]);
-      return { vals: raw.values || [], disp: shown.values || [] };
-    };
+      tz = meta.properties?.timeZone || tz;
+      tabs = (meta.sheets || []).map((x: any) => ({ gid: x.properties.sheetId, title: String(x.properties.title) }));
+      read = async (t) => {
+        const base = `https://sheets.googleapis.com/v4/spreadsheets/${id}/values/${encodeURIComponent(`'${t.title.replace(/'/g, "''")}'`)}`;
+        const [raw, shown] = await Promise.all([
+          gget(`${base}?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER`, token),
+          gget(`${base}?valueRenderOption=FORMATTED_VALUE`, token),
+        ]);
+        return { vals: raw.values || [], disp: shown.values || [] };
+      };
     }
   }
+  return { tabs, read, tz, logGid };
+}
 
+/**
+ * Read-only: every row in any tab of the Discord sheet that names a trainee (first and last name) on a date, with
+ * each tab's headers, so a trainer can see what the sheet says about a day. Rows with no date cell are listed
+ * separately (a tab may hold the date in its title or header).
+ */
+export async function lookupSheet(store: Store, name: string, date: string): Promise<Row> {
+  const settings = await store.getSettings();
+  const { tabs, read } = await openSheet(settings);
+  const parts = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[^a-z]+/).filter(Boolean);
+  const first = parts[0], last = parts[parts.length - 1];
+  if (!first || !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('Give a trainee name and a date (YYYY-MM-DD).');
+  const dayCache = new Map<string, string | null>();
+  const dateOf = (x: string) => { if (!dayCache.has(x)) dayCache.set(x, dayOf(x)); return dayCache.get(x)!; };
+  const found: Row[] = [];
+  for (const t of tabs.slice(0, 40)) {
+    let g: Grid;
+    try { g = await read(t); } catch (e: any) { found.push({ tab: t.title, error: String(e?.message || e).slice(0, 200) }); continue; }
+    const head = headerPreview(g.disp);
+    const onDay: string[] = [], undated: string[] = [];
+    for (const r of g.disp) {
+      const cells = (r || []).map((x: any) => String(x ?? '').trim());
+      const text = cells.join(' ').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+      if (!text.includes(first) || !text.includes(last)) continue;
+      const dates = cells.filter((x) => /\d/.test(x) && /[\/-]|\b[A-Za-z]{3}\b/.test(x) && x.length <= 40).map(dateOf).filter(Boolean);
+      const line = cells.filter(Boolean).join(' | ').slice(0, 300);
+      if (dates.includes(date)) { if (onDay.length < 30) onDay.push(line); }
+      else if (!dates.length && undated.length < 5) undated.push(line);
+    }
+    // A tab whose title or header row carries the date counts its undated rows as that day.
+    const tabDay = dateOf(t.title.replace(/[_.]/g, '/')) || (g.disp.slice(0, 3).flat().map((x: any) => String(x ?? '').trim()).filter((x) => /\d/.test(x) && /[\/-]/.test(x)).map(dateOf).find(Boolean) ?? null);
+    if (onDay.length || (tabDay === date && undated.length)) found.push({ tab: t.title, headers: head, rows: onDay.length ? onDay : undated });
+  }
+  return { name, date, tabs: tabs.length, found };
+}
+
+async function readSheet(store: Store): Promise<Row> {
+  const settings = await store.getSettings();
+  const opened = await openSheet(settings);
+  const { read, logGid, tz } = opened;
+  let tabs = opened.tabs;
   // History back to each batch's first day: the time stamps tab holds only today, so the raw Discord log tab is
   // read once in full (from the earliest batch start) and its days are merged in. "Load History Again" repeats it.
   const history = async (): Promise<string> => {

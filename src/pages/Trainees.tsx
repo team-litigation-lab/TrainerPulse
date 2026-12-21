@@ -1,9 +1,9 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, DownloadCloud, ExternalLink, Pencil, Plus, UserPlus } from 'lucide-react';
 import { AddTrainees } from '../components/AddTrainees';
 import { http, useStore } from '../store';
 import { ABSENCE_CODE, fmtClock } from '../lib/attendance';
-import { Badge, Empty, Progress, Seg } from '../components/ui';
+import { Badge, Empty, Modal, Progress, Seg } from '../components/ui';
 import { attendanceRate, openPlans, planProgress, threshold, trainerName, type Row } from '../lib/metrics';
 import { addDays, fmtDate, fmtFull, pct, startOfWeek, todayStr } from '../lib/util';
 
@@ -34,6 +34,7 @@ export function AttCell({ traineeId, date, times: showTimes }: { traineeId: numb
   const toggle = useAttendance();
   const [card, setCard] = useState<{ x: number; y: number } | null>(null);
   const [draft, setDraft] = useState<string | null>(null);
+  const [lookup, setLookup] = useState(false);
   const timer = useRef<number | undefined>(undefined);
   const rec = s.db.attendance_records.find((a) => a.trainee_id === traineeId && a.date === date);
   const why = (s.db.attendance_reasons || []).find((a: Row) => a.trainee_id === traineeId && a.date === date);
@@ -72,6 +73,7 @@ export function AttCell({ traineeId, date, times: showTimes }: { traineeId: numb
       <div className="att-card-head">{fmtDate(date, { weekday: 'short', month: 'short', day: 'numeric' })} · {what}</div>
       {rec?.time_in && <div className="small muted">In {fmtClock(rec.time_in)}{rec.time_out ? ` · Out ${fmtClock(rec.time_out)}` : ''}</div>}
       {from && <div className="small muted">From {from}</div>}
+      <button className="btn btn-sm mt" onClick={() => { setLookup(true); setCard(null); }}>Check the Sheet</button>
       <div className="att-card-label">Reason</div>
       {draft === null ? (
         <div className="row between" style={{ alignItems: 'flex-start', gap: 8 }}>
@@ -89,13 +91,38 @@ export function AttCell({ traineeId, date, times: showTimes }: { traineeId: numb
       )}
     </div>
   ) : null;
-  if (!showTimes || !rec?.time_in) return <>{cell}{pop}</>;
+  const trainee = s.db.trainees.find((t) => t.id === traineeId);
+  const look = lookup && trainee ? <SheetLookup name={trainee.full_name} date={date} onClose={() => setLookup(false)} /> : null;
+  if (!showTimes || !rec?.time_in) return <>{cell}{pop}{look}</>;
   return (
     <div className="att-times">
-      {cell}{pop}
+      {cell}{pop}{look}
       <span className="att-t" title="Log in (Discord)">{shortClock(rec.time_in)}</span>
       <span className="att-t out" title="Log out (Discord)">{rec.time_out ? shortClock(rec.time_out) : '—'}</span>
     </div>
+  );
+}
+
+/** What the Discord sheet says about a trainee on a day: every matching row in any tab (read-only). */
+function SheetLookup({ name, date, onClose }: { name: string; date: string; onClose: () => void }) {
+  const [res, setRes] = useState<any>(null);
+  const [err, setErr] = useState('');
+  useEffect(() => { http<any>('POST', '/api/discord/lookup', { name, date }).then(setRes, (e) => setErr(e.message)); }, [name, date]);
+  return (
+    <Modal title={`${name} · ${fmtDate(date, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })} in the Discord sheet`} onClose={onClose} wide footer={<button className="btn btn-primary" onClick={onClose}>Close</button>}>
+      <div className="modal-body">
+        {!res && !err && <p className="muted">Reading every tab of the sheet… this can take up to a minute.</p>}
+        {err && <p style={{ color: 'var(--bad)' }}>{err}</p>}
+        {res && !res.found.length && <p>Nothing in any of the sheet's {res.tabs} tabs names {name} on this day.</p>}
+        {res?.found.map((f: any) => (
+          <div key={f.tab} className="mb">
+            <b>{f.tab}</b>{f.headers && <div className="small muted">{f.headers}</div>}
+            {f.error ? <div className="small" style={{ color: 'var(--bad)' }}>{f.error}</div>
+              : <ul className="small" style={{ margin: '4px 0 0', paddingLeft: 18 }}>{f.rows.map((r: string, i: number) => <li key={i}>{r}</li>)}</ul>}
+          </div>
+        ))}
+      </div>
+    </Modal>
   );
 }
 

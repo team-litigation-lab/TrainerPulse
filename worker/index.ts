@@ -4,7 +4,7 @@
  * endpoint and the key-protected hooks needs a device that has entered it.
  */
 import { hasLshPortal, syncLshPortal } from './services/lshPortal.ts';
-import { parseSaKey, pullDiscordSheet } from './services/googleSheet.ts';
+import { lookupSheet, parseSaKey, pullDiscordSheet } from './services/googleSheet.ts';
 import { HttpError, Store, TABLES, type Env, type Row } from './db.ts';
 import { ensureSchema, resetAll } from './seed.ts';
 import { getPortalApi, getPortalConfig, getPortalMode } from './services/portalApi.ts';
@@ -219,6 +219,10 @@ async function api(req: Request, env: Env, store: Store, path: string): Promise<
     await store.setSetting('discord_sheet_key', key);
     // Shown once; after this the app only sees the masked key.
     return json({ key, settings: publicSettings(env, await store.getSettings()) });
+  }
+  if (path === '/api/discord/lookup' && m === 'POST') {
+    const b = await body(req);
+    try { return json(await lookupSheet(store, String(b.name || ''), String(b.date || ''))); } catch (e: any) { throw new HttpError(400, e.message); }
   }
   if (path === '/api/discord/pull' && m === 'POST') {
     try {
