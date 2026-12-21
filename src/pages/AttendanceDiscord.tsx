@@ -285,6 +285,8 @@ export function AutoSyncSetup({ onClose }: { onClose: () => void }) {
   const st = s.db.settings;
   const [key, setKey] = useState('');
   const [tabLink, setTabLink] = useState('');
+  const [looked, setLooked] = useState<string[]>([]);
+  const [noneSaved, setNoneSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState('');
   const [err, setErr] = useState('');
@@ -308,6 +310,7 @@ export function AutoSyncSetup({ onClose }: { onClose: () => void }) {
     setErr(''); setResult(''); setBusy(true);
     try {
       const r = await http<any>('POST', '/api/discord/pull');
+      setLooked(r.looked || []); setNoneSaved(!r.saved);
       setResult(`${r.tab ? `Read the "${r.tab}" tab, ` : 'Read '}${r.rows} row(s): ${r.saved} trainee-day time stamp(s) saved${r.skipped_names ? `, ${r.skipped_names} non-trainee name(s) skipped` : ''}.${r.candidates?.length > 1 ? ` Tabs with time columns: ${r.candidates.join(', ')}.` : ''}`);
       await s.refresh();
     } catch (e: any) { setErr(e.message); }
@@ -347,6 +350,8 @@ export function AutoSyncSetup({ onClose }: { onClose: () => void }) {
             <span>After this, TrainerPulse reads the time stamps tab every 15 minutes on its own.</span>
             <div className="row wrap mt"><button className="btn btn-primary btn-sm" onClick={pull} disabled={busy || !email}>{busy ? 'Reading…' : 'Check Now'}</button></div>
             {result && <div className="mt"><Badge t="good">Connected</Badge> {result}</div>}
+            {looked.length > 0 && <details className="mt" open={noneSaved}><summary className="small"><b>What TrainerPulse found in each tab</b></summary>
+              <ul className="small muted" style={{ margin: '6px 0 0', paddingLeft: 18 }}>{looked.map((l) => <li key={l}>{l}</li>)}</ul></details>}
           </li>
         </ol>
         {err && <div style={{ color: 'var(--bad)', fontWeight: 700 }}>{err}</div>}

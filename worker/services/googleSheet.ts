@@ -165,9 +165,11 @@ export async function pullDiscordSheet(store: Store): Promise<Row> {
   // (a small legend or look-up tab can have the same headers).
   let best: { t: Tab; g: Grid; cols: TsCols; rows: number } | null = null;
   const seen: string[] = [];
+  const looked: string[] = [];
   for (const t of order.slice(0, 25)) {
     let g: Grid;
-    try { g = await read(t); } catch { continue; }
+    try { g = await read(t); } catch { looked.push(`${t.title}: could not be read`); continue; }
+    looked.push(`${t.title}: ${headerPreview(g.disp) || '(empty)'}`);
     const cols = timesheetColumns(g.disp);
     if (!cols) continue;
     const rows = g.disp.slice(cols.head + 1).filter((r) => String(r?.[cols.name] ?? '').trim() && (String(r?.[cols.in] ?? '').trim() || String(r?.[cols.out] ?? '').trim())).length;
@@ -179,13 +181,13 @@ export async function pullDiscordSheet(store: Store): Promise<Row> {
       await store.setSetting('timesheet_gid', String(best.t.gid));
       await store.setSetting('timesheet_tab', best.t.title);
     }
-    return { ...(await importTimesheet(store, best.g.disp, best.cols, best.t.title)), candidates: seen };
+    return { ...(await importTimesheet(store, best.g.disp, best.cols, best.t.title)), candidates: seen, looked };
   }
   if (manual) throw new Error(`The saved time stamps tab has no Name / Time In / Time Out columns${tabs.length ? '' : ' or could not be opened'}. Paste the link of the right tab in the Connect window.`);
   if (settings.timesheet_tab) await store.setSetting('timesheet_tab', '');
   const log = tabs.find((t) => t.gid === logGid) || { gid: logGid, title: '' };
   const g = await read(log);
-  return importTable(store, g.vals, g.disp, tz);
+  return { ...(await importTable(store, g.vals, g.disp, tz)), looked };
 }
 
 // ---- The time stamps tab: one row per trainee per day with a Time In and a Time Out ----
@@ -195,15 +197,30 @@ const TS = {
   in: /^(time|clock(ed)?|log(ged)?|sign(ed)?)[ _-]?in$|^in$|^log[ -]?in( time)?$|^first (stamp|log ?in)$|^start$/i,
   out: /^(time|clock(ed)?|log(ged)?|sign(ed)?)[ _-]?out$|^out$|^log[ -]?out( time)?$|^last (stamp|log ?out)$|^end$/i,
 };
+// Looser second pass, for headers like "VA Name", "Employee Name", "Clock-In Time", "Log In (EST)", "Punch Out".
+const TS_LOOSE = {
+  name: /\bname\b|^trainee|^agent|^employee|^member|^va\b|^staff|^user|^discord/i,
+  date: /\b(date|day)\b/i,
+  in: /\b(time|clock(ed)?|log(ged)?|sign(ed)?|punch(ed)?|check(ed)?)[\s_-]*in\b|^in\b|^log[\s-]?in|^first\b|^start\b/i,
+  out: /\b(time|clock(ed)?|log(ged)?|sign(ed)?|punch(ed)?|check(ed)?)[\s_-]*out\b|^out\b|^log[\s-]?out|^last\b|^end\b/i,
+};
 type TsCols = { head: number; name: number; date: number; in: number; out: number };
 export function timesheetColumns(disp: any[][]): TsCols | null {
-  for (let r = 0; r < Math.min(10, disp.length); r++) {
-    const h = (disp[r] || []).map((x: any) => String(x ?? '').trim().replace(/\s+/g, ' '));
-    const f = (re: RegExp) => h.findIndex((x) => re.test(x));
-    const c = { head: r, name: f(TS.name), date: f(TS.date), in: f(TS.in), out: f(TS.out) };
-    if (c.name >= 0 && c.in >= 0 && c.out >= 0) return c;
+  for (const re of [TS, TS_LOOSE]) {
+    for (let r = 0; r < Math.min(30, disp.length); r++) {
+      const h = (disp[r] || []).map((x: any) => String(x ?? '').trim().replace(/\s+/g, ' '));
+      const f = (x: RegExp, not: number[] = []) => h.findIndex((v, i) => !not.includes(i) && x.test(v));
+      const name = f(re.name), tin = f(re.in, [name]), tout = f(re.out, [name, tin]);
+      const c = { head: r, name, date: f(re.date, [name, tin, tout]), in: tin, out: tout };
+      if (c.name >= 0 && c.in >= 0 && c.out >= 0) return c;
+    }
   }
   return null;
+}
+/** The first filled row of a tab (its likely headers), for Check Now to show what each tab holds. */
+export function headerPreview(disp: any[][]): string {
+  const row = disp.find((r) => (r || []).filter((x: any) => String(x ?? '').trim()).length >= 2) || [];
+  return row.map((x: any) => String(x ?? '').trim().slice(0, 30)).filter(Boolean).slice(0, 10).join(' | ');
 }
 /** A date cell ("12/18/2026", "2026-12-18", "Dec 18, 2026", "Friday, December 18, 2026") as YYYY-MM-DD. */
 export function dayOf(cell: string): string | null {
@@ -222,7 +239,7 @@ export function stampOf(cell: string, day: string | null): string | null {
 
 async function importTimesheet(store: Store, disp: any[][], c: TsCols, title: string): Promise<Row> {
   const rows: Row[] = [];
-  let lastDay: string | null = null;
+  let lastDay: string | null = dayOf(title.replace(/[_.]/g, '/')); // a tab per day, named by its date
   for (let r = Math.max(c.head + 1, disp.length - LAST_ROWS); r < disp.length; r++) {
     const cell = (i: number) => (i >= 0 ? String(disp[r]?.[i] ?? '') : '');
     const name = cell(c.name).trim();
