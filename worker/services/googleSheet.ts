@@ -333,6 +333,8 @@ async function importTable(store: Store, vals: any[][], disp: any[][], tz: strin
   const col: Record<string, number> = {};
   for (const k of Object.keys(GUESS)) { const i = head.findIndex((h) => GUESS[k].test(h)); if (i >= 0) col[k] = i; }
   if (col.name === undefined || col.timestamp === undefined) throw new Error(`Could not find the name and time stamp columns in: ${head.join(' | ').slice(0, 300)}`);
+  // A log whose Timestamp column holds only the time ("12:38 PM") keeps the day in a Date column.
+  const dateCol = head.findIndex((h, i) => i !== col.timestamp && /^(log ?|shift ?|work ?|entry ?)?(date|day)$/i.test(h));
   const rows: Row[] = [];
   let first = '';
   // A history read takes every row from the given day on; an ordinary read takes the newest rows only.
@@ -340,7 +342,15 @@ async function importTable(store: Store, vals: any[][], disp: any[][], tz: strin
     const name = String(disp[r]?.[col.name] ?? '').trim();
     const v = vals[r]?.[col.timestamp];
     if (!name || v === '' || v == null) continue;
-    const timestamp = typeof v === 'number' ? serialToIso(v, tz) : zoned(String(disp[r]?.[col.timestamp] ?? v).trim(), zone);
+    const shown = String(disp[r]?.[col.timestamp] ?? v).trim();
+    let timestamp: string;
+    if (typeof v === 'number' && v >= 1) timestamp = serialToIso(v, tz); // a full date-time serial
+    else if (parseStamp(shown)) timestamp = zoned(shown, zone);
+    else {
+      const day = dateCol >= 0 ? dayOf(String(disp[r]?.[dateCol] ?? '')) : null;
+      const st = stampOf(shown, day);
+      timestamp = st ? zoned(st, zone) : shown;
+    }
     const day = parseStamp(timestamp)?.date || '';
     if (since && day && day < since) continue;
     if (day && (!first || day < first)) first = day;
@@ -360,7 +370,7 @@ async function importTable(store: Store, vals: any[][], disp: any[][], tz: strin
   const used = Object.entries(col).map(([k, i]) => `${k} = "${head[i]}"`).join(', ');
   const top = [...skipped].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([n]) => n).join(', ');
   const sample = rows.slice(-1).map((r) => `${r.name} | ${r.timestamp} | ${r.text ?? ''} | ${r.role ?? ''}`.slice(0, 160))[0] || '';
-  const detail = `Columns: ${used}. ${notTrainees ? `${notTrainees} row(s) left out because their role is not trainee. ` : ''}${unreadable ? `${unreadable} unreadable time(s). ` : ''}${top ? `Names not matched to a trainee: ${top}. ` : ''}${sample ? `Last row: ${sample}.` : ''}`;
+  const detail = `Columns: ${used}${dateCol >= 0 ? `, date = "${head[dateCol]}"` : ''} (all: ${head.join(' | ').slice(0, 200)}). ${notTrainees ? `${notTrainees} row(s) left out because their role is not trainee. ` : ''}${unreadable ? `${unreadable} unreadable time(s). ` : ''}${top ? `Names not matched to a trainee: ${top}. ` : ''}${sample ? `Last row: ${sample}.` : ''}`;
   return { saved, rows: rows.length, first, detail };
 }
 
