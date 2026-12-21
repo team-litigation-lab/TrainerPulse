@@ -159,18 +159,29 @@ export async function pullDiscordSheet(store: Store): Promise<Row> {
   const known = Number(settings.timesheet_gid);
   // A time stamps tab saved from its link is tried even when the tab list could not be read.
   if (known && !tabs.some((t) => t.gid === known)) tabs = [{ gid: known, title: settings.timesheet_tab || 'Time stamps' }, ...tabs];
-  const order = [...tabs.filter((t) => t.gid === known), ...tabs.filter((t) => t.gid !== known && t.gid !== logGid)];
+  const manual = settings.timesheet_manual === '1' && !!known; // a tab pasted in the Connect window is the only one read
+  const order = manual ? tabs.filter((t) => t.gid === known) : tabs.filter((t) => t.gid !== logGid);
+  // Otherwise every tab with Name / Time In / Time Out headers is a candidate; the one with the most rows wins
+  // (a small legend or look-up tab can have the same headers).
+  let best: { t: Tab; g: Grid; cols: TsCols; rows: number } | null = null;
+  const seen: string[] = [];
   for (const t of order.slice(0, 25)) {
     let g: Grid;
     try { g = await read(t); } catch { continue; }
     const cols = timesheetColumns(g.disp);
     if (!cols) continue;
-    if (t.gid !== known || settings.timesheet_tab !== t.title) {
-      await store.setSetting('timesheet_gid', String(t.gid));
-      await store.setSetting('timesheet_tab', t.title);
-    }
-    return importTimesheet(store, g.disp, cols, t.title);
+    const rows = g.disp.slice(cols.head + 1).filter((r) => String(r?.[cols.name] ?? '').trim() && (String(r?.[cols.in] ?? '').trim() || String(r?.[cols.out] ?? '').trim())).length;
+    seen.push(`${t.title} (${rows})`);
+    if (!best || rows > best.rows) best = { t, g, cols, rows };
   }
+  if (best) {
+    if (best.t.gid !== known || settings.timesheet_tab !== best.t.title) {
+      await store.setSetting('timesheet_gid', String(best.t.gid));
+      await store.setSetting('timesheet_tab', best.t.title);
+    }
+    return { ...(await importTimesheet(store, best.g.disp, best.cols, best.t.title)), candidates: seen };
+  }
+  if (manual) throw new Error(`The saved time stamps tab has no Name / Time In / Time Out columns${tabs.length ? '' : ' or could not be opened'}. Paste the link of the right tab in the Connect window.`);
   if (settings.timesheet_tab) await store.setSetting('timesheet_tab', '');
   const log = tabs.find((t) => t.gid === logGid) || { gid: logGid, title: '' };
   const g = await read(log);

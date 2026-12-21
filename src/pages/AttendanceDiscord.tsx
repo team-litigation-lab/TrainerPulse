@@ -302,13 +302,13 @@ export function AutoSyncSetup({ onClose }: { onClose: () => void }) {
     const id = /\/spreadsheets\/d\/([\w-]{20,})/.exec(tabLink)?.[1];
     const gid = /[#&?]gid=(\d+)/.exec(tabLink)?.[1];
     if (!id || !gid) return setErr('Open the time stamps tab in the sheet, copy the link from the address bar (it ends with #gid=…), and paste it here.');
-    try { await s.saveSettings({ discord_sheet_id: id, timesheet_gid: gid, timesheet_tab: '' }, 'Time stamps tab saved'); setTabLink(''); } catch (e: any) { setErr(e.message); }
+    try { await s.saveSettings({ discord_sheet_id: id, timesheet_gid: gid, timesheet_tab: '', timesheet_manual: '1' }, 'Time stamps tab saved'); setTabLink(''); } catch (e: any) { setErr(e.message); }
   };
   const pull = async () => {
     setErr(''); setResult(''); setBusy(true);
     try {
       const r = await http<any>('POST', '/api/discord/pull');
-      setResult(`${r.tab ? `Read the "${r.tab}" tab, ` : 'Read '}${r.rows} row(s): ${r.saved} trainee-day time stamp(s) saved${r.skipped_names ? `, ${r.skipped_names} non-trainee name(s) skipped` : ''}.`);
+      setResult(`${r.tab ? `Read the "${r.tab}" tab, ` : 'Read '}${r.rows} row(s): ${r.saved} trainee-day time stamp(s) saved${r.skipped_names ? `, ${r.skipped_names} non-trainee name(s) skipped` : ''}.${r.candidates?.length > 1 ? ` Tabs with time columns: ${r.candidates.join(', ')}.` : ''}`);
       await s.refresh();
     } catch (e: any) { setErr(e.message); }
     setBusy(false);
