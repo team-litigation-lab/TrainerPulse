@@ -15,7 +15,7 @@ export function xlsxBlob(sheet: string, rows: string[][], notes: Note[] = []): B
   const sheetXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
 <sheetViews><sheetView workbookViewId="0"><pane xSplit="2" ySplit="1" topLeftCell="C2" activePane="bottomRight" state="frozen"/></sheetView></sheetViews>
-<sheetData>${rows.map((r, i) => `<row r="${i + 1}">${r.map((v, j) => (v === '' || v == null ? '' : `<c r="${ref(i, j)}" t="inlineStr"${i === 0 ? ' s="1"' : ''}><is><t xml:space="preserve">${esc(String(v))}</t></is></c>`)).join('')}</row>`).join('')}</sheetData>
+<sheetData>${rows.map((r, i) => `<row r="${i + 1}">${r.map((v, j) => (v === '' || v == null ? '' : i > 0 && /^-?\d+(\.\d+)?$/.test(String(v)) ? `<c r="${ref(i, j)}"><v>${v}</v></c>` : `<c r="${ref(i, j)}" t="inlineStr"${i === 0 ? ' s="1"' : ''}><is><t xml:space="preserve">${esc(String(v))}</t></is></c>`)).join('')}</row>`).join('')}</sheetData>
 ${hasNotes ? '<legacyDrawing r:id="rId2"/>' : ''}</worksheet>`;
   const files: [string, string][] = [
     ['[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>

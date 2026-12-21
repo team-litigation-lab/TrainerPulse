@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CalendarCog, CalendarOff, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Download, DownloadCloud, Plus, Trash2, UserPlus } from 'lucide-react';
+import { FileBarChart, CalendarCog, CalendarOff, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Download, DownloadCloud, Plus, Trash2, UserPlus } from 'lucide-react';
 import { useStore } from '../store';
 import { Badge, Empty, Kpi, Modal, Seg } from '../components/ui';
 import { attendanceRate, consecutiveAbsences, trainerName, type Row } from '../lib/metrics';
@@ -11,6 +11,7 @@ import {
   TRAINEE_STATUSES, traineeStatus, usHolidays, type Stage, type TraineeStatus,
 } from '../lib/program';
 import { AttCell } from './Trainees';
+import { BatchReport } from '../components/BatchReport';
 import { AddTrainees } from '../components/AddTrainees';
 import { AutoSyncBar, DiscordImport, NeedsStatusPanel, TodayWatch } from './AttendanceDiscord';
 
@@ -142,6 +143,7 @@ function BatchBlock({ c, open, folds, toggle, setFold, onSchedule, onAdd }: { c:
   const left = all.length - inTraining.length - endorsed;
   const rec = (tid: number, d: string) => db.attendance_records.find((a) => a.trainee_id === tid && a.date === d);
   const scheduled = stages.flatMap((st) => st.days);
+  const [report, setReport] = useState(false);
 
   // default: open the training running today (or the latest one that has started)
   const current = now?.stage.key ?? [...stages].reverse().find((st) => st.start <= today)?.key ?? stages[0]?.key;
@@ -154,6 +156,7 @@ function BatchBlock({ c, open, folds, toggle, setFold, onSchedule, onAdd }: { c:
 
   return (
     <div className={`card flush batch ${open ? 'open' : ''}`}>
+      {report && <BatchReport c={c} onClose={() => setReport(false)} />}
       <div className="batch-head" onClick={toggle} role="button" aria-expanded={open}>
         {open ? <ChevronDown size={20} /> : <ChevronRight size={20} />}
         <b className="batch-name">{c.name}</b>
@@ -163,6 +166,7 @@ function BatchBlock({ c, open, folds, toggle, setFold, onSchedule, onAdd }: { c:
         <span className="grow" />
         <span className="row" onClick={(e) => e.stopPropagation()}>
           <button className="btn btn-sm" onClick={onAdd}><UserPlus size={13} /> Add Names</button>
+          <button className="btn btn-sm" onClick={() => setReport(true)}><FileBarChart size={13} /> Attendance Report</button>
           <button className="btn btn-sm" onClick={onSchedule}><CalendarCog size={13} /> Training Days</button>
         </span>
       </div>
