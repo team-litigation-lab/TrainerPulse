@@ -9,6 +9,7 @@ import { HttpError, Store, TABLES, type Env, type Row } from './db.ts';
 import { ensureSchema, resetAll } from './seed.ts';
 import { getPortalApi, getPortalConfig, getPortalMode } from './services/portalApi.ts';
 import { autoNcns, importDiscordRows } from './discord.ts';
+import { syncCourseScores } from './services/courseScores.ts';
 import { calendarStatus, checkIcsUrl, syncAllCalendars, syncCalendar } from './services/calendar.ts';
 import { applyAssessments, applyAttendance, applyFeedback, applyTrainees, runSync } from './services/sync.ts';
 import { changeLeadPin, changeTeamPassword, cookieOf, enter, hex, listDevices, revoke, same, sessionOf, setCookie, sha256, signInTrainers, trainerRegister, trainerSignIn, resetTrainerPassword, changeMyPassword, sessionTrainer, setTrainingRate } from './auth.ts';
@@ -302,6 +303,11 @@ async function lshSyncLogged(store: Store, env: Env): Promise<Row> {
   try {
     const r = await syncLshPortal(store, env);
     await store.setSetting('portal_connected', '1');
+    // Each trainee's scores from every course (read-only), for the Total Scorecard.
+    if (env.COURSE_KV) {
+      try { const sc = await syncCourseScores(store, env.COURSE_KV); r.message += ` Scores: ${sc.saved} course score(s).`; }
+      catch (e: any) { r.message += ` Scores could not be read: ${String(e?.message || e).slice(0, 120)}`; }
+    }
     return await store.insert('portal_sync_logs', { direction: 'inbound', entity_type: 'Trainees & Attendance', records_processed: r.trainees + r.attendance, status: r.inactive.length || r.skipped ? 'partial' : 'success', message: r.message, synced_at });
   } catch (e: any) {
     console.error(e);

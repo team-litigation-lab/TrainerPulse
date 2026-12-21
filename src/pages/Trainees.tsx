@@ -126,6 +126,16 @@ function SheetLookup({ name, date, onClose }: { name: string; date: string; onCl
   );
 }
 
+const COURSES = [
+  { id: 'ft', name: 'Foundational', short: 'Foundational', core: true },
+  { id: 'md', name: 'Medsum & Demand', short: 'Medsum', core: true },
+  { id: 'cs', name: 'Settlement & Liens', short: 'Settlement', core: true },
+  { id: 'cm', name: 'Case Management', short: 'Case Mgmt', core: true },
+  { id: 'eapa', name: 'EA / PA', short: 'EA/PA', core: true },
+  { id: 'pd', name: 'PD Claims', short: 'PD Claims', core: false },
+  { id: 'ln', name: 'Lien Negotiator', short: 'Lien Neg.', core: false },
+];
+
 export default function Trainees() {
   const s = useStore();
   const { db, filters } = s;
@@ -139,7 +149,12 @@ export default function Trainees() {
   const days = [...Array(10)].map((_, i) => addDays(weekStart, i - 7 + (i >= 5 ? 2 : 0))); // previous + current work week
   const cohorts = db.cohorts.filter((c) => filters.cohortId === 'all' || c.id === filters.cohortId).sort((a, b) => (b.start_date || '').localeCompare(a.start_date || ''));
   const score = (v: number | null, suffix = '%') => (v === null || v === undefined ? <span className="faint">—</span> : <span style={suffix === '%' && v < th ? { color: 'var(--bad)', fontWeight: 600 } : undefined}>{v}{suffix}</span>);
-  const cols = view === 'Performance' ? 11 : days.length + 3;
+  // Total Scorecard: each training's score from the Training Portal courses (synced with the Portal), and their average.
+  const scores = (db.course_scores || []) as Row[];
+  const courses = COURSES.filter((c) => c.core || scores.some((x) => x.course === c.id && x.score !== null));
+  const scoreOf = (traineeId: number, course: string) => scores.find((x) => x.trainee_id === traineeId && x.course === course);
+  const totalOf = (traineeId: number) => { const v = scores.filter((x) => x.trainee_id === traineeId && x.score !== null && x.score !== undefined).map((x) => Number(x.score)); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null; };
+  const cols = view === 'Performance' ? 8 + courses.length : days.length + 3;
 
   return (
     <>
@@ -174,7 +189,7 @@ export default function Trainees() {
             <thead>
               {view === 'Performance' ? (
                 <tr>
-                  <th>Trainee</th><th>Today</th><th className="num">Attendance</th><th className="num">Baseline</th><th className="num">Assessment</th><th className="num">Mock / Sim</th><th className="num">QA</th><th>Action Plan</th><th>Deployment</th><th>Status</th><th />
+                  <th>Trainee</th><th>Today</th><th className="num">Attendance</th>{courses.map((c) => <th key={c.id} className="num" title={`${c.name}: average of Knowledge Checks, Practice, Surprise Tasks and Role-plays (Training Portal)`}>{c.short}</th>)}<th className="num" title="Total scorecard: average of every training's score">Total</th><th>Action Plan</th><th>Deployment</th><th>Status</th><th />
                 </tr>
               ) : (
                 <tr>
@@ -222,10 +237,11 @@ export default function Trainees() {
                         {name}
                         <td>{t.deployment_status === 'In Training' ? <AttCell traineeId={t.id} date={today} /> : <span className="faint">—</span>}</td>
                         {rateCell}
-                        <td className="num muted">{t.pre_training_score ?? '—'}{t.pre_training_score !== null ? '%' : ''}</td>
-                        <td className="num">{score(t.assessment_score)}</td>
-                        <td className="num">{score(t.mock_score, ' / 5')}</td>
-                        <td className="num">{score(t.qa_score)}</td>
+                        {courses.map((c) => { const x = scoreOf(t.id, c.id); return (
+                          <td key={c.id} className="num" title={x ? `${c.name}: ${[['Knowledge Checks', x.kc], ['Practice', x.practice], ['Surprise Tasks', x.task], ['Role-plays', x.roleplay]].filter(([, v]) => v !== null && v !== undefined).map(([k, v]) => `${k} ${v}%`).join(' · ') || 'no scores yet'} · ${x.done}/${x.total} done` : `${c.name}: not started`}>
+                            {x && x.score !== null && x.score !== undefined ? score(Math.round(x.score)) : <span className="faint">—</span>}
+                          </td>); })}
+                        <td className="num strong">{(() => { const v = totalOf(t.id); return v === null ? <span className="faint">—</span> : score(v); })()}</td>
                         <td style={{ minWidth: 150 }}>
                           {plan ? (
                             <div onClick={(e) => { e.stopPropagation(); s.openPlan(plan.id); }} title={plan.title}>
