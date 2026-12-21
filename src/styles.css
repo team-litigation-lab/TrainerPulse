@@ -1067,3 +1067,15 @@ table.table { font-size: 17.5px; }
 .profile-sec dl { margin: 0; display: grid; gap: 6px; }
 .profile-sec dt { font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
 .profile-sec dd { margin: 0; white-space: pre-wrap; }
+
+/* ---- Learning Curve pill (Trainee Tracker): strong text on a pale fill, at least 4.5:1 in both themes ---- */
+.lc-pill { display: inline-block; font-weight: 800; font-size: 13.5px; padding: 3px 10px; border-radius: 999px; border: 1.5px solid currentColor; white-space: nowrap; cursor: pointer; }
+.lc-pill.good { color: var(--good); background: var(--good-bg); }
+.lc-pill.warn { color: var(--warn); background: var(--warn-bg); }
+.lc-pill.bad { color: var(--bad); background: var(--bad-bg); }
+.lc-pill.neutral { color: var(--text); background: var(--surface-2); }
+.profile-photo { width: 84px; height: 84px; border-radius: 50%; object-fit: cover; border: 3px solid var(--surface-2); flex: none; }
+.profile-photo.empty { display: inline-flex; align-items: center; justify-content: center; background: var(--surface-2); color: var(--muted); }
+.profile-sec.tone-coach { border-left-color: #7a3fc2; background: var(--surface-2); }
+.coach-tips { margin: 0; padding-left: 18px; display: grid; gap: 5px; }
+.tp-avatar { width: 28px; height: 28px; border-radius: 50%; object-fit: cover; flex: none; }
