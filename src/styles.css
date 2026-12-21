@@ -1001,3 +1001,4 @@ table.table { font-size: 17.5px; }
 .swatch i { font-style: normal; font-weight: 800; font-size: 15px; }
 .swatch:hover { border-color: var(--text-2); }
 .swatch.on { border-color: var(--text); color: var(--text); box-shadow: 0 0 0 2px var(--surface-2); background: var(--surface-2); }
+.cal-link { display: flex; align-items: center; gap: 8px; padding: 8px 10px; margin: 0 0 8px; border: 1px dashed var(--border); border-radius: 10px; color: var(--text-2); }
