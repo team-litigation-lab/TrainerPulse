@@ -13,7 +13,7 @@ export interface Env {
 }
 export type Row = Record<string, any>;
 
-export const SCHEMA_VERSION = '10';
+export const SCHEMA_VERSION = '11';
 export const DDL = `
 CREATE TABLE IF NOT EXISTS trainers (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -172,7 +172,9 @@ CREATE TABLE IF NOT EXISTS schedule_events (
   category TEXT NOT NULL,
   start_datetime TEXT NOT NULL,
   end_datetime TEXT NOT NULL,
-  notes TEXT
+  notes TEXT,
+  source TEXT,
+  external_uid TEXT
 );
 CREATE TABLE IF NOT EXISTS personal_goals (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -296,6 +298,13 @@ CREATE TABLE IF NOT EXISTS trainer_coaching (
   visibility TEXT DEFAULT 'Private',
   acknowledged_at TEXT,
   created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS trainer_calendars (
+  trainer_id INTEGER PRIMARY KEY REFERENCES trainers(id) ON DELETE CASCADE,
+  ics_url TEXT NOT NULL,
+  last_sync TEXT,
+  last_error TEXT,
+  events INTEGER DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS trainer_logins (
   trainer_id INTEGER PRIMARY KEY REFERENCES trainers(id) ON DELETE CASCADE,

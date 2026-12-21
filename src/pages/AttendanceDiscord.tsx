@@ -284,6 +284,7 @@ export function AutoSyncSetup({ onClose }: { onClose: () => void }) {
   const s = useStore();
   const st = s.db.settings;
   const [key, setKey] = useState('');
+  const [tabLink, setTabLink] = useState('');
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState('');
   const [err, setErr] = useState('');
@@ -295,6 +296,13 @@ export function AutoSyncSetup({ onClose }: { onClose: () => void }) {
     setBusy(true);
     try { await s.saveSettings({ google_sa_key: key.trim() }, 'Service account saved'); setKey(''); } catch (e: any) { setErr(e.message); }
     setBusy(false);
+  };
+  const saveTab = async () => {
+    setErr('');
+    const id = /\/spreadsheets\/d\/([\w-]{20,})/.exec(tabLink)?.[1];
+    const gid = /[#&?]gid=(\d+)/.exec(tabLink)?.[1];
+    if (!id || !gid) return setErr('Open the time stamps tab in the sheet, copy the link from the address bar (it ends with #gid=…), and paste it here.');
+    try { await s.saveSettings({ discord_sheet_id: id, timesheet_gid: gid, timesheet_tab: '' }, 'Time stamps tab saved'); setTabLink(''); } catch (e: any) { setErr(e.message); }
   };
   const pull = async () => {
     setErr(''); setResult(''); setBusy(true);
@@ -323,6 +331,15 @@ export function AutoSyncSetup({ onClose }: { onClose: () => void }) {
             <div className="row wrap mt">
               {email && <button className="btn btn-sm" onClick={() => navigator.clipboard.writeText(email).then(() => s.toast('Email copied'))}>Copy Email</button>}
               <a className="btn btn-sm" href={sheetUrl} target="_blank" rel="noopener">Open Discord Sheet</a>
+            </div>
+          </li>
+          <li>
+            <b>Point it at the time stamps tab</b>
+            <span>{st.timesheet_gid ? <><Badge t="good">Saved</Badge> {st.timesheet_tab ? `“${st.timesheet_tab}” tab. ` : 'Tab saved. '}Paste a new link only to change it. </> : null}
+              Open the Discord sheet, click the tab with the <b>Time In / Time Out</b> time stamps, copy the address bar link and paste it here. TrainerPulse reads only that tab.</span>
+            <div className="row mt" style={{ flexWrap: 'nowrap' }}>
+              <input className="input" placeholder="https://docs.google.com/spreadsheets/d/…/edit#gid=…" value={tabLink} onChange={(e) => setTabLink(e.target.value)} />
+              <button className="btn btn-primary btn-sm" onClick={saveTab} disabled={!tabLink.trim()}>Save Tab</button>
             </div>
           </li>
           <li>

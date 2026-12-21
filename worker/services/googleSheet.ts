@@ -33,7 +33,7 @@ const b64url = (b: ArrayBuffer | string) =>
 async function accessToken(sa: Sa): Promise<string> {
   const now = Math.floor(Date.now() / 1000);
   const unsigned = `${b64url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }))}.${b64url(JSON.stringify({
-    iss: sa.client_email, scope: 'https://www.googleapis.com/auth/spreadsheets.readonly', aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3000,
+    iss: sa.client_email, scope: 'https://www.googleapis.com/auth/spreadsheets.readonly https://www.googleapis.com/auth/drive.readonly', aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3000,
   }))}`;
   const pem = sa.private_key.replace(/-----[^-]+-----/g, '').replace(/\s+/g, '');
   const der = Uint8Array.from(atob(pem), (c) => c.charCodeAt(0));
@@ -48,12 +48,32 @@ async function accessToken(sa: Sa): Promise<string> {
   return out.access_token;
 }
 
+/** Thrown when the robot's Google project has the Sheets API switched off: the sheet is then read through its export link. */
+class SheetsApiOff extends Error {}
+const NOT_SHARED = 'The robot account cannot open the Discord sheet yet. Add its email to the sheet as a Viewer (Share → paste the email → Viewer).';
+
 async function gget(url: string, token: string): Promise<any> {
   const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
   const out: any = await res.json().catch(() => ({}));
-  if (res.status === 403 || res.status === 404) throw new Error('The robot account cannot open the Discord sheet yet. Add its email to the sheet as a Viewer (Share → paste the email → Viewer).');
-  if (!res.ok) throw new Error(`Google Sheets: ${out?.error?.message || res.status}`);
+  const msg = String(out?.error?.message || '');
+  const reasons = JSON.stringify(out?.error?.details || out?.error?.errors || '');
+  if (res.status === 403 && /SERVICE_DISABLED|accessNotConfigured|has not been used|is disabled/i.test(msg + reasons)) throw new SheetsApiOff(msg);
+  if (res.status === 403 || res.status === 404) throw new Error(`${NOT_SHARED}${msg ? ` Google says: ${msg}` : ''}`);
+  if (!res.ok) throw new Error(`Google Sheets: ${msg || res.status}`);
   return out;
+}
+
+/** Reading through the sheet's own export link with the robot's sign-in: works even when the Sheets API is off. */
+async function exportTabs(id: string, token: string): Promise<Tab[]> {
+  const res = await fetch(`https://docs.google.com/spreadsheets/d/${id}/htmlview`, { headers: { Authorization: `Bearer ${token}` }, redirect: 'follow' });
+  if (!res.ok || !/html/.test(res.headers.get('content-type') || '')) return [];
+  return tabsFromHtml(await res.text());
+}
+async function exportCsv(id: string, gid: number, token: string): Promise<Grid> {
+  const res = await fetch(`https://docs.google.com/spreadsheets/d/${id}/export?format=csv&gid=${gid}`, { headers: { Authorization: `Bearer ${token}` }, redirect: 'follow' });
+  if (!res.ok || !/csv/.test(res.headers.get('content-type') || '')) throw new Error(NOT_SHARED);
+  const t = parseCsv(await res.text());
+  return { vals: t, disp: t };
 }
 
 /** Minutes east of UTC for a time zone at a moment. */
@@ -78,7 +98,9 @@ type Grid = { vals: any[][]; disp: any[][] };
 async function publicTabs(id: string): Promise<Tab[]> {
   const res = await fetch(`https://docs.google.com/spreadsheets/d/${id}/htmlview`, { redirect: 'follow' });
   if (!res.ok || !/html/.test(res.headers.get('content-type') || '')) return [];
-  const html = await res.text();
+  return tabsFromHtml(await res.text());
+}
+function tabsFromHtml(html: string): Tab[] {
   const tabs = new Map<number, string>();
   const unq = (t: string) => t.replace(/\\x([0-9a-f]{2})/gi, (_, h) => String.fromCharCode(parseInt(h, 16))).replace(/\\(.)/g, "$1").replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&quot;/g, '"').trim();
   for (const m of html.matchAll(/name:\s*"((?:[^"\\]|\\.)*)"[^}]*?gid:\s*"(\d+)"/g)) tabs.set(Number(m[2]), unq(m[1]));
@@ -111,7 +133,15 @@ export async function pullDiscordSheet(store: Store): Promise<Row> {
     if (!tabs.length) await publicCsv(id, logGid); // throws the "share it" message when the file is private
   } else {
     const token = await accessToken(parseSaKey(settings.google_sa_key));
-    const meta = await gget(`https://sheets.googleapis.com/v4/spreadsheets/${id}?fields=properties.timeZone,sheets.properties(sheetId,title)`, token);
+    let meta: any = null;
+    try { meta = await gget(`https://sheets.googleapis.com/v4/spreadsheets/${id}?fields=properties.timeZone,sheets.properties(sheetId,title)`, token); }
+    catch (e) { if (!(e instanceof SheetsApiOff)) throw e; }
+    if (!meta) {
+      // Sheets API off in the robot's Google project: read the tabs through the export link instead.
+      tabs = await exportTabs(id, token);
+      read = (t) => exportCsv(id, t.gid, token);
+      if (!tabs.length && !Number(settings.timesheet_gid)) await exportCsv(id, logGid, token); // "share it" when it can't open the file
+    } else {
     tz = meta.properties?.timeZone || tz;
     tabs = (meta.sheets || []).map((x: any) => ({ gid: x.properties.sheetId, title: String(x.properties.title) }));
     read = async (t) => {
@@ -122,10 +152,13 @@ export async function pullDiscordSheet(store: Store): Promise<Row> {
       ]);
       return { vals: raw.values || [], disp: shown.values || [] };
     };
+    }
   }
 
   // The time stamps tab: the remembered one first, then every other tab except the raw log.
   const known = Number(settings.timesheet_gid);
+  // A time stamps tab saved from its link is tried even when the tab list could not be read.
+  if (known && !tabs.some((t) => t.gid === known)) tabs = [{ gid: known, title: settings.timesheet_tab || 'Time stamps' }, ...tabs];
   const order = [...tabs.filter((t) => t.gid === known), ...tabs.filter((t) => t.gid !== known && t.gid !== logGid)];
   for (const t of order.slice(0, 25)) {
     let g: Grid;

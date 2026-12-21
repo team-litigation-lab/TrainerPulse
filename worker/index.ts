@@ -9,6 +9,7 @@ import { HttpError, Store, TABLES, type Env, type Row } from './db.ts';
 import { ensureSchema, resetAll } from './seed.ts';
 import { getPortalApi, getPortalConfig, getPortalMode } from './services/portalApi.ts';
 import { importDiscordRows } from './discord.ts';
+import { calendarStatus, checkIcsUrl, syncAllCalendars, syncCalendar } from './services/calendar.ts';
 import { applyAssessments, applyAttendance, applyFeedback, applyTrainees, runSync } from './services/sync.ts';
 import { changeLeadPin, changeTeamPassword, cookieOf, enter, hex, listDevices, revoke, same, sessionOf, setCookie, sha256, signInTrainers, trainerRegister, trainerSignIn, resetTrainerPassword, changeMyPassword, sessionTrainer, setTrainingRate } from './auth.ts';
 
@@ -137,6 +138,7 @@ async function api(req: Request, env: Env, store: Store, path: string): Promise<
     const d: Row = await bootstrap(env, store);
     if (viewer !== 'all') for (const t of PRIVATE_TABLES) d[t] = (d[t] || []).filter((r: Row) => viewer !== null && Number(r.trainer_id) === viewer);
     d.trainer_coaching = (d.trainer_coaching || []).filter(seesCoaching);
+    d.calendars = await calendarStatus(store);
     return { ...d, signed_in_as: viewer === 'all' ? null : viewer, workspace_access: viewer === 'all' ? 'all' : viewer ? 'own' : 'none', is_lead: isLead };
   };
   if (path === '/api/auth/logout' && m === 'POST') {
@@ -145,6 +147,30 @@ async function api(req: Request, env: Env, store: Store, path: string): Promise<
   }
   if (path === '/api/auth/reset-trainer' && m === 'POST') { await resetTrainerPassword(req, store, await body(req)); return json(await signInTrainers(store)); }
   if (path === '/api/auth/my-password' && m === 'POST') { await changeMyPassword(req, store, session, await body(req)); return json({ ok: true }); }
+  if (path.startsWith('/api/calendar')) {
+    // A trainer connects their own Google Calendar (local dev may name the trainer).
+    const b = m === 'GET' ? {} : await body(req);
+    const who = viewer === 'all' ? Number(b.trainer_id) : viewer;
+    if (!who) throw new HttpError(403, 'Sign in with your name and password to connect your calendar.');
+    const tz = env.APP_TZ || 'Asia/Manila';
+    if (path === '/api/calendar' && m === 'POST') {
+      await store.db.prepare(`INSERT INTO trainer_calendars (trainer_id, ics_url) VALUES (?, ?)
+        ON CONFLICT(trainer_id) DO UPDATE SET ics_url = excluded.ics_url, last_error = NULL`).bind(who, checkIcsUrl(b.ics_url)).run();
+      try { await syncCalendar(store, who, tz); } catch (e) {
+        await store.db.prepare('DELETE FROM trainer_calendars WHERE trainer_id = ?').bind(who).run();
+        throw e;
+      }
+      return json(await boot());
+    }
+    if (path === '/api/calendar/sync' && m === 'POST') { await syncCalendar(store, who, tz); return json(await boot()); }
+    if (path === '/api/calendar' && m === 'DELETE') {
+      await store.batch([
+        store.db.prepare('DELETE FROM trainer_calendars WHERE trainer_id = ?').bind(who),
+        store.db.prepare("DELETE FROM schedule_events WHERE trainer_id = ? AND source = 'gcal' AND start_datetime >= ?").bind(who, new Date().toISOString().slice(0, 10)),
+      ]);
+      return json(await boot());
+    }
+  }
   if (path === '/api/auth/devices' && m === 'GET') return json(await listDevices(store, session));
   if (path === '/api/auth/revoke' && m === 'POST') {
     await revoke(req, store, session, await body(req));
@@ -284,6 +310,7 @@ export default {
       await ensureSchema(store, env.APP_TZ);
       if (hasLshPortal(env)) await lshSyncLogged(store, env); // who is in training first
       await pullDiscordSheet(store).then(() => store.setSetting('discord_error', ''), (e) => store.setSetting('discord_error', String(e?.message || e).slice(0, 300)));
+      await syncAllCalendars(store, env.APP_TZ || 'Asia/Manila');
     })());
   },
   async fetch(req: Request, env: Env): Promise<Response> {

@@ -3,13 +3,13 @@ import {
   AlarmClock, CalendarClock, CalendarDays, Check, CheckSquare, ChevronDown, ChevronRight, ClipboardList, Flame, ListTodo, MessageSquarePlus,
   Lock, LogOut, Pencil, Plus, Redo2, RotateCcw, Search, Target, Trash2, UserRound,
 } from 'lucide-react';
-import { useStore } from '../store';
+import { http, useStore } from '../store';
 import { signOut } from './Auth';
 import { LeadDesk } from './LeadDesk';
 import { SharedCoaching, TrainerCoachingDesk } from '../components/TrainerCoaching';
-import { Badge, Empty, Seg } from '../components/ui';
+import { Badge, Empty, Modal, Seg } from '../components/ui';
 import { byId, canOpenWorkspace, catOf, cohortName, eventsOn, matt, trainerName, workspaceAccess, type Row } from '../lib/metrics';
-import { addDays, fmtDate, fmtDow, fmtTime, initials, todayStr } from '../lib/util';
+import { addDays, fmtDate, fmtDow, fmtTime, initials, relTime, todayStr } from '../lib/util';
 import { offDaysOf, setOffDays, stageLabel } from '../lib/program';
 
 const greeting = () => { const h = new Date().getHours(); return h < 12 ? 'Good Morning' : h < 18 ? 'Good Afternoon' : 'Good Evening'; };
@@ -126,7 +126,12 @@ export default function Workspace({ trainerId }: { trainerId: number }) {
       </div>
 
       <div className="ws-grid">
-        <Panel title="Today's Agenda" icon={<CalendarDays size={18} />} actions={<span className="ws-count">{agenda.length}</span>}>
+        <Panel title="Today's Agenda" icon={<CalendarDays size={18} />} actions={<>
+          <button className="btn btn-sm" onClick={() => s.openForm('task', { assigned_to_id: t.id, due_date: today })} title="Add a task due today"><Plus size={13} /> Task</button>
+          <button className="btn btn-sm" onClick={() => s.openForm('event', { trainer_id: t.id })} title="Add something to today's schedule"><Plus size={13} /> Event</button>
+          <span className="ws-count">{agenda.length}</span>
+        </>}>
+          <CalendarLink trainerId={t.id} />
           {!agenda.length && <Empty>Nothing scheduled or due today.</Empty>}
           <ol className="agenda">
             {agenda.map((a) => (
@@ -146,7 +151,8 @@ export default function Workspace({ trainerId }: { trainerId: number }) {
         </>}>
           <form className="goal-add" onSubmit={addGoal}>
             <Plus size={18} className="faint" />
-            <input placeholder={`Add a focus item for ${date === today ? 'today' : fmtDate(date)}… press Enter`} value={goal} onChange={(e) => setGoal(e.target.value)} aria-label="New goal" />
+            <input placeholder={`Add a focus item for ${date === today ? 'today' : fmtDate(date)}…`} value={goal} onChange={(e) => setGoal(e.target.value)} aria-label="New goal" />
+            <button type="submit" className="btn btn-primary btn-sm" disabled={!goal.trim()}><Plus size={13} /> Add</button>
           </form>
           {!goals.length && <div className="faint small" style={{ padding: '10px 4px' }}>No goals yet. Three focus items a day is a good rhythm.</div>}
           {goals.map((g) => (
@@ -190,6 +196,67 @@ export default function Workspace({ trainerId }: { trainerId: number }) {
       </div>
       {t.id === lead?.id ? <><LeadDesk /><TrainerCoachingDesk /></> : <SharedCoaching trainerId={t.id} />}
     </>
+  );
+}
+
+/** Google Calendar: connect once with the calendar's secret iCal address; events then sync every 15 minutes. */
+function CalendarLink({ trainerId }: { trainerId: number }) {
+  const s = useStore();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const cal = ((s.db as any).calendars || []).find((c: Row) => c.trainer_id === trainerId);
+  const sync = async () => {
+    setBusy(true);
+    try { await http('POST', '/api/calendar/sync', { trainer_id: trainerId }); await s.refresh(); s.toast('Calendar synced'); } catch (e: any) { s.toast(e.message, 'error'); }
+    setBusy(false);
+  };
+  return (
+    <>
+      <div className="cal-link">
+        <CalendarClock size={15} />
+        {cal ? (
+          <span className="grow small">Google Calendar · {cal.last_error ? <b style={{ color: 'var(--bad)' }}>{cal.last_error}</b> : <>synced {cal.last_sync ? relTime(cal.last_sync) : '—'} · {cal.events} upcoming event{cal.events === 1 ? '' : 's'}</>}</span>
+        ) : <span className="grow small">Connect your Google Calendar so scheduled training shows here on its own.</span>}
+        {cal && <button className="btn btn-sm" onClick={sync} disabled={busy}>{busy ? 'Syncing…' : 'Sync Now'}</button>}
+        <button className="btn btn-sm" onClick={() => setOpen(true)}>{cal ? 'Settings' : 'Connect'}</button>
+      </div>
+      {open && <CalendarConnect trainerId={trainerId} connected={!!cal} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+function CalendarConnect({ trainerId, connected, onClose }: { trainerId: number; connected: boolean; onClose: () => void }) {
+  const s = useStore();
+  const [url, setUrl] = useState('');
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault(); setErr(''); setBusy(true);
+    try { await http('POST', '/api/calendar', { ics_url: url, trainer_id: trainerId }); await s.refresh(); s.toast('Google Calendar connected'); onClose(); } catch (x: any) { setErr(x.message); }
+    setBusy(false);
+  };
+  const disconnect = async () => {
+    if (!window.confirm('Disconnect your Google Calendar? Its upcoming events are removed from TrainerPulse.')) return;
+    try { await http('DELETE', '/api/calendar', { trainer_id: trainerId }); await s.refresh(); s.toast('Calendar disconnected'); onClose(); } catch (x: any) { s.toast(x.message, 'error'); }
+  };
+  return (
+    <Modal title="Connect Your Google Calendar" onClose={onClose}>
+      <form className="modal-body" onSubmit={save}>
+        <ol className="setup-steps">
+          <li><b>Open Google Calendar on a computer</b><span>Click the gear → <i>Settings</i>. On the left, under <i>Settings for my calendars</i>, click your calendar (or the team training calendar).</span></li>
+          <li><b>Copy the secret address</b><span>Scroll to <i>Integrate calendar</i> → copy <b>Secret address in iCal format</b> (it ends with <code>.ics</code>).</span></li>
+          <li><b>Paste it here</b>
+            <input className="input mt" placeholder="https://calendar.google.com/calendar/ical/…/basic.ics" value={url} onChange={(e) => setUrl(e.target.value)} required />
+          </li>
+        </ol>
+        <p className="small muted">TrainerPulse reads timed events from yesterday to 30 days ahead every 15 minutes and shows them in your agenda and on the Training Schedule. It never changes your calendar. Private events show as “Busy”. Keep the address secret like a password; you can reset it in Google Calendar at any time.</p>
+        {err && <div style={{ color: 'var(--bad)', fontWeight: 700 }}>{err}</div>}
+        <div className="row" style={{ justifyContent: 'space-between' }}>
+          {connected ? <button type="button" className="btn" onClick={disconnect}>Disconnect</button> : <span />}
+          <span className="row"><button type="button" className="btn" onClick={onClose}>Cancel</button><button className="btn btn-primary" disabled={busy || !url.trim()}>{busy ? 'Connecting…' : connected ? 'Replace & Sync' : 'Connect & Sync'}</button></span>
+        </div>
+      </form>
+    </Modal>
   );
 }
 
@@ -253,6 +320,8 @@ function TraineeTracks({ trainerId }: { trainerId: number }) {
         <h2>Trainee Tracks</h2>
         <span className="small muted">Follow-ups · coaching · action plans</span>
         <span className="grow" />
+        <button className="btn btn-sm" onClick={() => s.openForm('log', { trainer_id: trainerId })}><Plus size={13} /> Coaching</button>
+        <button className="btn btn-sm" onClick={() => s.openForm('plan', { owner_trainer_id: trainerId })}><Plus size={13} /> Plan</button>
         <label className="ws-search"><Search size={15} /><input placeholder="Find a trainee or batch" value={q} onChange={(e) => setQ(e.target.value)} /></label>
         <Seg options={['Needs Attention', 'My Trainees', 'All Trainees'] as const} value={view} onChange={setView} />
       </header>
