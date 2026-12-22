@@ -30,7 +30,7 @@ export default function TrainingSchedule({ view }: { view: (typeof VIEWS)[number
         </div>
       </div>
       <Schedule onRoadmap={(r) => { setFocus({ ...r }); go('Roadmap'); }} />
-      <p className="small faint mt">Dashed blocks are Training Roadmap sessions; click one to open it on the roadmap.</p>
+      <p className="small muted mt">Each batch's training days fill in by themselves: from its Training Days (Attendance), and from the Portal, where a training starts the day most of the batch starts its course. Litigation is taught from the deck, so it follows Foundational; a time stamp on those days means the trainee is in Litigation. Dashed blocks are Training Roadmap sessions.</p>
     </>
   );
 }

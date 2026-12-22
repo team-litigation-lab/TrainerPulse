@@ -10,12 +10,14 @@ import { runProfileCrawlers } from './services/profileCrawlers.ts';
 import { runAttendanceCrawlers } from './services/attendanceCrawlers.ts';
 import { openProfileSheet, sheetIdOf, syncProfiles, traineeProfile } from './services/profileSheet.ts';
 import { folderIdOf, photoLinks, screenshotImage, syncScreenshots } from './services/requirements.ts';
-import { HttpError, lit, Store, TABLES, type Env, type Row } from './db.ts';
+import { HttpError, lit, Store, TABLES, todayIn, type Env, type Row } from './db.ts';
 import { ensureSchema, resetAll } from './seed.ts';
 import { ALL_TRAINERS } from '../src/lib/metrics.ts';
+import { LITIGATION } from '../src/lib/program.ts';
 import { getPortalApi, getPortalConfig, getPortalMode } from './services/portalApi.ts';
 import { autoNcns, importDiscordRows } from './discord.ts';
-import { syncCourseScores } from './services/courseScores.ts';
+import { COURSES, syncCourseScores } from './services/courseScores.ts';
+import { followTracks } from './services/tracks.ts';
 import { calendarStatus, checkIcsUrl, syncAllCalendars, syncCalendar } from './services/calendar.ts';
 import { applyAssessments, applyAttendance, applyFeedback, applyTrainees, runSync } from './services/sync.ts';
 import { changeLeadPin, changeTeamPassword, cookieOf, enter, hex, listDevices, revoke, same, sessionOf, setCookie, sha256, signInTrainers, trainerRegister, trainerSignIn, resetTrainerPassword, changeMyPassword, sessionTrainer, setTrainingRate, verifyLeadPin } from './auth.ts';
@@ -277,6 +279,18 @@ async function api(req: Request, env: Env, store: Store, path: string, ctx: Exec
       values.remove.length ? store.db.prepare(`DELETE FROM shift_extensions WHERE trainee_id || '|' || date IN (${values.remove.join(',')})`) : null]);
     return json({ ok: true, saved: items.length, shift_extensions: await store.all('shift_extensions') });
   }
+  // A score a trainer types in: Litigation's, and that of any training the Portal has no score for. A percent, like the Portal's.
+  if (path === '/api/scores' && m === 'POST') {
+    const b = await body(req), id = Number(b.trainee_id), course = String(b.course || '');
+    const score = b.score === null ? null : Number(b.score);
+    if (course !== LITIGATION && !COURSES.some((c) => c.id === course)) throw new HttpError(400, 'No such training.');
+    if (score !== null && !(score >= 0 && score <= 100)) throw new HttpError(400, 'A score goes from 0 to 5.');
+    if (!(await store.get('trainees', id))) throw new HttpError(404, 'No such trainee.');
+    await store.db.prepare(`INSERT INTO course_scores (trainee_id, course, hand_score, hand_by, hand_at) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(trainee_id, course) DO UPDATE SET hand_score = excluded.hand_score, hand_by = excluded.hand_by, hand_at = excluded.hand_at`)
+      .bind(id, course, score, viewer === 'all' ? null : viewer, new Date().toISOString()).run();
+    return json({ ok: true });
+  }
   if (path === '/api/attendance/crawl' && m === 'POST') { await store.setSetting('att_crawl_at', new Date().toISOString()); return json({ results: await runAttendanceCrawlers(store, env) }); }
   if (path === '/api/profiles/crawl' && m === 'POST') {
     await store.setSetting('crawl_at', new Date().toISOString());
@@ -366,6 +380,7 @@ async function api(req: Request, env: Env, store: Store, path: string, ctx: Exec
     const table = crud[1], id = crud[2] ? Number(crud[2]) : null;
     if (SYNCED_TABLES.includes(table) && m !== 'GET') throw new HttpError(403, 'TrainerPulse fills this in from Google; change it there.');
     if (table === 'shift_extensions' && m !== 'GET') throw new HttpError(403, 'Only the Lead can approve overtime.');
+    if (table === 'course_scores' && m !== 'GET') throw new HttpError(403, 'Scores come from the Portal; enter the others on the Trainee Tracker.');
     if (table === 'trainer_coaching' && !isLead) {
       if (m === 'GET' && id === null) return json((await store.all(table)).filter(seesCoaching));
       const row = id !== null ? await store.get(table, id) : null;
@@ -401,8 +416,10 @@ async function api(req: Request, env: Env, store: Store, path: string, ctx: Exec
       }
     }
     if (m === 'GET' && id === null) return json(await store.all(table));
-    if (m === 'POST' && id === null) return json(await store.insert(table, await body(req)), 201);
-    if (m === 'PATCH' && id !== null) return json(await store.update(table, id, await body(req)));
+    // What the Portal showed about a batch is the sync's to write: a form left open does not put an older one back.
+    const sent = async () => { const b = await body(req); if (table === 'cohorts') delete b.tracks; return b; };
+    if (m === 'POST' && id === null) return json(await store.insert(table, await sent()), 201);
+    if (m === 'PATCH' && id !== null) return json(await store.update(table, id, await sent()));
     if (m === 'DELETE' && id !== null) {
       // A reason removed in the app stays as a blank one, so the next read of the Discord log doesn't bring it back.
       if (table === 'attendance_reasons') await store.db.prepare("UPDATE attendance_reasons SET reason = '' WHERE id = ?").bind(id).run();
@@ -420,9 +437,13 @@ async function lshSyncLogged(store: Store, env: Env): Promise<Row> {
   try {
     const r = await syncLshPortal(store, env);
     await store.setSetting('portal_connected', '1');
-    // Each trainee's scores from every course (read-only), for the Total Scorecard.
+    // Each trainee's scores from every course (read-only), for the Total Scorecard, and which course each batch is on, for its calendar.
     if (env.COURSE_KV) {
-      try { const sc = await syncCourseScores(store, env.COURSE_KV); r.message += ` Scores: ${sc.saved} course score(s).`; }
+      try {
+        const sc = await syncCourseScores(store, env.COURSE_KV, env.APP_TZ);
+        r.message += ` Scores: ${sc.saved} course score(s).`;
+        for (const moved of await followTracks(store, sc.seen, todayIn(env.APP_TZ))) r.message += ` ${moved}`;
+      }
       catch (e: any) { r.message += ` Scores could not be read: ${String(e?.message || e).slice(0, 120)}`; }
     }
     return await store.insert('portal_sync_logs', { direction: 'inbound', entity_type: 'Trainees & Attendance', records_processed: r.trainees + r.attendance, status: r.inactive.length || r.skipped ? 'partial' : 'success', message: r.message, synced_at });

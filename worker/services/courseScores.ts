@@ -3,6 +3,7 @@
  * numbers the Portal's Grades Report shows. A course keeps one record per trainee under "<prefix>trainee:<name--batch>";
  * its score is the average of the graders' averages (Knowledge Checks, Practice, Surprise Tasks, Role-plays).
  * Only TrainerPulse's own trainees' records are read. Nothing is ever written to the KV.
+ * A score a trainer entered (hand_score, for Litigation and anything the Portal has no score for) is never touched here.
  */
 import { lit, type Row, type Store } from '../db.ts';
 
@@ -35,7 +36,12 @@ export function scoreOf(rec: any, c: (typeof COURSES)[number]) {
   return { score: avg([kc, practice, task, roleplay]), kc, practice, task, roleplay, done: days.filter((p: any) => p.done).length, total: c.days };
 }
 
-export async function syncCourseScores(store: Store, kv: KVNamespace): Promise<{ saved: number; reads: number }> {
+/** The days (YYYY-MM-DD) a trainee first opened a course and last worked in it, by "trainee id|course". */
+export type Seen = Map<string, { first: string; last: string }>;
+
+export async function syncCourseScores(store: Store, kv: KVNamespace, tz = 'America/New_York'): Promise<{ saved: number; reads: number; seen: Seen }> {
+  const seen: Seen = new Map();
+  const dayOf = (at: unknown) => { const t = new Date(String(at || '')); return Number.isNaN(t.getTime()) ? '' : t.toLocaleDateString('en-CA', { timeZone: tz }); };
   const [trainees, cohorts] = await Promise.all([store.all('trainees'), store.all('cohorts')]);
   const live = new Set(cohorts.filter((c) => c.status !== 'Completed').map((c) => c.id));
   const mine = trainees.filter((t) => live.has(t.cohort_id));
@@ -57,7 +63,7 @@ export async function syncCourseScores(store: Store, kv: KVNamespace): Promise<{
     const wanted = keys.filter((k) => byEnds.has(ends(k.slice(`${c.prefix}trainee:`.length).split('--')[0].replace(/-/g, ' ')))).slice(0, 120);
     reads += wanted.length;
     const recs = await Promise.all(wanted.map((k) => kv.get(k, 'json').catch(() => null) as Promise<any>));
-    const best = new Map<number, { s: ReturnType<typeof scoreOf>; sameBatch: boolean }>();
+    const best = new Map<number, { s: ReturnType<typeof scoreOf>; sameBatch: boolean; rec: any }>();
     for (const rec of recs) {
       if (!rec || typeof rec !== 'object' || rec.archived || rec.rejected) continue;
       const name = String(rec.name || [rec.firstName, rec.lastName].filter(Boolean).join(' '));
@@ -69,10 +75,13 @@ export async function syncCourseScores(store: Store, kv: KVNamespace): Promise<{
       const sameBatch = !!batch && batchOf.get(t.cohort_id) === batch;
       const was = best.get(t.id);
       // the record from the trainee's own batch wins, then the one with more done
-      if (!was || (sameBatch && !was.sameBatch) || (sameBatch === was.sameBatch && s.done > was.s.done)) best.set(t.id, { s, sameBatch });
+      if (!was || (sameBatch && !was.sameBatch) || (sameBatch === was.sameBatch && s.done > was.s.done)) best.set(t.id, { s, sameBatch, rec });
     }
     const now = new Date().toISOString();
-    for (const [id, { s }] of best) rows.push(`(${[id, c.id, s.score, s.kc, s.practice, s.task, s.roleplay, s.done, s.total, now].map(lit).join(',')})`);
+    for (const [id, { s, rec }] of best) {
+      rows.push(`(${[id, c.id, s.score, s.kc, s.practice, s.task, s.roleplay, s.done, s.total, now].map(lit).join(',')})`);
+      seen.set(`${id}|${c.id}`, { first: dayOf(rec.registeredAt), last: dayOf(rec.lastActive) });
+    }
   }
   const stmts: D1PreparedStatement[] = [];
   for (let i = 0; i < rows.length; i += 100) {
@@ -81,5 +90,5 @@ export async function syncCourseScores(store: Store, kv: KVNamespace): Promise<{
       roleplay = excluded.roleplay, done = excluded.done, total = excluded.total, updated_at = excluded.updated_at`));
   }
   if (stmts.length) await store.batch(stmts);
-  return { saved: rows.length, reads };
+  return { saved: rows.length, reads, seen };
 }

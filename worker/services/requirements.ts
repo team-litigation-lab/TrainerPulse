@@ -1,6 +1,7 @@
 /**
  * Pictures from each trainee's Requirements folder in Google Drive (DOPE, VARK, PC Specs, HS Running, MS License),
  * read-only with the robot account: the linked folder → … → "LSH Trainee folder – B112526 First Last" → Requirements.
+ * Every folder shared with the robot that is named after a batch in training is read too, so the next batch needs no link.
  *
  * Only those and other test results are taken: by the file's name or, for a test with a plain name ("Screenshot 12.png"),
  * by the words Google itself reads in the picture. IDs, clearances, contracts and other papers in the folder are never
@@ -94,10 +95,15 @@ function isFor(folder: string, fullName: string): boolean {
   return n.length > 1 && f.has(n[0]) && f.has(n[n.length - 1]);
 }
 
+/** A batch's code as folder names have it: "B112526". */
+const codeOf = (x: unknown) => (/\b[a-z]{0,3}\d{5,8}\b/i.exec(String(x || ''))?.[0] || '').toUpperCase();
+/** Does the name have nothing in it but these words, a batch's code and what such folders are usually called? */
+const onlyHas = (name: string, own: string[]) => nameWords(name.toUpperCase().replace(codeOf(name), ' ')).every((w) => own.includes(w) || /^(the|of|for|in|lsh|new|batch|class|folders?|trainees?|training|hires?)$/.test(w));
+
 const PICTURE = /^image\/(?!svg)/;
 const PAPER = /^application\/pdf$|google-apps\.document$|wordprocessingml\.document$|^application\/msword$/;
 
-export type ScreenshotStatus = { at: string; folder?: string; error?: string; people?: number; shown?: number; pictures?: number; no_folder?: string[]; no_requirements?: string[]; missing?: Record<string, string[]>; unnamed?: Record<string, number> };
+export type ScreenshotStatus = { at: string; folders?: string[]; error?: string; people?: number; shown?: number; pictures?: number; no_folder?: string[]; no_requirements?: string[]; missing?: Record<string, string[]>; unnamed?: Record<string, number> };
 
 /** Finds each trainee-in-training's test and setup pictures and saves which files they are (not the pictures themselves). */
 export async function syncScreenshots(store: Store): Promise<ScreenshotStatus> {
@@ -120,23 +126,40 @@ export async function syncScreenshots(store: Store): Promise<ScreenshotStatus> {
     const top = await r.json<File>();
     if (top.mimeType !== FOLDER) return done({ error: 'That link is a file, not a folder.' });
 
-    const people = (await store.db.prepare(`SELECT id, full_name FROM trainees WHERE ${ACTIVE} ORDER BY id`).all<Row>()).results;
-    // 1. Down from the linked folder to each trainee's own folder. Another person's folder is not opened.
-    const ownerOf = new Map<string, number>();
-    let level = [root];
-    for (let depth = 0; depth < 4 && level.length; depth++) {
+    const people = (await store.db.prepare(`SELECT id, full_name, (SELECT name || ' ' || COALESCE(external_portal_id, '') FROM cohorts c WHERE c.id = cohort_id) AS batch FROM trainees WHERE ${ACTIVE} ORDER BY id`).all<Row>()).results;
+    // 1. Each trainee's own folder: named after their batch and shared with the robot, wherever it is in Drive, or down
+    //    from the linked folder and the shared batch folders. Another person's folder is not opened.
+    const codes = [...new Set(people.map((t) => codeOf(t.batch)).filter(Boolean))].slice(0, 12);
+    const named = codes.length ? await list(`trashed = false and mimeType = '${FOLDER}' and (${codes.map((c) => `name contains '${c}'`).join(' or ')})`, token) : [];
+    const batches = named.filter((f) => f.id !== root && onlyHas(f.name, []));
+    const theirs = new Map<string, { who: number; name: string; right: boolean }>(); // right: the folder's name has the trainee's batch in it
+    const ownerIn = (f: File) => {
+      const same = people.filter((t) => isFor(f.name, String(t.full_name))), code = codeOf(f.name);
+      const who = same.find((t) => code && codeOf(t.batch) === code) || same[0];
+      return who && { who: Number(who.id), name: String(who.full_name), right: !!code && codeOf(who.batch) === code };
+    };
+    // (their other folders are named after them too: "B112526 - First Last - Typing Tests")
+    for (const f of named) { const own = ownerIn(f); if (own && (/trainee\s*folder/i.test(f.name) || onlyHas(f.name, nameWords(own.name)))) theirs.set(f.id, own); }
+    const allFound = () => people.every((t) => [...theirs.values()].some((x) => x.right && x.who === Number(t.id)));
+    let level = [root, ...batches.map((f) => f.id)];
+    const seen = new Set(level);
+    for (let depth = 0; depth < 4 && level.length && !allFound(); depth++) {
       const next: string[] = [];
       for (const f of await inside(d, level, ` and mimeType = '${FOLDER}'`)) {
-        const who = people.find((t) => isFor(f.name, String(t.full_name)));
-        if (who) ownerOf.set(f.id, Number(who.id));
-        else if (!/trainee\s*folder\s*[-–—]/i.test(f.name)) next.push(f.id);
+        const own = ownerIn(f);
+        if (own) theirs.set(f.id, own);
+        else if (!/trainee\s*folder\s*[-–—]/i.test(f.name) && !seen.has(f.id)) { seen.add(f.id); next.push(f.id); }
       }
       level = next.slice(0, 160);
     }
+    // someone who was in an earlier batch too: only the folder of the batch they are in now
+    const ownerOf = new Map([...theirs].filter(([, x]) => x.right || ![...theirs.values()].some((y) => y.who === x.who && y.right)).map(([id, x]) => [id, x.who]));
     // 2. Their Requirements folders, and the folders in those (never one named as an ID or another private paper).
     const reqs = new Map<string, { who: number; name: string }>();
     const parentOf = (f: File, of: Map<string, unknown>) => f.parents?.find((p) => of.has(p)) || '';
-    for (const f of await inside(d, [...ownerOf.keys()], ` and mimeType = '${FOLDER}'`)) if (/requirement/i.test(f.name)) reqs.set(f.id, { who: ownerOf.get(parentOf(f, ownerOf))!, name: '' });
+    // where folders can only be asked about one at a time, one question by name takes fewer calls (Cloudflare allows 50 a run)
+    const subs = await (d.several === false ? list(`trashed = false and mimeType = '${FOLDER}' and name contains 'Requirement'`, token) : inside(d, [...ownerOf.keys()], ` and mimeType = '${FOLDER}'`));
+    for (const f of subs) { const who = ownerOf.get(parentOf(f, ownerOf)); if (who && /requirement/i.test(f.name)) reqs.set(f.id, { who, name: '' }); }
     const found: (File & { who: number; full: string })[] = [];
     const deeper = new Map<string, { who: number; name: string }>();
     for (const f of await inside(d, [...reqs.keys()])) {
@@ -189,7 +212,7 @@ export async function syncScreenshots(store: Store): Promise<ScreenshotStatus> {
       if (not.length) missing[String(t.full_name)] = not;
     }
     return done({
-      folder: top.name, people: people.length, shown: new Set(pictures.map((k) => k.who)).size, pictures: pictures.length,
+      folders: [...new Set([top.name, ...batches.map((f) => f.name)])], people: people.length, shown: new Set(pictures.map((k) => k.who)).size, pictures: pictures.length,
       no_folder: names((id) => !hasFolder.has(id)), no_requirements: names((id) => hasFolder.has(id) && !hasReq.has(id)), missing, unnamed,
     });
   } catch (e: any) { return done({ error: `The Requirements folders could not be read: ${String(e?.message || e).slice(0, 200)}` }); }

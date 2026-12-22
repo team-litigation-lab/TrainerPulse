@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { RefreshCw, RotateCw, Save, ShieldCheck } from 'lucide-react';
 import { http, useStore } from '../store';
+import { five } from '../lib/scorecard';
 import { TeamAccess } from './Auth';
 import { Badge, Card, Empty } from '../components/ui';
 import { fmtStamp, relTime } from '../lib/util';
@@ -62,14 +63,14 @@ export default function Portal() {
             <label className="field"><span>Grace minutes before Late</span><input className="input" inputMode="numeric" value={dis.late_grace} onChange={(e) => setDis({ ...dis, late_grace: e.target.value })} /></label>
             <label className="field"><span>Did not come in after (HH:MM)</span><input className="input" value={dis.no_stamp_after} onChange={(e) => setDis({ ...dis, no_stamp_after: e.target.value })} /></label>
           </div>
-          <p className="small muted">Late is measured from each batch's shift: Foundational 8:00–5:00; other modules' hours are set in Attendance → Training Days.</p>
+          <p className="small muted">Late is measured from each batch's shift: 8:00–5:00 in Foundational, 8:00–12:00 from Litigation on. Change them in Attendance → Expected Hours, or for one batch in Training Days.</p>
           <div className="row"><button className="btn btn-primary" onClick={saveDiscord}><Save size={14} /> Save</button><button className="btn" onClick={readNow}><RefreshCw size={14} /> Read Now</button></div>
         </Card>
       </div>
 
       <Card title="General" icon={<ShieldCheck size={15} />} className="mb">
         <div className="row wrap" style={{ alignItems: 'flex-end' }}>
-          <label className="field"><span>Passing score (%)</span><input className="input" type="number" min={0} max={100} style={{ width: 120 }} value={gen.passing_threshold} onChange={(e) => setGen({ ...gen, passing_threshold: e.target.value })} /></label>
+          <label className="field"><span>Passing score (%), {five(Number(gen.passing_threshold) || 0)} out of 5</span><input className="input" type="number" min={0} max={100} style={{ width: 120 }} value={gen.passing_threshold} onChange={(e) => setGen({ ...gen, passing_threshold: e.target.value })} /></label>
           <label className="field"><span>Currency symbol</span><input className="input" maxLength={4} style={{ width: 120 }} value={gen.currency_symbol} onChange={(e) => setGen({ ...gen, currency_symbol: e.target.value })} /></label>
           <button className="btn btn-primary" onClick={() => s.saveSettings(gen, 'Saved')}><Save size={14} /> Save</button>
         </div>

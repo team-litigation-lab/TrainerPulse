@@ -1,19 +1,27 @@
 import type { DB, Row } from './metrics';
 import { addDays, parseDate, todayStr } from './util';
 
-/** The LSH training route, in order. Day counts are the defaults; each batch can override them. */
+/**
+ * The LSH training route, in order. Day counts are the defaults; each batch can override them.
+ * `course` is the training's course on the Portal, where its scores and the day a batch really starts come from.
+ * Litigation has none: it is still taught from the deck, so it follows Foundational and a trainer enters its score.
+ */
 export const ROUTE = [
-  // Expected hours (Eastern): Litigation 8:00–12:00, every other module 8:00–17:00. Expected Hours changes them for every batch, Training Days for one.
-  { key: 'foundational', name: 'Foundational', days: 16, from: '08:00', to: '17:00' },
-  { key: 'litigation', name: 'Litigation', days: 8, from: '08:00', to: '12:00' },
-  { key: 'medsum', name: 'Medsum and Demand', days: 5, from: '08:00', to: '17:00' },
-  { key: 'settlement', name: 'Settlement and Liens Specialist', days: 5, from: '08:00', to: '17:00' },
-  { key: 'casemgmt', name: 'Case Management', days: 5, from: '08:00', to: '17:00' },
-  { key: 'eapa', name: 'EA/PA', days: 10, from: '08:00', to: '17:00' },
+  // Expected hours (Eastern): Foundational 8:00–17:00, and 8:00–12:00 from Litigation on; later than that is overtime, for
+  // the Lead to approve. Expected Hours changes them for every batch, Training Days for one.
+  { key: 'foundational', name: 'Foundational', short: 'Foundational', course: 'ft', days: 16, from: '08:00', to: '17:00' },
+  { key: 'litigation', name: 'Litigation', short: 'Litigation', course: 'lit', days: 8, from: '08:00', to: '12:00' },
+  { key: 'medsum', name: 'Medsum and Demand', short: 'Medsum', course: 'md', days: 5, from: '08:00', to: '12:00' },
+  { key: 'settlement', name: 'Settlement and Liens Specialist', short: 'Settlement', course: 'cs', days: 5, from: '08:00', to: '12:00' },
+  { key: 'casemgmt', name: 'Case Management', short: 'Case Mgmt', course: 'cm', days: 5, from: '08:00', to: '12:00' },
+  { key: 'eapa', name: 'EA/PA', short: 'EA/PA', course: 'eapa', days: 10, from: '08:00', to: '12:00' },
 ] as const;
 export type StageKey = (typeof ROUTE)[number]['key'];
+/** Litigation's place among the course scores; it is not a course on the Portal. */
+export const LITIGATION = 'lit';
 
-export type Stage = { key: StageKey; name: string; days: string[]; start: string; end: string; custom: boolean; from: string; to: string };
+/** `by`: what set the first day. By hand (Training Days), by the Portal (the day the batch started the course) or by the plan. */
+export type Stage = { key: StageKey; name: string; short: string; course: string; days: string[]; start: string; end: string; by: 'hand' | 'portal' | 'plan'; from: string; to: string };
 type Overrides = Partial<Record<StageKey, { start?: string; days?: number; from?: string; to?: string }>>;
 
 /* ---------- US holidays + the department's moved / extra off days ---------- */
@@ -69,7 +77,7 @@ let HOURS: HourRules = {};
 export const setRules = (db: DB) => { OFF = offDaysOf(db); HOURS = hourRulesOf(db); };
 /** A training's expected hours before any change of the batch's own. */
 export const standardHours = (key: StageKey) => { const r = ROUTE.find((x) => x.key === key)!; return { from: HOURS[key]?.from || r.from, to: HOURS[key]?.to || r.to }; };
-const isWorkday = (d: string) => parseDate(d).getDay() % 6 !== 0 && !OFF.has(d);
+export const isWorkday = (d: string) => parseDate(d).getDay() % 6 !== 0 && !OFF.has(d);
 const nextWeekday = (d: string) => { let x = d; while (!isWorkday(x)) x = addDays(x, 1); return x; };
 /** Off days that fall inside a stage's span (for the column header note). */
 export const offDaysBetween = (a: string, b: string) => [...OFF].filter(([d]) => d > a && d < b && parseDate(d).getDay() % 6 !== 0);
@@ -78,19 +86,38 @@ export function overridesOf(c: Row | undefined): Overrides {
   try { return c?.schedule ? JSON.parse(c.schedule) : {}; } catch { return {}; }
 }
 
-/** A batch's training calendar: each stage runs N weekdays, starting the weekday after the previous one ends. */
+/** The days a batch started its courses on the Portal, by training (cohorts.tracks, kept by worker/services/tracks.ts). */
+export function tracksOf(c: Row | undefined): Partial<Record<StageKey, string>> {
+  try { return (c?.tracks && JSON.parse(c.tracks)) || {}; } catch { return {}; }
+}
+
+/**
+ * A batch's training calendar: each stage runs N weekdays, starting the weekday after the previous one ends. A start
+ * that is known ends the trainings before it: one set by hand, which always stays, or else the day the batch started
+ * the course on the Portal; when that is later than planned, the training before it ran until then.
+ */
 export function scheduleOf(c: Row | undefined): Stage[] {
   if (!c?.start_date) return [];
-  const ov = overridesOf(c);
+  const ov = overridesOf(c), tracks = tracksOf(c);
   const out: Stage[] = [];
+  const keep = (s: Stage, days: string[]) => { s.days = days; s.start = days[0] || ''; s.end = days[days.length - 1] || ''; };
   let cursor = nextWeekday(c.start_date);
   for (const r of ROUTE) {
     const o = ov[r.key] || {};
     const n = Math.max(0, Math.min(60, Number(o.days ?? r.days) || 0));
-    let d = nextWeekday(o.start || cursor);
+    const prev = out.filter((x) => x.days.length).pop();
+    const seen = n && prev && !o.start && String(tracks[r.key] || '') > prev.start ? nextWeekday(tracks[r.key]!) : '';
+    if (seen && prev && ov[prev.key]?.days === undefined) {
+      const more = [...prev.days];
+      for (let d = nextWeekday(addDays(prev.end, 1)); d < seen; d = nextWeekday(addDays(d, 1))) more.push(d);
+      keep(prev, more);
+    }
+    const known = !n ? '' : o.start ? nextWeekday(o.start) : seen;
+    if (known) for (const x of out) if (x.by === 'plan' || x.start < known) keep(x, x.days.filter((d) => d < known));
+    let d = known || nextWeekday(o.start || cursor);
     const days: string[] = [];
     for (let i = 0; i < n; i++) { days.push(d); d = nextWeekday(addDays(d, 1)); }
-    out.push({ key: r.key, name: r.name, days, start: days[0] || '', end: days[days.length - 1] || '', custom: !!(o.start || o.days !== undefined), from: o.from ?? standardHours(r.key).from, to: o.to ?? standardHours(r.key).to });
+    out.push({ key: r.key, name: r.name, short: r.short, course: r.course, days, start: days[0] || '', end: days[days.length - 1] || '', by: o.start ? 'hand' : seen ? 'portal' : 'plan', from: o.from ?? standardHours(r.key).from, to: o.to ?? standardHours(r.key).to });
     if (days.length) cursor = d;
   }
   return out;

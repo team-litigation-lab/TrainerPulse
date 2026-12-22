@@ -259,7 +259,7 @@ function BatchBlock({ c, open, folds, toggle, setFold, onSchedule, onAdd }: { c:
 }
 
 /** Per-batch training calendar: start date plus each training's start and length. */
-function ScheduleEditor({ c, onClose }: { c: Row; onClose: () => void }) {
+export function ScheduleEditor({ c, onClose }: { c: Row; onClose: () => void }) {
   const s = useStore();
   const [start, setStart] = useState<string>(c.start_date || todayStr());
   const [ov, setOv] = useState(overridesOf(c));
@@ -282,10 +282,11 @@ function ScheduleEditor({ c, onClose }: { c: Row; onClose: () => void }) {
       <button className="btn btn-primary" onClick={save}>Save Training Days</button>
     </>}>
       <div className="modal-body">
-      <p className="small muted">Each training starts the next working day after the one before it; US holidays and off days are skipped. Set a start date only to move a training. Expected hours decide who is late and what is overtime: a change here is for this batch only; for every batch, use Expected Hours.</p>
-      <label className="field"><span>Batch Start Date</span><input type="date" value={start} onChange={(e) => setStart(e.target.value)} /></label>
-      <table className="table">
-        <thead><tr><th>Training</th><th>Starts</th><th className="num">Days</th><th>Expected Hours</th><th>Runs</th></tr></thead>
+      <p className="small muted" style={{ marginBottom: 12 }}>Each training starts the working day after the one before it, or on the day most of the batch starts its course on the Portal. A start date set here stays, and ends the training before it. The expected hours decide who is late and what is overtime. Changes here are for this batch only; for every batch, use Expected Hours.</p>
+      <label className="field mb" style={{ maxWidth: 220 }}><span>Batch Start Date</span><input type="date" className="input" value={start} onChange={(e) => setStart(e.target.value)} /></label>
+      <div className="table-wrap">
+      <table className="table ot-hours plan-days">
+        <thead><tr><th>Training</th><th>Starts</th><th>Days</th><th>Expected Hours</th><th>Runs</th></tr></thead>
         <tbody>
           {ROUTE.map((r, i) => {
             const p = preview[i];
@@ -294,19 +295,20 @@ function ScheduleEditor({ c, onClose }: { c: Row; onClose: () => void }) {
             return (
               <tr key={r.key}>
                 <td><b>{r.name}</b></td>
-                <td><input type="date" value={o.start || ''} placeholder={p?.start} onChange={(e) => set(r.key, { start: e.target.value || undefined })} /> {!o.start && <span className="tiny muted">auto</span>}</td>
-                <td className="num"><input type="number" min={0} max={60} style={{ width: 70 }} value={o.days ?? r.days} onChange={(e) => set(r.key, { days: e.target.value === '' || Number(e.target.value) === r.days ? undefined : Number(e.target.value) })} /></td>
+                <td><input type="date" className="input sm" value={o.start || ''} aria-label={`${r.name} first day`} onChange={(e) => set(r.key, { start: e.target.value || undefined })} />{!o.start && <div className="tiny muted">{p?.by === 'portal' ? 'from the Portal' : 'auto'}</div>}</td>
+                <td><input type="number" className="input sm" min={0} max={60} value={o.days ?? r.days} aria-label={`${r.name} days`} onChange={(e) => set(r.key, { days: e.target.value === '' || Number(e.target.value) === r.days ? undefined : Number(e.target.value) })} /></td>
                 <td className="nowrap">
-                  <input type="time" value={o.from ?? std.from} onChange={(e) => set(r.key, { from: e.target.value === std.from ? undefined : e.target.value })} aria-label={`${r.name} start`} />
+                  <input type="time" className="input sm" value={o.from ?? std.from} onChange={(e) => set(r.key, { from: e.target.value === std.from ? undefined : e.target.value })} aria-label={`${r.name} start`} />
                   {' – '}
-                  <input type="time" value={o.to ?? std.to} onChange={(e) => set(r.key, { to: e.target.value === std.to ? undefined : e.target.value })} aria-label={`${r.name} end`} />
+                  <input type="time" className="input sm" value={o.to ?? std.to} onChange={(e) => set(r.key, { to: e.target.value === std.to ? undefined : e.target.value })} aria-label={`${r.name} end`} />
                 </td>
-                <td className="small">{p?.days.length ? `${fmtFull(p.start)} – ${fmtFull(p.end)}` : <span className="faint">Skipped</span>}</td>
+                <td className="small nowrap">{p?.days.length ? <>{fmtDate(p.start)} – {fmtDate(p.end)}{p.days.length !== Number(o.days ?? r.days) && <div className="tiny muted">{p.days.length} day{p.days.length === 1 ? '' : 's'}</div>}</> : <span className="faint">Skipped</span>}</td>
               </tr>
             );
           })}
         </tbody>
       </table>
+      </div>
       </div>
     </Modal>
   );

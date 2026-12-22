@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, DownloadCloud, Eraser, ExternalLink, Pencil, Plus, UserPlus } from 'lucide-react';
 import { AddTrainees } from '../components/AddTrainees';
 import { TraineeProfile } from '../components/TraineeProfile';
@@ -7,8 +7,12 @@ import { ABSENCE_CODE, fmtClock } from '../lib/attendance';
 import { StatusPicker } from './AttendanceDiscord';
 import { DayHours, ExtensionModal } from '../components/Overtime';
 import { decisionOf, fmtSpan, overtimeOf } from '../lib/overtime';
+import { Five, ScoreModal } from '../components/ScoreModal';
 import { Badge, Empty, Modal, Progress, Seg } from '../components/ui';
-import { attendanceRate, openPlans, planProgress, threshold, trainerName, type Row } from '../lib/metrics';
+import { attendanceRate, openPlans, planProgress, trainerName, type Row } from '../lib/metrics';
+import { LITIGATION, scheduleOf, setRules, type Stage } from '../lib/program';
+import { batchTone } from '../lib/trainingDays';
+import { five, progressOf, scoreOf, stampsOf, totalOf, TRAININGS, type Training } from '../lib/scorecard';
 import { addDays, fmtDate, fmtFull, pct, startOfWeek, todayStr } from '../lib/util';
 
 const NEXT: Record<string, string> = { '': 'Present', Present: 'Late', Late: 'Absent', Absent: 'Excused', Excused: 'Present' };
@@ -192,15 +196,25 @@ export function Avatar({ id }: { id: number }) {
 }
 const lcNotes = (p?: Row) => { try { return (JSON.parse(p?.sections || '{}')['Learning Curve Results'] || []).map((x: Row) => `${x.label}: ${x.value}`).join('\n'); } catch { return ''; } };
 
-const COURSES = [
-  { id: 'ft', name: 'Foundational', short: 'Foundational', core: true },
-  { id: 'md', name: 'Medsum & Demand', short: 'Medsum', core: true },
-  { id: 'cs', name: 'Settlement & Liens', short: 'Settlement', core: true },
-  { id: 'cm', name: 'Case Management', short: 'Case Mgmt', core: true },
-  { id: 'eapa', name: 'EA / PA', short: 'EA/PA', core: true },
-  { id: 'pd', name: 'PD Claims', short: 'PD Claims', core: false },
-  { id: 'ln', name: 'Lien Negotiator', short: 'Lien Neg.', core: false },
-];
+/**
+ * One training's score for a trainee. The Portal's score is only shown; any other can be entered here. Without a score it
+ * says how far they are: a time stamp on the training's days means they are going through it.
+ */
+function ScoreCell({ trainee, training, stages, stamps, done, onEnter }: { trainee: Row; training: Training; stages: Stage[]; stamps?: Set<string>; done: boolean; onEnter: () => void }) {
+  const { db } = useStore();
+  const x = scoreOf(db, trainee.id, training.id);
+  if (x?.from === 'portal') {
+    const parts = [['Knowledge Checks', x.row.kc], ['Practice', x.row.practice], ['Surprise Tasks', x.row.task], ['Role-plays', x.row.roleplay]].filter(([, v]) => v !== null && v !== undefined).map(([k, v]) => `${k} ${five(v)}`);
+    return <td className="num" title={`${training.name}, out of 5: ${parts.join(' · ')} · ${x.row.done}/${x.row.total} done`}><Five percent={x.percent} /></td>;
+  }
+  const at = progressOf(stages, stamps, training.id, todayStr());
+  const when = at ? `${fmtDate(at.stage.start)} – ${fmtDate(at.stage.end)}` : '';
+  const [show, says] = x ? [<Five percent={x.percent} />, `entered${x.row.hand_by ? ` by ${trainerName(db, x.row.hand_by)}` : ''}. Click to change it.`]
+    : at?.stamped && at.day ? [<Badge t="info">Day {at.day} of {at.stage.days.length}</Badge>, `${when}, going on now. Click to enter the score.`]
+    : at?.stamped && at.over && !done ? [<span className="add-score">Add Score</span>, `${when}, no score yet. Click to enter it.`]
+    : [<span className="faint">—</span>, at ? (at.over ? `${when}, no time stamps` : at.day ? `${when}, no time stamp yet` : `starts ${fmtDate(at.stage.start)}`) : 'not started'];
+  return <td className="num" onClick={(e) => e.stopPropagation()}><button className="score-btn" onClick={onEnter} title={`${training.name}: ${says}`}>{show}</button></td>;
+}
 
 export default function Trainees() {
   const s = useStore();
@@ -209,26 +223,25 @@ export default function Trainees() {
   const [scope, setScope] = useState<'All' | 'In Training'>('All');
   const [anchor, setAnchor] = useState(todayStr());
   const [adding, setAdding] = useState(false);
-  const th = threshold(db);
   const today = todayStr();
   const weekStart = startOfWeek(anchor);
   const days = [...Array(10)].map((_, i) => addDays(weekStart, i - 7 + (i >= 5 ? 2 : 0))); // previous + current work week
   const cohorts = db.cohorts.filter((c) => filters.cohortId === 'all' || c.id === filters.cohortId).sort((a, b) => (b.start_date || '').localeCompare(a.start_date || ''));
-  const score = (v: number | null, suffix = '%') => (v === null || v === undefined ? <span className="faint">—</span> : <span style={suffix === '%' && v < th ? { color: 'var(--bad)', fontWeight: 600 } : undefined}>{v}{suffix}</span>);
-  // Total Scorecard: each training's score from the Training Portal courses (synced with the Portal), and their average.
-  const scores = (db.course_scores || []) as Row[];
-  const courses = COURSES.filter((c) => c.core || scores.some((x) => x.course === c.id && x.score !== null));
-  const scoreOf = (traineeId: number, course: string) => scores.find((x) => x.trainee_id === traineeId && x.course === course);
-  const totalOf = (traineeId: number) => { const v = scores.filter((x) => x.trainee_id === traineeId && x.score !== null && x.score !== undefined).map((x) => Number(x.score)); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null; };
+  // Total Scorecard, out of 5: each training's score from its course on the Portal, or entered here, and their average.
+  setRules(db);
+  const trainings = TRAININGS.filter((c) => !c.extra || db.trainees.some((t) => scoreOf(db, t.id, c.id)));
+  const stamps = useMemo(() => stampsOf(db), [db.attendance_records]);
+  const [scoring, setScoring] = useState<{ trainee: Row; training: Training } | null>(null);
   // Learning Curve: the snapshot saved from the profile sheet (refreshed every sync and whenever a profile opens).
   const profiles = new Map(((db.trainee_profiles || []) as Row[]).map((p) => [p.trainee_id, p]));
   const [profileOf, setProfileOf] = useState<Row | null>(null);
-  const cols = view === 'Performance' ? 9 + courses.length : days.length + 3;
+  const cols = view === 'Performance' ? 7 + trainings.length : days.length + 3;
 
   return (
     <>
       {profileOf && <TraineeProfile trainee={profileOf} onClose={() => setProfileOf(null)} />}
       {adding && <AddTrainees onClose={() => setAdding(false)} />}
+      {scoring && <ScoreModal {...scoring} onClose={() => setScoring(null)} />}
       <div className="page-head">
         <div>
           <div className="eyebrow">Trainees</div>
@@ -255,11 +268,11 @@ export default function Trainees() {
 
       <div className="card flush">
         <div className="table-wrap">
-          <table className="table">
+          <table className={`table ${view === 'Performance' ? 'tracker' : ''}`}>
             <thead>
               {view === 'Performance' ? (
                 <tr>
-                  <th>Trainee</th><th>Today</th><th className="num">Attendance</th><th title="Learning Curve Results from the Trainee Profile sheet: click for the full profile">Learning Curve</th>{courses.map((c) => <th key={c.id} className="num" title={`${c.name}: average of Knowledge Checks, Practice, Surprise Tasks and Role-plays (Training Portal)`}>{c.short}</th>)}<th className="num" title="Total scorecard: average of every training's score">Total</th><th>Action Plan</th><th>Deployment</th><th>Status</th><th />
+                  <th>Trainee</th><th title="Learning Curve Results from the Trainee Profile sheet: click for the full profile">Learning Curve</th>{trainings.map((c) => <th key={c.id} className="num" title={c.id === LITIGATION ? 'Litigation, out of 5: entered by a trainer, as it is not on the Portal yet' : `${c.name}, out of 5: average of Knowledge Checks, Practice, Surprise Tasks and Role-plays (Training Portal)`}>{c.short}</th>)}<th className="num" title="Total scorecard, out of 5: average of every training's score">Total</th><th>Action Plan</th><th>Deployment</th><th>Status</th><th />
                 </tr>
               ) : (
                 <tr>
@@ -273,14 +286,15 @@ export default function Trainees() {
               {cohorts.length === 0 && <tr><td colSpan={cols}><Empty action={<button className="btn" onClick={() => s.openForm('cohort')}>New Batch</button>}>No cohorts yet.</Empty></td></tr>}
               {cohorts.map((c) => {
                 const list = db.trainees.filter((t) => t.cohort_id === c.id && (scope === 'All' || t.deployment_status === 'In Training'));
+                const stages = scheduleOf(c);
                 return [
-                  <tr key={`c${c.id}`} className="group">
+                  <tr key={`c${c.id}`} className={`group ${batchTone(c)}`}>
                     <td colSpan={cols}>
                       <span className="row between">
                         <span className="row wrap">
                           {c.name} <Badge>{c.status}</Badge>
-                          {c.external_portal_id && <Badge outline title="Portal cohort ID">{c.external_portal_id}</Badge>}
-                          <span className="small muted" style={{ fontWeight: 400 }}>Lead: {trainerName(db, c.lead_trainer_id)} · {list.length} trainee{list.length === 1 ? '' : 's'}</span>
+                          {c.external_portal_id && c.external_portal_id !== c.name && <Badge outline title="Portal cohort ID">{c.external_portal_id}</Badge>}
+                          <span className="small">Lead: {trainerName(db, c.lead_trainer_id)} · {list.length} trainee{list.length === 1 ? '' : 's'}</span>
                         </span>
                         <button className="icon-btn" title="Edit cohort" onClick={() => s.openForm('cohort', c)}><Pencil size={13} /></button>
                       </span>
@@ -305,16 +319,11 @@ export default function Trainees() {
                     return view === 'Performance' ? (
                       <tr key={t.id} className="click" onClick={() => s.openTrainee(t.id)}>
                         {name}
-                        <td>{t.deployment_status === 'In Training' ? <AttCell traineeId={t.id} date={today} /> : <span className="faint">—</span>}</td>
-                        {rateCell}
                         <td onClick={(e) => { if (t.deployment_status === 'In Training') { e.stopPropagation(); setProfileOf(t); } }} title={t.deployment_status === 'In Training' ? lcNotes(profiles.get(t.id)) || 'Open the Trainee Profile' : 'Only trainees in training have a profile'}>
                           {t.deployment_status === 'In Training' && profiles.get(t.id)?.learning_curve ? <span className={`lc-pill ${lcTone(String(profiles.get(t.id)!.learning_curve))}`}>{profiles.get(t.id)!.learning_curve}</span> : <span className="faint">—</span>}
                         </td>
-                        {courses.map((c) => { const x = scoreOf(t.id, c.id); return (
-                          <td key={c.id} className="num" title={x ? `${c.name}: ${[['Knowledge Checks', x.kc], ['Practice', x.practice], ['Surprise Tasks', x.task], ['Role-plays', x.roleplay]].filter(([, v]) => v !== null && v !== undefined).map(([k, v]) => `${k} ${v}%`).join(' · ') || 'no scores yet'} · ${x.done}/${x.total} done` : `${c.name}: not started`}>
-                            {x && x.score !== null && x.score !== undefined ? score(Math.round(x.score)) : <span className="faint">—</span>}
-                          </td>); })}
-                        <td className="num strong">{(() => { const v = totalOf(t.id); return v === null ? <span className="faint">—</span> : score(v); })()}</td>
+                        {trainings.map((x) => <ScoreCell key={x.id} trainee={t} training={x} stages={stages} stamps={stamps.get(t.id)} done={c.status === 'Completed'} onEnter={() => setScoring({ trainee: t, training: x })} />)}
+                        <td className="num strong">{(() => { const v = totalOf(db, t.id); return v === null ? <span className="faint">—</span> : <Five percent={v} />; })()}</td>
                         <td style={{ minWidth: 150 }}>
                           {plan ? (
                             <div onClick={(e) => { e.stopPropagation(); s.openPlan(plan.id); }} title={plan.title}>

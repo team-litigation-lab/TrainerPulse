@@ -122,7 +122,6 @@ table.table { width: 100%; border-collapse: collapse; font-size: 16.5px; }
 .table tbody tr.click:hover { background: var(--surface-2); }
 .table .num { text-align: right; font-variant-numeric: tabular-nums; }
 .table tfoot td { font-weight: 700; background: var(--surface-2); }
-.table .group td { background: var(--surface-2); font-weight: 700; padding: 7px 12px; }
 
 .progress { height: 6px; border-radius: 999px; background: var(--surface-3); overflow: hidden; min-width: 60px; flex: 1; }
 .progress > div { height: 100%; background: var(--accent); border-radius: 999px; }
@@ -200,7 +199,7 @@ table.table { width: 100%; border-collapse: collapse; font-size: 16.5px; }
 .cal-grid { display: grid; min-width: 720px; }
 .cal-head { position: sticky; top: 0; z-index: 3; background: var(--surface); border-bottom: 1px solid var(--border); padding: 8px; text-align: center; font-weight: 700; font-size: 16px; }
 .cal-head.today { color: var(--accent-text); }
-.cal-time { font-size: 14px; color: var(--text-3); text-align: right; padding: 0 6px; height: 48px; transform: translateY(-7px); }
+.cal-time { font-size: 14px; color: var(--text-3); text-align: right; padding: 0 6px; height: 48px; transform: translateY(-7px); white-space: nowrap; }
 .cal-day { position: relative; border-left: 1px solid var(--border); }
 .cal-slot { height: 48px; border-bottom: 1px solid var(--border); }
 .cal-slot:hover, .cal-slot.over, .cal-mcell.over { background: var(--accent-soft); }
@@ -728,6 +727,10 @@ table.table { font-size: 17.5px; }
 .ot-row .ot-out { white-space: nowrap; }
 @media (max-width: 760px) { .ot-row { grid-template-columns: 1fr; } .ot-list { max-height: 46vh; } }
 .ot-hours th, .ot-hours td { padding: 8px 10px; }
+.modal:has(.plan-days) { max-width: 940px; }
+.plan-days input[type=time] { width: 134px; }
+.plan-days input[type=number] { width: 66px; }
+.modal-body .plan-days input[type=date] { font-size: 16.5px; padding: 4px 8px; }
 .ot-panel { border-left: 4px solid var(--bad); }
 .ot-who { font-weight: 400; gap: 8px; cursor: pointer; }
 .legend-row .att-t { min-width: 34px; text-align: center; font-size: 12px; }
@@ -1026,9 +1029,25 @@ table.table { font-size: 17.5px; }
 .coach-tips { margin: 0; padding-left: 18px; display: grid; gap: 5px; }
 .tp-avatar { width: 28px; height: 28px; border-radius: 50%; object-fit: cover; flex: none; }
 
-/* ---- Trainee Profiles page (Profiles.tsx): a gold line under each batch, a navy band with each trainee's name that folds the profile ---- */
-.pf-batch { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 14px; margin: 30px 0 16px; padding-bottom: 8px; border-bottom: 4px solid var(--gold-500); font-size: 26px; }
-.pf-batch small { font-size: 16px; font-weight: 700; color: var(--text-2); }
+/* ---- Trainee Profiles page (Profiles.tsx): each batch in a box of its own color, and in it a band with each trainee's name; both fold ---- */
+.pf-group { margin: 22px 0 30px; border: 2px solid var(--b); border-radius: 14px; background: color-mix(in srgb, var(--b) var(--batch-tint), var(--canvas)); overflow: hidden; }
+.pf-batch { position: relative; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 16px; margin: 0; padding: 12px 18px 12px 14px; background: var(--b); color: #fff; font-size: 27px; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+.pf-batch button { display: inline-flex; align-items: center; gap: 8px; padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; }
+.pf-batch button::after { content: ''; position: absolute; inset: 0; } /* the whole band folds the batch */
+.pf-batch .fold-chev { flex: none; margin: 0; color: #fff; }
+.pf-batch button[aria-expanded=true] .fold-chev { transform: rotate(90deg); }
+.pf-batch small { font-size: 17px; font-weight: 700; color: #fff; text-transform: none; }
+.pf-batch .pf-count { margin-left: auto; }
+.pf-list { padding: 14px 14px 0; }
+.pf-list > .mb { margin-bottom: 14px; }
+@media (max-width: 760px) {
+  .pf-list { padding: 8px 8px 0; }
+  .pf-list > .mb { margin-bottom: 8px; }
+  .pf-list .pf-band { padding-left: 8px; padding-right: 8px; }
+  .pf-list .pf-band .row { flex-wrap: wrap; margin-left: 0; }
+  .pf-list .pf-band .lc-pill { white-space: normal; }
+  .pf-batch .pf-count { margin-left: 0; }
+}
 .profile-card { overflow: hidden; border: 2px solid var(--band); }
 .pf-band { position: relative; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 11px 14px 11px 12px; background: var(--band); color: #fff; border-left: 6px solid var(--gold-500); print-color-adjust: exact; -webkit-print-color-adjust: exact; } /* printed on its band too, or the white name would come out pale on paper */
 .pf-band h3 { min-width: 0; margin-right: 4px; font-size: 22px; text-transform: none; }
@@ -1051,3 +1070,41 @@ table.table { font-size: 17.5px; }
 .crawl-pill.fail { color: var(--bad); background: var(--bad-bg); }
 .crawl-list { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; display: grid; gap: 3px; }
 .crawl-list li.fail { color: var(--bad); font-weight: 600; }
+
+/* ---- Trainee Tracker (Trainees.tsx): each batch on its own band above its trainees, and scores out of 5 ---- */
+.table tbody tr.group td, .table tbody tr.group:hover td { background: var(--b, var(--band)); color: #fff; font-size: 19px; font-weight: 800; padding: 10px 14px 10px 20px; box-shadow: inset 6px 0 0 var(--gold-500); border-bottom: 0; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+.table tr.group .badge.outline { color: #fff; border-color: rgba(255, 255, 255, .6); }
+.table tr.group .icon-btn { color: #fff; }
+.table tr.group .icon-btn:hover { background: rgba(255, 255, 255, .2); }
+.tracker th, .tracker tbody tr:not(.group) td { padding-left: 11px; padding-right: 11px; }
+.tracker th { letter-spacing: .05em; }
+.tracker tbody tr:not(.group) td:first-child .strong { white-space: nowrap; }
+.score { font-weight: 800; white-space: nowrap; }
+.score small { margin-left: 1px; font-size: .78em; font-weight: 700; color: var(--text-3); }
+.score.low, .score.low small { color: var(--bad); }
+.score-btn { padding: 2px 4px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; font-variant-numeric: inherit; white-space: nowrap; }
+.score-btn:hover { background: var(--accent-soft); }
+.add-score { font-size: 14.5px; font-weight: 800; color: var(--accent-text); text-decoration: underline dotted; text-underline-offset: 3px; }
+.score-read { margin: 10px 0; font-size: 26px; }
+.score-read .bad-text, .score-read .faint { font-size: 16px; }
+
+/* ---- Training days on the calendar (Operations.tsx): one color per batch, its name on a solid band, white on it at least 4.6:1 ---- */
+.batch-1 { --b: var(--batch-1); --b-bg: var(--batch-1-bg); }
+.batch-2 { --b: var(--batch-2); --b-bg: var(--batch-2-bg); }
+.batch-3 { --b: var(--batch-3); --b-bg: var(--batch-3-bg); }
+.cal-tr { position: absolute; z-index: 2; display: flex; flex-direction: column; gap: 2px; padding: 0 5px 5px 6px; overflow: hidden; border: 1.5px solid var(--b); border-radius: 7px; background: var(--b-bg); color: var(--text); font: inherit; font-size: 14px; font-weight: 600; line-height: 1.3; text-align: left; cursor: pointer; }
+.cal-tr:hover { box-shadow: 0 0 0 2px var(--b); }
+.cal-tr > * { flex: none; overflow-wrap: break-word; hyphens: auto; }
+.cal-tr-band { margin: 0 -5px 4px -6px; padding: 3px 6px; background: var(--b); color: #fff; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cal-tr-name { font-weight: 800; }
+.cal-tr-in { margin-top: 2px; font-weight: 800; color: var(--good); }
+.cal-tr-in.some { color: var(--warn); }
+.cal-tr-in.none { color: var(--bad); }
+.cal-chip.tr { display: block; width: 100%; padding: 2px 6px 3px; border: 0; border-left: 4px solid var(--b); background: var(--b-bg); color: var(--text); font-family: inherit; font-weight: 600; line-height: 1.3; text-align: left; cursor: pointer; }
+.cal-chip.tr:hover { box-shadow: 0 0 0 1.5px var(--b); }
+.cal-chip.tr > * { display: block; overflow: hidden; text-overflow: ellipsis; }
+.cal-off { display: block; font-size: 13px; font-weight: 700; line-height: 1.25; color: var(--gold-ink); }
+.cal-day.off, .cal-mcell.off { background: var(--gold-50); }
+.dot.of-batch { background: var(--b); }
+.day-head { margin: 0 0 12px; line-height: 1.6; }
+.day-why { margin: 12px 0 0; }

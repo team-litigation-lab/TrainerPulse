@@ -72,6 +72,12 @@
   --k-meeting: #475569; --k-meeting-bg: #eef1f5;
   --k-other: #64748b; --k-other-bg: #f1f3f6;
 
+  /* one color per batch (tracker, profiles, calendar), told apart by color-blind readers too; the band goes under white text */
+  --batch-1: #2563c9; --batch-1-bg: #e8f0fc;
+  --batch-2: #b4520a; --batch-2-bg: #fdf0e5;
+  --batch-3: #a02f8f; --batch-3-bg: #f9eaf6;
+  --batch-tint: 9%; /* of the batch's color, behind its profiles */
+
   /* Pulse Update font colors (ROYGBIV) */
   --tc-red: #c62828; --tc-orange: #c2410c; --tc-yellow: #a16207; --tc-green: #2e7d32; --tc-blue: #1565c0; --tc-indigo: #3949ab; --tc-violet: #8e24aa;
 
@@ -100,7 +106,7 @@
     --ink: #e9eef8; --ink-2: #b8c2d6; --ink-3: #94a0ba; --text-off: #8290ad; --eyebrow: #e8b54a;
 
     --brand: #93b6fb; --brand-strong: #dce7fd; --accent-text: #a9c4fb; --accent-soft: #1d2b4e;
-    --accent: #4271d6; --head: #1f3566; --band: #2e5dc0; --primary: #2a57b8; --primary-hover: #3060c4;
+    --accent: #4271d6; --head: #1f3566; --band: #52648a; --primary: #2a57b8; --primary-hover: #3060c4;
     --focus: rgba(147, 182, 251, .28);
 
     --gold-50: #2b2718; --gold-100: #33290f; --gold-edge: #6b5423; --gold-ink: #f5d48c;
@@ -134,6 +140,11 @@
     --k-orientation: #f0c060; --k-orientation-bg: #392d10;
     --k-meeting: #b3bfd2; --k-meeting-bg: #262f42;
     --k-other: #a9b5ca; --k-other-bg: #222b3d;
+
+    --batch-1: #3572d8; --batch-1-bg: #15264a;
+    --batch-2: #b3590f; --batch-2-bg: #362313;
+    --batch-3: #b04a9f; --batch-3-bg: #341c32;
+    --batch-tint: 0%;
 
     --tc-red: #ff7b7b; --tc-orange: #ffa45c; --tc-yellow: #ffd84d; --tc-green: #6fd17a; --tc-blue: #6cb6ff; --tc-indigo: #a5b0ff; --tc-violet: #d79bf0;
 
