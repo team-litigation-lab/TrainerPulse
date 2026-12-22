@@ -9,7 +9,7 @@ import { downloadCsv, fmtDate, relTime, todayStr } from '../lib/util';
 const cash = (n: number, sym: string) => `${sym}${(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const hrs = (n: number) => `${(n || 0).toLocaleString('en-US', { maximumFractionDigits: 1 })} h`;
 
-/** Admin only: the training hourly rate and unpaid break, saved with the Lead PIN. */
+/** Admin only: the training hourly rate and unpaid break, confirmed with a Lead's own password (the team password on an admin device). */
 export function RateModal({ onClose }: { onClose: () => void }) {
   const s = useStore();
   const st = s.db.settings;
@@ -27,13 +27,13 @@ export function RateModal({ onClose }: { onClose: () => void }) {
   return (
     <Modal title="Training Rate" onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn btn-primary" onClick={save} disabled={busy || !rate || !pin}><Lock size={14} /> {busy ? 'Saving…' : 'Save Rate'}</button></>}>
       <div className="modal-body">
-        <p style={{ marginTop: 0 }}>Salary to date = paid hours (Time In to Time Out from the Discord sheet) × this rate. Only an admin with the Lead PIN can change it.</p>
+        <p style={{ marginTop: 0 }}>Salary to date = paid hours (Time In to Time Out from the Discord sheet) × this rate. Only a Lead (or an admin device) can change it.</p>
         <div className="grid g2">
           <label className="field"><span>Hourly rate ({st.currency_symbol || '$'})</span><input className="input" inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} placeholder="e.g. 5.50" /></label>
           <label className="field"><span>Unpaid break per day (minutes)</span><input className="input" inputMode="numeric" value={brk} onChange={(e) => setBrk(e.target.value)} /></label>
         </div>
         <p className="small muted">The break is taken off days longer than 5 hours. Set 0 if breaks are paid.</p>
-        <label className="field"><span>Lead PIN</span><input className="input" type="password" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value)} /></label>
+        <label className="field"><span>{s.db.signed_in_as ? 'Your password (Leads only)' : 'Team password'}</span><input className="input" type="password" value={pin} onChange={(e) => setPin(e.target.value)} /></label>
         {err && <div style={{ color: 'var(--bad)', fontWeight: 700 }}>{err}</div>}
       </div>
     </Modal>

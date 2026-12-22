@@ -50,7 +50,7 @@ export default function Profiles() {
           <div className="mt">
             <label className="small muted">Google Sheet link</label>
             <input className="input" placeholder="https://docs.google.com/spreadsheets/d/…" value={draft} onChange={(e) => setDraft(e.target.value)} />
-            {!lead && <><label className="small muted mt">Lead PIN</label><input className="input" type="password" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value)} style={{ maxWidth: 200 }} /></>}
+            {!lead && <><label className="small muted mt">{db.signed_in_as ? 'Only a Lead can link the sheet. Your password' : 'Team password'}</label><input className="input" type="password" value={pin} onChange={(e) => setPin(e.target.value)} style={{ maxWidth: 200 }} /></>}
             <p className="small muted">Share the sheet as <b>Anyone with the link can view</b>. One row per trainee with their full name; columns named after the sections (for example "Learning Curve Score", "Personality Type", "Previous Job", "Competencies", "Red Flags", "Needs Improvement"), or one tab per section.</p>
             <div className="row">
               <button className="btn btn-primary btn-sm" disabled={busy || !draft.trim()} onClick={() => save(draft.trim())}>Save Link</button>

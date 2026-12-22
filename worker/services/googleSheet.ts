@@ -179,9 +179,22 @@ export async function openSheet(settings: Record<string, string>, sheetId?: stri
  * each tab's headers, so a trainer can see what the sheet says about a day. Rows with no date cell are listed
  * separately (a tab may hold the date in its title or header).
  */
-export async function lookupSheet(store: Store, name: string, date: string): Promise<Row> {
+export async function lookupSheet(store: Store, name: string, date: string, all = false): Promise<Row> {
   const settings = await store.getSettings();
-  const { tabs, read } = await openSheet(settings);
+  // For today, read the time stamps tab again first and save it, so a late log-in shows at once.
+  let refreshed: Row | null = null;
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: settings.attendance_tz || 'America/New_York' }).format(new Date());
+  if (date === today && !all) {
+    try { const r = await readSheet(store, true); refreshed = { saved: r.saved ?? 0, tab: r.tab || settings.timesheet_tab }; await autoNcns(store); }
+    catch (e: any) { refreshed = { error: String(e?.message || e).slice(0, 200) }; }
+  }
+  const { tabs: all0, read, logGid } = await openSheet(settings);
+  // The tabs that carry attendance first (time stamps, the Discord log, lates and tagging), then the rest;
+  // within about 25 seconds, unless every tab was asked for: Google slows down quick reads.
+  const rank = (t: Tab) => t.gid === Number(settings.timesheet_gid) ? 0 : t.gid === logGid ? 1 : /attend|late|tag|stamp|pto|look-?up|legend/i.test(t.title) ? 2 : /copy of|members|notes/i.test(t.title) ? 4 : 3;
+  const tabs = [...all0].sort((a, b) => rank(a) - rank(b));
+  const stop = Date.now() + 25_000;
+  const unchecked: string[] = [];
   const parts = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[^a-z]+/).filter(Boolean);
   const first = parts[0], last = parts[parts.length - 1];
   if (!first || !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('Give a trainee name and a date (YYYY-MM-DD).');
@@ -189,6 +202,7 @@ export async function lookupSheet(store: Store, name: string, date: string): Pro
   const dateOf = (x: string) => { if (!dayCache.has(x)) dayCache.set(x, dayOf(x)); return dayCache.get(x)!; };
   const found: Row[] = [];
   for (const t of tabs.slice(0, 40)) {
+    if (!all && Date.now() > stop) { unchecked.push(t.title); continue; }
     let g: Grid;
     try { g = await read(t); } catch (e: any) { found.push({ tab: t.title, error: String(e?.message || e).slice(0, 200) }); continue; }
     const head = headerPreview(g.disp);
@@ -206,10 +220,11 @@ export async function lookupSheet(store: Store, name: string, date: string): Pro
     const tabDay = dateOf(t.title.replace(/[_.]/g, '/')) || (g.disp.slice(0, 3).flat().map((x: any) => String(x ?? '').trim()).filter((x) => /\d/.test(x) && /[\/-]/.test(x)).map(dateOf).find(Boolean) ?? null);
     if (onDay.length || (tabDay === date && undated.length)) found.push({ tab: t.title, headers: head, rows: onDay.length ? onDay : undated });
   }
-  return { name, date, tabs: tabs.length, found };
+  return { name, date, tabs: tabs.length, found, unchecked, refreshed };
 }
 
-async function readSheet(store: Store): Promise<Row> {
+/** fastOnly: read only the remembered time stamps tab, and fail rather than scan every tab. */
+async function readSheet(store: Store, fastOnly = false): Promise<Row> {
   const settings = await store.getSettings();
   const opened = await openSheet(settings);
   const { read, logGid, tz } = opened;
@@ -252,8 +267,10 @@ async function readSheet(store: Store): Promise<Row> {
       const cols = timesheetColumns(g.disp);
       const sum = cols && timesheetRows(g.disp, cols, remembered.title);
       if (cols && sum && sum.rows.length && sum.latest >= recent) return { ...(await importTimesheet(store, g.disp, cols, remembered.title, sheetTz(settings, g.disp, cols.head))), candidates: [`${remembered.title} (newest ${sum.latest})`], looked: [], history: await history() };
-    } catch { /* fall through to a full scan */ }
+    } catch (e) { if (fastOnly) throw e; /* fall through to a full scan */ }
+    if (fastOnly) throw new Error(`The "${remembered.title}" tab has no time stamps from the last 3 days.`);
   }
+  if (fastOnly) throw new Error('The time stamps tab is not known yet; click Sync Discord once.');
   for (const t of order.slice(0, 25)) {
     let g: Grid;
     try { g = await read(t); } catch (e: any) { looked.push(`${t.title}: could not be read: ${e?.message || e}`); continue; }
