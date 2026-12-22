@@ -55,6 +55,11 @@ export async function withRefresher(store: Store, before: Row | null, { refreshe
   return { ...rest, refresher: planText({ ...plan, until: exit_date && exit_date >= (plan.since || '') ? exit_date : today }) };
 }
 
+/** Each read of the Discord sheet goes back a week; for a training that began earlier it is read once from the start. */
+async function readBack(store: Store, start: string | undefined, today: string): Promise<void> {
+  if (start && start < addDays(today, -6) && (await store.getSettings()).history_done === '1') await store.setSetting('history_done', 'again');
+}
+
 const DATE = /^\d{4}-\d{2}-\d{2}$/, TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 /** A trainer sets which trainings a refresher takes, and when: { eapa: { start, days, from, to } }. A blank start: not followed, even when they open its course. */
 export async function setTrainings(store: Store, id: number, sent: Row, today: string): Promise<Row> {
@@ -71,8 +76,7 @@ export async function setTrainings(store: Store, id: number, sent: Row, today: s
   }
   const starts = Object.values(plan.taken).map((x) => x.start).filter(Boolean).sort();
   if (starts[0] && starts[0] < (plan.since || today)) plan.since = starts[0];
-  // Each read of the Discord sheet goes back a week; for an earlier first day it is read once from the start.
-  if (starts[0] && starts[0] < addDays(today, -6)) await store.setSetting('history_done', 'again');
+  await readBack(store, starts[0], today);
   return await store.update('trainees', id, { refresher: planText(plan) });
 }
 
@@ -82,7 +86,7 @@ export async function setTrainings(store: Store, id: number, sent: Row, today: s
  * started and ended, for the sync log.
  */
 export async function followRefreshers(store: Store, seen: Seen, today: string): Promise<string[]> {
-  const notes: string[] = [], present: string[] = [], stmts: D1PreparedStatement[] = [];
+  const notes: string[] = [], began: string[] = [], present: string[] = [], stmts: D1PreparedStatement[] = [];
   for (const t of (await store.all('trainees')).filter(isRefresher)) {
     const plan = planOf(t), before = planText(plan), worked = new Map<string, string[]>();
     plan.since ||= today;
@@ -94,6 +98,7 @@ export async function followRefreshers(store: Store, seen: Seen, today: string):
         if (!start) continue;
         plan.taken[x.id] = { start, by: 'portal', last: at.last, ...(at.done && at.first < plan.since ? { again: true } : {}) };
         worked.set(x.id, [start, at.last]);
+        began.push(start);
         notes.push(`${t.full_name} started ${x.name} on ${start} (refresher).`);
       } else if (on.start && at.last >= on.start) { on.last = at.last; worked.set(x.id, [at.last]); }
       const now = plan.taken[x.id];
@@ -108,5 +113,6 @@ export async function followRefreshers(store: Store, seen: Seen, today: string):
   }
   if (present.length) stmts.push(store.db.prepare(`INSERT INTO attendance_records (trainee_id, date, status, org_status, source, notes) VALUES ${present.join(',')} ON CONFLICT(trainee_id, date) DO NOTHING`));
   if (stmts.length) await store.batch(stmts);
+  await readBack(store, began.sort()[0], today);
   return notes;
 }
