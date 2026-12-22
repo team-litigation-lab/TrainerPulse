@@ -31,6 +31,20 @@ function Panel({ title, icon, actions, children, className = '' }: { title: Reac
   );
 }
 
+type AgendaItem = { key: string; when: string; kind: string; title: ReactNode; sub?: string; late?: boolean; onClick: () => void };
+const Agenda = ({ items, className = '' }: { items: AgendaItem[]; className?: string }) => (
+  <ol className={`agenda ${className}`}>
+    {items.map((a) => (
+      <li key={a.key} className={a.late ? 'late' : ''} onClick={a.onClick}>
+        <span className="ag-when">{a.when}</span>
+        <span className="ag-dot" />
+        <span className="grow"><span className="ag-kind">{a.kind}</span> <b>{a.title}</b>{a.sub && <span className="small muted"> · {a.sub}</span>}</span>
+        <ChevronRight size={16} className="faint" />
+      </li>
+    ))}
+  </ol>
+);
+
 function WorkspaceLocked() {
   const s = useStore();
   const own = workspaceAccess(s.db) === 'own';
@@ -51,6 +65,7 @@ export default function Workspace({ trainerId }: { trainerId: number }) {
   const t = byId(db.trainers, trainerId);
   const [date, setDate] = useState(todayStr());
   const [goal, setGoal] = useState('');
+  const [all, setAll] = useState(false);
   const today = todayStr();
   if (!canOpenWorkspace(db, trainerId)) return <WorkspaceLocked />;
   if (!t) return <div className="card"><Empty action={<button className="btn" onClick={() => s.navigate('/home')}>Go to Home</button>}>This workspace does not exist.</Empty></div>;
@@ -81,18 +96,27 @@ export default function Workspace({ trainerId }: { trainerId: number }) {
   const resetDay = async () => {
     if (!goals.length) return s.toast('No goals to clear for this day', 'error');
     if (!window.confirm(`Clear all ${goals.length} goal(s) for ${fmtDate(date)}?`)) return;
-    await Promise.all(goals.map((g) => fetch(`/api/personal_goals/${g.id}`, { method: 'DELETE' })));
+    const failed = await Promise.all(goals.map((g) => http('DELETE', `/api/personal_goals/${g.id}`))).then(() => '', (e) => e.message);
     await s.refresh();
-    s.toast('Goals cleared for a new day');
+    s.toast(failed || 'Goals cleared for a new day', failed ? 'error' : 'ok');
   };
 
+  const event = (e: Row, when: string, sub?: string): AgendaItem => ({ key: `e${e.id}`, when, kind: catOf(e.category).name || 'Event', title: e.title, sub, onClick: () => s.openForm('event', e) });
+  const task = (x: Row, when: string): AgendaItem => ({ key: `t${x.id}`, when, late: when === 'Overdue', kind: isUrgent(x) ? 'Urgent Task' : 'Task', title: x.title, sub: `from ${trainerName(db, x.assigned_by_id)}`, onClick: () => s.openForm('task', x) });
   // Today's agenda: calendar + everything that falls due today or earlier
-  const agenda: { key: string; when: string; kind: string; title: ReactNode; sub?: string; late?: boolean; onClick: () => void }[] = [
-    ...schedule.map((e) => ({ key: `e${e.id}`, when: fmtTime(e.start_datetime), kind: catOf(e.category).name || 'Event', title: e.title, onClick: () => s.openForm('event', e) })),
+  const agenda: AgendaItem[] = [
+    ...schedule.map((e) => event(e, fmtTime(e.start_datetime))),
     ...followUps.filter((l) => l.follow_up_date <= today).map((l) => ({ key: `l${l.id}`, when: l.follow_up_date < today ? 'Overdue' : 'Today', late: l.follow_up_date < today, kind: 'Follow-Up', title: byId(db.trainees, l.trainee_id)?.full_name || 'Trainee', sub: l.focus_metric, onClick: () => s.openForm('log', l) })),
     ...steps.filter((m) => m.due_date <= today).map((m) => { const p = byId(db.trainee_action_plans, m.action_plan_id); return { key: `m${m.id}`, when: m.due_date < today ? 'Overdue' : 'Today', late: m.due_date < today, kind: 'Plan Step', title: m.step_description, sub: byId(db.trainees, p?.trainee_id)?.full_name, onClick: () => s.openPlan(m.action_plan_id) }; }),
-    ...open.filter((x) => x.due_date && x.due_date <= today).map((x) => ({ key: `t${x.id}`, when: x.due_date < today ? 'Overdue' : 'Today', late: x.due_date < today, kind: isUrgent(x) ? 'Urgent Task' : 'Task', title: x.title, sub: `from ${trainerName(db, x.assigned_by_id)}`, onClick: () => s.openForm('task', x) })),
+    ...open.filter((x) => x.due_date && x.due_date <= today).map((x) => task(x, x.due_date < today ? 'Overdue' : 'Today')),
   ];
+  // Coming up: the tasks and events added for a later day. Without them, something just added here seems to be lost.
+  const day = (d: string) => (d.slice(0, 10) === addDays(today, 1) ? 'Tomorrow' : fmtDow(d));
+  const coming = [
+    ...open.filter((x) => !x.due_date || x.due_date > today).map((x) => ({ date: x.due_date || '9', item: task(x, x.due_date ? day(x.due_date) : 'No Date') })),
+    ...db.schedule_events.filter((e) => e.trainer_id === t.id && e.source !== 'gcal' && e.start_datetime.slice(0, 10) > today).map((e) => ({ date: e.start_datetime, item: event(e, day(e.start_datetime), fmtTime(e.start_datetime)) })),
+  ].sort((a, b) => a.date.localeCompare(b.date)).map((x) => x.item);
+  const SHOWN = 5;
 
   return (
     <>
@@ -129,20 +153,16 @@ export default function Workspace({ trainerId }: { trainerId: number }) {
         <Panel title="Today's Agenda" icon={<CalendarDays size={18} />} actions={<>
           <button className="btn btn-sm" onClick={() => s.openForm('task', { assigned_to_id: t.id, due_date: today })} title="Add a task due today"><Plus size={13} /> Task</button>
           <button className="btn btn-sm" onClick={() => s.openForm('event', { trainer_id: t.id })} title="Add something to today's schedule"><Plus size={13} /> Event</button>
-          <span className="ws-count">{agenda.length}</span>
+          <span className="ws-count" title="Today and overdue">{agenda.length}</span>
         </>}>
           <CalendarLink trainerId={t.id} />
-          {!agenda.length && <Empty>Nothing scheduled or due today.</Empty>}
-          <ol className="agenda">
-            {agenda.map((a) => (
-              <li key={a.key} className={a.late ? 'late' : ''} onClick={a.onClick}>
-                <span className="ag-when">{a.when}</span>
-                <span className="ag-dot" />
-                <span className="grow"><span className="ag-kind">{a.kind}</span><b>{a.title}</b>{a.sub && <span className="small muted"> · {a.sub}</span>}</span>
-                <ChevronRight size={16} className="faint" />
-              </li>
-            ))}
-          </ol>
+          {!agenda.length && (coming.length ? <div className="faint small" style={{ padding: '10px 4px' }}>Nothing scheduled or due today.</div> : <Empty>Nothing scheduled or due today.</Empty>)}
+          <Agenda items={agenda} />
+          {!!coming.length && <>
+            <h3 className="ag-next">Coming Up</h3>
+            <Agenda items={all ? coming : coming.slice(0, SHOWN)} className="next" />
+            {coming.length > SHOWN && <button className="btn btn-sm" style={{ marginTop: 8 }} onClick={() => setAll(!all)}>{all ? 'Show Less' : `Show ${coming.length - SHOWN} More`}</button>}
+          </>}
         </Panel>
 
         <Panel title="Day-To-Day Goals" icon={<CheckSquare size={18} />} actions={<>

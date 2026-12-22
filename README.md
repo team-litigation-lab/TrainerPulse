@@ -34,7 +34,7 @@ Open http://localhost:5173 (the Worker runs on 8787 with a local D1 database in 
 | **Coaching Logs** | Filterable check-in logs with *Convert to Action Plan*, personalized action plans with nested milestones, templates, portal publishing and a print summary |
 | **Trainee Flags** | Log and track trainee-side issues — Tech Issue, Tools & Access, Compliance, Other — with severity, owner, impact, status and resolution notes |
 | **Dept. Operations** | Task board (Kanban with drag-and-drop, or table) and trainer schedule calendar (Day / Week / Month, click to add, drag to move) |
-| **Personal Workspaces** | Per-trainer dashboard: urgent tasks from the manager, daily goals, pending tasks & plan check-ins, reminders. `+ Add Trainer` creates a new workspace and adds the trainer everywhere |
+| **Personal Workspaces** | Per-trainer dashboard: urgent tasks from the manager, today's agenda and the tasks and events coming up, daily goals, pending tasks & plan check-ins, reminders. `+ Add Trainer` creates a new workspace and adds the trainer everywhere |
 | **YTD Analytics & Reports** | KPI strip, four charts, four exportable report tables (CSV), cost entries, feedback logs, printable EOY report |
 | **Common Links** | Curriculum, SOPs & rubrics, management updates with per-trainer "Mark as Read" tracking |
 | **Portal Sync & Settings** | Connection settings, sync rule toggles, audit log with retry |
@@ -55,6 +55,8 @@ Two ways in, both needing only **view** access to the sheet:
 **No time stamp → trainers are asked for a status.** Any trainee in training with no Discord time stamp (and no status) on a training day — today once it's past *Flag "no time stamp" after* — appears on Home, as a count on Attendance in the sidebar, and in *Needs a status* on the Attendance page, with a dropdown of the org attendance sheet's statuses. Each trainer sees their own cohorts first.
 
 **Expected hours and overtime.** Litigation runs 8:00 AM–12:00 PM and every other training 8:00 AM–5:00 PM (Eastern). *Expected Hours* on the Attendance page changes them for every batch or for one batch; *Training Days* changes any training of one batch. A log-out more than 5 minutes past the end (the minutes are set in *Expected Hours*) is overtime. It is red until the Lead, signed in, approves it, then green. The Lead decides in the window that comes up when there is something new, in the list on the Attendance page, or in the day's pop-up; *Approve Extension* on a batch approves a later end ahead of time. Overtime that is not approved is left out of the salary hours. Decisions are rows of `shift_extensions`, saved only through `POST /api/attendance/extensions`; the rules are in [`src/lib/overtime.ts`](src/lib/overtime.ts).
+
+**The sync repairs itself, and pages stay current.** Should the sheet not have been read for 20 minutes, the next open page starts the reading again (at most once in 5 minutes). *Discord Sheet Sync Has Stopped* shows only when that has not helped for 40 minutes, with the reason. A page left open asks the server every two minutes, and at once when someone comes back to it, whether anything has changed (`GET /api/fresh`, a very small request), and loads the data again only then: never while a window is open or someone is typing. After an update, a page nobody has touched for 5 minutes moves on to the new version by itself. Nothing is asked while the page is out of sight, so this stays well inside the free plan.
 
 ## Portal integration
 
@@ -89,6 +91,7 @@ worker/
   services/sync.ts      Two-way sync jobs and audit logging
 src/
   store.tsx             Single client store — every widget reads the same state
+  lib/fresh.ts          Keeps an open page current: asks for changes, loads them, moves on to a new version
   lib/attendance.ts     Org attendance statuses, time stamp parsing, trainee matching (shared with the Worker)
   components/forms.tsx  Schema-driven create/edit forms with validation
   theme.css             Every color, light and dark; styles.css uses the names. Dark is for the screen only: prints and saved charts are light

@@ -3,7 +3,8 @@ import { BellRing, Upload } from 'lucide-react';
 import { http, useStore } from '../store';
 import { Badge, Modal } from '../components/ui';
 import { cohortName, missingStamps, nowIn, trainerName, type Row } from '../lib/metrics';
-import { fmtDate, todayStr } from '../lib/util';
+import { useContact } from '../lib/fresh';
+import { fmtDate, relTime, todayStr } from '../lib/util';
 import { extractStamps, type SheetRow } from '../lib/attendance';
 import { statusPatch, type TraineeStatus } from '../lib/program';
 
@@ -256,12 +257,6 @@ export function DiscordSheetCard() {
 }
 
 // ---- Auto-sync from the Discord sheet ------------------------------------------------------------
-const ago = (iso?: string) => {
-  if (!iso) return '';
-  const m = Math.round((Date.now() - Date.parse(iso)) / 60000);
-  return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`;
-};
-
 /** What the hourly checks of the records and the app found broken. The Discord sheet's own errors are known at once, below. */
 const failedChecks = (st: Record<string, string>): string[] => {
   try { return (JSON.parse(st.att_crawl_results || '[]') as Row[]).filter((r) => r.name !== 'Discord Sheet Crawler').flatMap((r) => r.findings.filter((f: Row) => f.level === 'fail').map((f: Row) => f.text)); }
@@ -275,15 +270,21 @@ export function AutoSyncBar({ onManual }: { onManual: () => void }) {
   const st = db.settings;
   const [setup, setSetup] = useState(false);
   const last = st.discord_last_sync || '';
-  const mins = last ? (Date.now() - Date.parse(last)) / 60000 : Infinity;
   const connected = !!last;
-  const state = !last ? 'off' : st.discord_error || mins > 40 ? 'stale' : 'live';
+  // Minutes from a reading of the sheet to the time this page's data is from, both by the server's clock. Never to the time
+  // now: on a page left open, that counts the hours since it last loaded, and says the sync has stopped when it has not.
+  const contact = useContact(db);
+  const age = (iso?: string) => (contact.at - Date.parse(iso || '')) / 60000; // NaN = never
+  // It is read every 15 minutes, and when that fails the pages that are open start it again: it has stopped after 40.
+  const state = !last ? 'off' : age(last) > 40 ? 'stale' : 'live';
+  const reading = state === 'stale' && contact.catchingUp && !st.discord_error && !setup;
   const needs = missingStamps(db).length;
   // Set up once: while everything works, nothing shows here (the connection lives in Portal Sync & Settings); it appears only when something fails.
   // One missed read of the log-outs is made up 15 minutes later, so they count as stopped after an hour without one.
-  const noOuts = state === 'live' && !!st.discord_log_error && !(Date.now() - Date.parse(st.discord_log_last || '') < 3600_000);
+  const noOuts = state === 'live' && !!st.discord_log_error && !(age(st.discord_log_last) < 60);
   const wrong = noOuts ? st.discord_log_error : state === 'live' ? failedChecks(st)[0] || '' : '';
   if (state === 'live' && !wrong) return null;
+  if (reading) return <div className="sync-bar live"><span className="sb-dot" /><div className="sb-main"><b>Reading The Discord Sheet Now</b><span>Last read {relTime(last)}. New times show here in a moment.</span></div></div>;
   return (
     <>
       <div className={`sync-bar ${wrong ? 'stale' : state}`}>
@@ -292,7 +293,7 @@ export function AutoSyncBar({ onManual }: { onManual: () => void }) {
           <b>{noOuts ? 'Log-Outs Are Not Coming In' : wrong ? 'A Check Found A Problem' : state === 'stale' ? 'Discord Sheet Sync Has Stopped' : 'Discord Sheet Is Not Connected'}</b>
           <span>
             {wrong}
-            {state === 'stale' && <>{st.discord_error || `Last read ${ago(last)}.`}</>}
+            {state === 'stale' && <>Last read {relTime(last)}. {st.discord_error}</>}
             {state === 'off' && <>{st.discord_error || 'Add TrainerPulse\'s robot email to the Discord sheet as a Viewer once; it then reads each trainee\'s Time In and Time Out every 15 minutes.'}</>}
           </span>
         </div>

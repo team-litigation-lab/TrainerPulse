@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { BookOpen, ExternalLink, FileCheck2, Megaphone, Pencil, Pin, Plus, Search, UploadCloud } from 'lucide-react';
-import { useStore } from '../store';
+import { http, useStore } from '../store';
 import { Avatar, Badge, Card, Empty } from '../components/ui';
 import { activeTrainers, byId } from '../lib/metrics';
 import { relTime } from '../lib/util';
@@ -21,7 +21,7 @@ export default function Links() {
   const ack = (resourceId: number, trainerId: number) => {
     const cur = db.resource_acknowledgments.find((a) => a.resource_id === resourceId && a.trainer_id === trainerId);
     return cur
-      ? fetch(`/api/resource_acknowledgments/${cur.id}`, { method: 'DELETE' }).then(s.refresh).then(() => s.toast('Marked as unread'))
+      ? http('DELETE', `/api/resource_acknowledgments/${cur.id}`).then(s.refresh).then(() => s.toast('Marked as unread'), (e) => s.toast(e.message, 'error'))
       : s.create('resource_acknowledgments', { resource_id: resourceId, trainer_id: trainerId }, { toast: 'Marked as read' });
   };
 

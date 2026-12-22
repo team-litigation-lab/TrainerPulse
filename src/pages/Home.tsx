@@ -27,7 +27,8 @@ export default function Home() {
 
   // ---- auto-pulled items ----
   const urgentTasks = db.tasks.filter((t) => t.priority === 'Urgent' && t.assigned_by_id === lead?.id && t.status !== 'Done');
-  const syncAlerts = db.portal_sync_logs.filter((l) => l.status !== 'success' && Date.now() - new Date(l.synced_at).getTime() < 86400000).slice(-2);
+  // Only while it lasts: once the same sync has worked again, there is nothing to look at.
+  const syncAlerts = db.portal_sync_logs.filter((l, i, all) => l.status !== 'success' && Date.now() - new Date(l.synced_at).getTime() < 86400000 && !all.slice(i + 1).some((x) => x.entity_type === l.entity_type && x.status === 'success')).slice(-2);
   const freshUpdates = db.resources.filter((r) => r.category === 'Management Update' && Date.now() - new Date(r.updated_at.replace(' ', 'T') + (r.updated_at.includes('Z') ? '' : 'Z')).getTime() < 3 * 86400000);
   const tomorrowEvents = Object.values(
     eventsOn(db, tomorrow).reduce((acc: Record<string, { e: Row; who: string[] }>, e) => {
