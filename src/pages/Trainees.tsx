@@ -264,7 +264,7 @@ export default function Trainees() {
               ) : (
                 <tr>
                   <th>Trainee</th>
-                  {days.map((d) => <th key={d} style={{ textAlign: 'center', color: d === today ? 'var(--accent-text)' : undefined }}>{fmtDate(d, { weekday: 'narrow' })}<br />{fmtDate(d, { month: 'numeric', day: 'numeric' })}</th>)}
+                  {days.map((d) => <th key={d} style={{ textAlign: 'center', color: d === today ? 'var(--gold-500)' : undefined }}>{fmtDate(d, { weekday: 'narrow' })}<br />{fmtDate(d, { month: 'numeric', day: 'numeric' })}</th>)}
                   <th className="num">Rate</th><th />
                 </tr>
               )}

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { FileBarChart, CalendarCog, CalendarOff, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Clock, Download, DownloadCloud, Plus, Trash2, UserPlus } from 'lucide-react';
 import { useStore } from '../store';
 import { Badge, Empty, Kpi, Modal, Seg } from '../components/ui';
@@ -6,6 +6,7 @@ import { attendanceRate, consecutiveAbsences, trainerName, type Row } from '../l
 import { cellRange, downloadXlsx, type Dropdown, type Note } from '../lib/xlsx';
 import { fmtDate, fmtFull, pct, todayStr } from '../lib/util';
 import { fmtClock } from '../lib/attendance';
+import { useFolds } from '../lib/useFolds';
 import { decisionOf, extensionOf, fmtSpan, overtimeOf, toMinutes } from '../lib/overtime';
 import {
   offDaysBetween, shiftOn, offRulesOf, overridesOf, ROUTE, scheduleOf, setRules, stageLabel, stageOn, standardHours, statusPatch,
@@ -20,13 +21,6 @@ import { AutoSyncBar, DiscordImport, NeedsStatusPanel, TodayWatch } from './Atte
 
 const STATUSES = ['Present', 'Late', 'Absent', 'Excused'] as const;
 
-/** Open/closed state of batches and training blocks, remembered on this device. */
-function useFolds() {
-  const [folds, setFolds] = useState<Record<string, boolean>>(() => { try { return JSON.parse(localStorage.getItem('tp_att_folds') || '{}'); } catch { return {}; } });
-  useEffect(() => localStorage.setItem('tp_att_folds', JSON.stringify(folds)), [folds]);
-  return [folds, setFolds] as const;
-}
-
 export default function Attendance() {
   const s = useStore();
   const { db, filters } = s;
@@ -38,7 +32,7 @@ export default function Attendance() {
   const [offDays, setOffDaysOpen] = useState(false);
   const [hours, setHours] = useState(false);
   const [adding, setAdding] = useState<number | 'any' | null>(null);
-  const [folds, setFolds] = useFolds();
+  const [folds, setFolds] = useFolds('tp_att_folds'); // batches and training blocks
 
   const cohorts = db.cohorts
     .filter((c) => filters.cohortId === 'all' || c.id === filters.cohortId)

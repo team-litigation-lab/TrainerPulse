@@ -25,17 +25,18 @@ export function ChartTip({ active, payload, label, unit = '', prefix = '', digit
   );
 }
 
-/** Saves the chart card it sits in as a crisp PNG (3x, white background) ready to drop into Canva. */
+/** Saves the chart card it sits in as a crisp PNG (3x, white background, light colors in dark mode too) ready to drop into Canva. */
 export function DownloadChart({ name }: { name: string }) {
   const save = async (e: React.MouseEvent<HTMLButtonElement>) => {
     const card = e.currentTarget.closest('.chart-card') as HTMLElement | null;
     if (!card) return;
     const { toPng } = await import('html-to-image');
+    card.dataset.theme = 'light';
     const url = await toPng(card, {
       pixelRatio: 3,
       backgroundColor: '#ffffff',
       filter: (n) => !(n instanceof HTMLElement && n.classList.contains('no-export')),
-    });
+    }).finally(() => { delete card.dataset.theme; });
     const a = document.createElement('a');
     a.href = url;
     a.download = `LSH-TrainerPulse-${name.replace(/[^\w]+/g, '-').replace(/^-|-$/g, '')}.png`;
