@@ -42,6 +42,7 @@ function publicSettings(env: Env, s: Record<string, string>) {
   delete out.schema_version;
   delete out.team_password_hash;
   delete out.lead_pin_hash;
+  delete out.course_keys;
   out.portal_api_mode = getPortalMode(env);
   return out;
 }
@@ -349,7 +350,7 @@ async function api(req: Request, env: Env, store: Store, path: string, ctx: Exec
     return json({ ok, message, mode: getPortalMode(env), settings: publicSettings(env, await store.getSettings()) });
   }
   if (path === '/api/portal/sync' && m === 'POST' && hasLshPortal(env)) {
-    return json({ logs: [await lshSyncLogged(store, env)], data: await boot() });
+    return json({ logs: [await lshSyncLogged(store, env, true)], data: await boot() });
   }
   if (path === '/api/portal/test' && m === 'POST') {
     const settings = await store.getSettings();
@@ -431,21 +432,25 @@ async function api(req: Request, env: Env, store: Store, path: string, ctx: Exec
   throw new HttpError(404, `Unknown resource: ${path}`);
 }
 
-/** Runs the Training Portal sync and records it in the sync log. */
-async function lshSyncLogged(store: Store, env: Env): Promise<Row> {
+/** Runs the Training Portal sync and records it in the sync log. `look`: also ask the Portal for new course records and attendance, which is otherwise done once an hour. */
+async function lshSyncLogged(store: Store, env: Env, look = false): Promise<Row> {
   const synced_at = new Date().toISOString();
   try {
-    const r = await syncLshPortal(store, env);
+    const last = Date.parse((await store.getSettings()).portal_looked_at || '');
+    const r = await syncLshPortal(store, env, look || !(Date.now() - last < 55 * 60_000));
     await store.setSetting('portal_connected', '1');
+    let found = r.looked;
     // Each trainee's scores from every course (read-only), for the Total Scorecard, and which course each batch is on, for its calendar.
     if (env.COURSE_KV) {
       try {
-        const sc = await syncCourseScores(store, env.COURSE_KV, env.APP_TZ);
+        const sc = await syncCourseScores(store, env.COURSE_KV, env.APP_TZ, r.looked);
         r.message += ` Scores: ${sc.saved} course score(s).`;
+        if (sc.problem) { found = false; r.message += ` New course records could not be looked for: ${sc.problem}`; }
         for (const moved of await followTracks(store, sc.seen, todayIn(env.APP_TZ))) r.message += ` ${moved}`;
       }
-      catch (e: any) { r.message += ` Scores could not be read: ${String(e?.message || e).slice(0, 120)}`; }
+      catch (e: any) { found = false; r.message += ` Scores could not be read: ${String(e?.message || e).slice(0, 120)}`; }
     }
+    if (found) await store.setSetting('portal_looked_at', synced_at);
     return await store.insert('portal_sync_logs', { direction: 'inbound', entity_type: 'Trainees & Attendance', records_processed: r.trainees + r.attendance, status: r.inactive.length || r.skipped ? 'partial' : 'success', message: r.message, synced_at });
   } catch (e: any) {
     console.error(e);

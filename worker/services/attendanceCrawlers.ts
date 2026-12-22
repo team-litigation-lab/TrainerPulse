@@ -13,7 +13,7 @@
 import type { Env, Row, Store } from '../db.ts';
 import { run, type CrawlResult } from './profileCrawlers.ts';
 import { openSheet } from './googleSheet.ts';
-import { nowIn } from '../discord.ts';
+import { expectedOnSheet, nowIn } from '../discord.ts';
 import { minutesLate, setRules, shiftOn, stageOn } from '../../src/lib/program.ts';
 import { statusForTimeIn } from '../../src/lib/attendance.ts';
 
@@ -72,12 +72,13 @@ export function recordsCrawler(store: Store) {
     const byKey = new Map(recs.map((r) => [`${r.trainee_id}|${r.date}`, r]));
     const fed = new Set(recs.filter((r) => r.source === 'discord' && r.time_in).map((r) => String(r.date)));
     const name = (id: number) => String(trainees.find((t) => t.id === id)?.full_name || `#${id}`);
+    const expected = await expectedOnSheet(store, trainees, now.date);
     const missing: string[] = [], quiet = new Set<string>();
     for (const t of trainees.filter((x) => x.deployment_status === 'In Training')) {
       const c = cohortOf.get(t.cohort_id);
       if (!c?.start_date) continue;
       for (let d = from; d <= now.date; d = addDays(d, 1)) {
-        if (d < c.start_date || (c.end_date && d > c.end_date) || !stageOn(c, d)) continue;
+        if (d < c.start_date || (c.end_date && d > c.end_date) || !stageOn(c, d) || !expected(t, d)) continue;
         if (d === now.date && now.hm < cutoff) continue;
         tick();
         if (!fed.has(d)) { quiet.add(d); continue; }

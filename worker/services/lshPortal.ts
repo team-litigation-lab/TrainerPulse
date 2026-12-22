@@ -6,6 +6,10 @@
  *   COURSE_KV  – the courses' KV, where /attendance.html keeps each batch's day:
  *                <prefix>attendance:<batch key>:<YYYY-MM-DD> = { rows: { <id>: { name, timeIn, timeOut, status, note } } }
  * Nothing is ever written to either.
+ *
+ * Cloudflare's free plan answers "which records are there" (a KV list) 1,000 times a day for the whole account, the Portal's
+ * own pages included. So TrainerPulse asks once an hour (`look`), when a trainer clicks Sync Portal, and when someone new
+ * comes in; the course records it knows are read on every sync (courseScores.ts).
  */
 import type { Row, Store } from '../db.ts';
 
@@ -26,9 +30,9 @@ const norm = (s: string) => String(s || '').normalize('NFD').replace(/[\u0300-\u
 const batchKey = (b: string) => String(b || '').normalize('NFD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') || '_none';
 const time = (t: any) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(t || '')) ? String(t) : null);
 
-export type PortalSyncResult = { trainees: number; added: number; batches: number; attendance: number; skipped: number; inactive: string[]; message: string };
+export type PortalSyncResult = { trainees: number; added: number; batches: number; attendance: number; skipped: number; inactive: string[]; message: string; looked: boolean };
 
-export async function syncLshPortal(store: Store, env: PortalEnv): Promise<PortalSyncResult> {
+export async function syncLshPortal(store: Store, env: PortalEnv, look = true): Promise<PortalSyncResult> {
   if (!env.PORTAL_DB) throw new Error('The Training Portal is not connected.');
   const settings = await store.getSettings();
   const ignore = new Set((settings.portal_ignore ?? DEFAULT_IGNORE).split(/[,\s]+/).map((x) => x.trim().toLowerCase()).filter(Boolean));
@@ -87,8 +91,8 @@ export async function syncLshPortal(store: Store, env: PortalEnv): Promise<Porta
     .map((t) => t.full_name);
 
   // 3. Attendance the trainers took in the Portal, for the batches TrainerPulse tracks.
-  let attendance = 0, skipped = 0;
-  if (env.COURSE_KV) {
+  let attendance = 0, skipped = 0, looked = look || added > 0 || newBatches > 0, problem = '';
+  if (env.COURSE_KV && looked) try {
     const trainees = await store.all('trainees');
     const cohorts = await store.all('cohorts');
     const tracked = cohorts.filter((c) => c.external_portal_id && c.status !== 'Completed');
@@ -103,11 +107,15 @@ export async function syncLshPortal(store: Store, env: PortalEnv): Promise<Porta
       return trainees.find((t) => t.cohort_id === cohortId && (() => { const p = norm(t.full_name).split(' '); return p[0] === parts[0] && p[p.length - 1] === parts[parts.length - 1]; })());
     };
     const keys: { key: string; cohort: Row }[] = [];
-    for (const c of tracked) for (const pre of PREFIXES) {
+    for (const pre of PREFIXES) { // one question for all the batches
+      const days = `${pre}attendance:`;
       let cursor: string | undefined;
       do {
-        const page = await env.COURSE_KV.list({ prefix: `${pre}attendance:${batchKey(c.external_portal_id)}:`, cursor });
-        page.keys.forEach((k) => keys.push({ key: k.name, cohort: c }));
+        const page = await env.COURSE_KV.list({ prefix: days, cursor });
+        for (const { name } of page.keys) {
+          const cohort = tracked.find((c) => name.startsWith(`${days}${batchKey(c.external_portal_id)}:`));
+          if (cohort) keys.push({ key: name, cohort });
+        }
         cursor = page.list_complete ? undefined : (page as any).cursor;
       } while (cursor);
     }
@@ -135,11 +143,11 @@ export async function syncLshPortal(store: Store, env: PortalEnv): Promise<Porta
       });
     }
     for (let i = 0; i < writes.length; i += 80) await store.db.batch(writes.slice(i, i + 80));
-  }
+  } catch (e: any) { looked = false; problem = ` The attendance taken in the Portal could not be read: ${String(e?.message || e).slice(0, 120)}`; }
 
   await store.setSetting('portal_last_sync', now);
-  const message = `${approved.length} trainee(s) in training on the Portal · ${added} new · ${newBatches} new batch(es) · ${attendance} Portal attendance day(s)`
-    + (skipped ? ` · ${skipped} row(s) with no matching trainee` : '') + (inactive.length ? ` · no longer approved on the Portal: ${inactive.join(', ')}` : '');
-  return { trainees: approved.length, added, batches: newBatches, attendance, skipped, inactive, message };
+  const message = `${approved.length} trainee(s) in training on the Portal · ${added} new · ${newBatches} new batch(es)`
+    + (looked ? ` · ${attendance} Portal attendance day(s)` : '') + problem + (skipped ? ` · ${skipped} row(s) with no matching trainee` : '') + (inactive.length ? ` · no longer approved on the Portal: ${inactive.join(', ')}` : '');
+  return { trainees: approved.length, added, batches: newBatches, attendance, skipped, inactive, message, looked };
 }
 

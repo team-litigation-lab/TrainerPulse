@@ -91,10 +91,12 @@ export function tracksOf(c: Row | undefined): Partial<Record<StageKey, string>> 
   try { return (c?.tracks && JSON.parse(c.tracks)) || {}; } catch { return {}; }
 }
 
+/** How many working days a training may run past its plan before the next course on the Portal; after a longer gap the batch had a break. */
+const LONGER = 20;
 /**
  * A batch's training calendar: each stage runs N weekdays, starting the weekday after the previous one ends. A start
  * that is known ends the trainings before it: one set by hand, which always stays, or else the day the batch started
- * the course on the Portal; when that is later than planned, the training before it ran until then.
+ * the course on the Portal; when that is up to four weeks later than planned, the training before it ran until then.
  */
 export function scheduleOf(c: Row | undefined): Stage[] {
   if (!c?.start_date) return [];
@@ -109,8 +111,8 @@ export function scheduleOf(c: Row | undefined): Stage[] {
     const seen = n && prev && !o.start && String(tracks[r.key] || '') > prev.start ? nextWeekday(tracks[r.key]!) : '';
     if (seen && prev && ov[prev.key]?.days === undefined) {
       const more = [...prev.days];
-      for (let d = nextWeekday(addDays(prev.end, 1)); d < seen; d = nextWeekday(addDays(d, 1))) more.push(d);
-      keep(prev, more);
+      for (let d = nextWeekday(addDays(prev.end, 1)); d < seen && more.length <= prev.days.length + LONGER; d = nextWeekday(addDays(d, 1))) more.push(d);
+      if (more.length <= prev.days.length + LONGER) keep(prev, more);
     }
     const known = !n ? '' : o.start ? nextWeekday(o.start) : seen;
     if (known) for (const x of out) if (x.by === 'plan' || x.start < known) keep(x, x.days.filter((d) => d < known));

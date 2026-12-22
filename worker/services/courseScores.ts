@@ -39,8 +39,14 @@ export function scoreOf(rec: any, c: (typeof COURSES)[number]) {
 /** The days (YYYY-MM-DD) a trainee first opened a course and last worked in it, by "trainee id|course". */
 export type Seen = Map<string, { first: string; last: string }>;
 
-export async function syncCourseScores(store: Store, kv: KVNamespace, tz = 'America/New_York'): Promise<{ saved: number; reads: number; seen: Seen }> {
+/**
+ * `look`: ask each course which records there are. That is limited to 1,000 questions a day (see lshPortal.ts), so between
+ * two looks the records found the last time are read again, and nothing is asked.
+ */
+export async function syncCourseScores(store: Store, kv: KVNamespace, tz = 'America/New_York', look = true): Promise<{ saved: number; reads: number; seen: Seen; problem: string }> {
   const seen: Seen = new Map();
+  let known: Record<string, string[]> = {}, asked = false, problem = '';
+  try { known = JSON.parse((await store.getSettings()).course_keys || '{}') || {}; } catch { /* looked for again */ }
   const dayOf = (at: unknown) => { const t = new Date(String(at || '')); return Number.isNaN(t.getTime()) ? '' : t.toLocaleDateString('en-CA', { timeZone: tz }); };
   const [trainees, cohorts] = await Promise.all([store.all('trainees'), store.all('cohorts')]);
   const live = new Set(cohorts.filter((c) => c.status !== 'Completed').map((c) => c.id));
@@ -50,17 +56,25 @@ export async function syncCourseScores(store: Store, kv: KVNamespace, tz = 'Amer
   const batchOf = new Map(cohorts.map((c) => [c.id, String(c.external_portal_id || c.name || '').toLowerCase()]));
   let reads = 0;
   const rows: string[] = [];
-  for (const c of COURSES) {
+  const find = async (prefix: string): Promise<string[]> => {
     const keys: string[] = [];
     let cursor: string | undefined;
     do {
       reads++;
-      const page = await kv.list({ prefix: `${c.prefix}trainee:`, cursor, limit: 1000 });
+      const page = await kv.list({ prefix, cursor, limit: 1000 });
       page.keys.forEach((k) => keys.push(k.name));
       cursor = page.list_complete ? undefined : (page as any).cursor;
     } while (cursor && reads < 60);
     // "oriel-gilo-canoy--B112526": the name part, matched by first and last name to a TrainerPulse trainee.
-    const wanted = keys.filter((k) => byEnds.has(ends(k.slice(`${c.prefix}trainee:`.length).split('--')[0].replace(/-/g, ' ')))).slice(0, 120);
+    return keys.filter((k) => byEnds.has(ends(k.slice(prefix.length).split('--')[0].replace(/-/g, ' ')))).slice(0, 120);
+  };
+  for (const c of COURSES) {
+    if (look || !Array.isArray(known[c.id])) {
+      // no answer (the day's questions are used up): the records known so far are still read
+      try { known[c.id] = await find(`${c.prefix}trainee:`); asked = true; }
+      catch (e: any) { problem = String(e?.message || e).slice(0, 120); if (!Array.isArray(known[c.id])) continue; }
+    }
+    const wanted = known[c.id];
     reads += wanted.length;
     const recs = await Promise.all(wanted.map((k) => kv.get(k, 'json').catch(() => null) as Promise<any>));
     const best = new Map<number, { s: ReturnType<typeof scoreOf>; sameBatch: boolean; rec: any }>();
@@ -90,5 +104,6 @@ export async function syncCourseScores(store: Store, kv: KVNamespace, tz = 'Amer
       roleplay = excluded.roleplay, done = excluded.done, total = excluded.total, updated_at = excluded.updated_at`));
   }
   if (stmts.length) await store.batch(stmts);
-  return { saved: rows.length, reads, seen };
+  if (asked) await store.setSetting('course_keys', JSON.stringify(known));
+  return { saved: rows.length, reads, seen, problem };
 }

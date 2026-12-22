@@ -1,5 +1,5 @@
 import { Activity, AlertTriangle, CalendarClock, Check, ChevronRight, ClipboardCheck, ExternalLink, Megaphone, MessageSquarePlus, Pencil, Pin, Plus, Sparkles, Sunrise, Target, UserCheck, Users, Zap } from 'lucide-react';
-import { shiftOn, stageOn, setRules } from '../lib/program';
+import { isWorkday, shiftOn, stageOn, setRules } from '../lib/program';
 import { useStore } from '../store';
 import { NeedsStatusPanel } from './AttendanceDiscord';
 import { Avatar, Badge, Empty } from '../components/ui';
@@ -86,7 +86,9 @@ export default function Home() {
   // ---- hero numbers ----
   const presentN = count('Present') + count('Late');
   const absentN = count('Absent');
-  const notIn = Math.max(0, roster.length - todays.length);
+  // Expected today: whoever has a training today, or a record. On a weekend, or between two trainings, that is nobody.
+  const due = roster.filter((t) => stageOn(byId(db.cohorts, t.cohort_id), today) || todays.some((a) => a.trainee_id === t.id));
+  const notIn = Math.max(0, due.length - todays.length);
   const batches = db.cohorts.filter((c) => c.status !== 'Completed' && (filters.cohortId === 'all' || c.id === filters.cohortId) && db.trainees.some((t) => t.cohort_id === c.id && t.deployment_status === 'In Training'));
   const hour = new Date().getHours();
   const hello = hour < 12 ? 'Good Morning' : hour < 18 ? 'Good Afternoon' : 'Good Evening';
@@ -109,9 +111,9 @@ export default function Home() {
         </div>
         <div className="ws-stats">
           <div className="ws-stat good link" onClick={() => s.navigate('/attendance')}>
-            <div className="ws-stat-n">{presentN}<small>/{roster.length}</small></div>
+            <div className="ws-stat-n">{presentN}{due.length > 0 && <small>/{due.length}</small>}</div>
             <div className="ws-stat-l">In Today</div>
-            <div className="ws-meter"><i style={{ width: `${roster.length ? (presentN / roster.length) * 100 : 0}%` }} /></div>
+            <div className="ws-meter"><i style={{ width: `${due.length ? (presentN / due.length) * 100 : 0}%` }} /></div>
           </div>
           <HeroStat n={count('Late')} label="Late" tone={count('Late') ? 'warn' : ''} onClick={() => s.navigate('/attendance')} />
           <HeroStat n={absentN} label="Did Not Come In" tone={absentN ? 'bad' : ''} onClick={() => s.navigate('/attendance')} />
@@ -140,13 +142,13 @@ export default function Home() {
                   <span className="hb-count"><Users size={14} /> {kids.length}</span>
                 </div>
                 <div className="hb-stage">{at ? at.stage.name : 'No training today'}</div>
-                <div className="small muted">{at ? `Day ${at.day} of ${at.stage.days.length}` : 'Weekend, holiday or off day'}{sh?.from ? ` · ${fmt12(sh.from)}–${fmt12(sh.to)}` : ''}</div>
+                <div className="small muted">{at ? `Day ${at.day} of ${at.stage.days.length}` : isWorkday(today) ? 'None in its Training Days' : 'Weekend, holiday or off day'}{sh?.from ? ` · ${fmt12(sh.from)}–${fmt12(sh.to)}` : ''}</div>
                 <div className="hb-meter"><i style={{ width: `${pct}%` }} /></div>
                 <div className="hb-pills">
                   <span className="hb-pill good">{inN} in</span>
                   {lateN > 0 && <span className="hb-pill warn">{lateN} late</span>}
                   {outN > 0 && <span className="hb-pill bad">{outN} out</span>}
-                  {kids.length - recs.length > 0 && <span className="hb-pill">{kids.length - recs.length} not in yet</span>}
+                  {at && kids.length - recs.length > 0 && <span className="hb-pill">{kids.length - recs.length} not in yet</span>}
                 </div>
               </button>
             );

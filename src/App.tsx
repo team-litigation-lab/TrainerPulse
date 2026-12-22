@@ -172,8 +172,8 @@ function TopBar({ onMenu }: { onMenu: () => void }) {
     <header className="topbar">
       <button className="icon-btn menu-btn" onClick={onMenu} aria-label="Open navigation"><Menu size={18} /></button>
       <span className="date"><CalendarDays size={14} style={{ verticalAlign: -2, marginRight: 6 }} />{new Date().toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}</span>
-      <select className="input sm" value={filters.cohortId} onChange={(e) => s.setFilters({ cohortId: e.target.value === 'all' ? 'all' : Number(e.target.value) })} aria-label="Cohort filter">
-        <option value="all">All cohorts</option>
+      <select className="input sm" value={filters.cohortId} onChange={(e) => s.setFilters({ cohortId: e.target.value === 'all' ? 'all' : Number(e.target.value) })} aria-label="Batch filter">
+        <option value="all">All Batches</option>
         {db.cohorts.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
       </select>
       <span className="row" style={{ gap: 4 }}>

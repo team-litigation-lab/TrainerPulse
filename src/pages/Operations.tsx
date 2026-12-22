@@ -246,8 +246,8 @@ export function Schedule({ onRoadmap }: { onRoadmap?: (r: Row) => void } = {}) {
   const everyDay = useMemo(() => trainingDays(db, first, last), [db, first, last]);
   const trainings = everyDay.filter((d) => !hiddenBatches.includes(d.c.id));
   const offDays = useMemo(() => offDaysOf(db), [db.settings]);
-  // the batches with training days in view, and any that is hidden
-  const batches = db.cohorts.filter((c) => c.status !== 'Completed' || everyDay.some((d) => d.c.id === c.id)).filter((c) => c.start_date).sort((a, b) => String(b.start_date).localeCompare(String(a.start_date)));
+  // the batches with training days in view, hidden or not
+  const batches = db.cohorts.filter((c) => everyDay.some((d) => d.c.id === c.id)).sort((a, b) => String(b.start_date).localeCompare(String(a.start_date)));
   type Column = { key: string; date: string; label: string; trainerId?: number; batchId?: number };
   const columns: Column[] = view === 'Day'
     ? [...batches.filter((c) => !hiddenBatches.includes(c.id)).map((c) => ({ key: `${anchor}|b${c.id}`, date: anchor, batchId: c.id as number, label: c.name })), ...shown.map((t) => ({ key: `${anchor}|${t.id}`, date: anchor, trainerId: t.id as number, label: t.name }))]

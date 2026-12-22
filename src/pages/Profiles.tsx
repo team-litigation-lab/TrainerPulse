@@ -25,7 +25,11 @@ export default function Profiles() {
   const saved = new Map(((db.trainee_profiles || []) as Row[]).map((p) => [p.trainee_id, p]));
   const sectionsOf = (t: Row) => { try { return JSON.parse(saved.get(t.id)?.sections || '{}'); } catch { return {}; } };
   const shotsOf = (t: Row) => ((db.trainee_screenshots || []) as Row[]).filter((x) => x.trainee_id === t.id && x.section !== '_resume');
-  const batches = db.cohorts.filter((c) => (filters.cohortId === 'all' || c.id === filters.cohortId) && people.some((t) => t.cohort_id === c.id)).sort((a, b) => String(b.start_date).localeCompare(String(a.start_date)));
+  const sizeOf = (c: Row) => people.filter((t) => t.cohort_id === c.id).length;
+  // The dropdown: every batch with someone in training, newest first, and the one chosen in the top bar should it have nobody.
+  const choices = db.cohorts.filter((c) => sizeOf(c) || c.id === filters.cohortId).sort((a, b) => String(b.start_date).localeCompare(String(a.start_date)));
+  const batches = choices.filter((c) => sizeOf(c) && (filters.cohortId === 'all' || c.id === filters.cohortId));
+  const choose = (id: number | 'all') => { s.setFilters({ cohortId: id }); if (id !== 'all') setFolds((f) => ({ ...f, [`b${id}`]: true })); };
   const isOpen = (key: string | number) => folds[key] ?? true;
   // Collapse All folds the profiles, not the batches, so every name stays in sight.
   const setAll = (open: boolean) => setFolds((f) => ({ ...f, ...Object.fromEntries([...people.map((t) => [t.id, open]), ...batches.map((c) => [`b${c.id}`, true])]) }));
@@ -33,8 +37,12 @@ export default function Profiles() {
     <>
       <div className="page-head">
         <h1>Trainee Profiles</h1>
-        {batches.length > 0 && (
+        {choices.length > 0 && (
           <div className="row wrap no-print">
+            <select className="input sm pf-pick" value={filters.cohortId} onChange={(e) => choose(e.target.value === 'all' ? 'all' : Number(e.target.value))} aria-label="Batch">
+              <option value="all">All Batches ({people.length})</option>
+              {choices.map((c) => <option key={c.id} value={c.id}>{c.name} ({sizeOf(c)})</option>)}
+            </select>
             <button className="btn btn-sm" onClick={() => setAll(true)}><ChevronsUpDown size={14} /> Expand All</button>
             <button className="btn btn-sm" onClick={() => setAll(false)}><ChevronsDownUp size={14} /> Collapse All</button>
           </div>

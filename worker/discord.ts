@@ -84,6 +84,7 @@ export async function importDiscordRows(store: Store, input: unknown, opts: { dr
  * trainee in training. A day counts only once the sheet has time stamps for someone that day (so a sheet that
  * stopped updating marks nobody), and today only after the "No time stamp by" time. A later time stamp replaces it;
  * a trainer changes it only for Sick Leave, RL, EOP or Endorsed to Client.
+ * Nobody is marked before their batch is on the sheet, or for days before they joined it: see expectedOnSheet.
  */
 export async function autoNcns(store: Store): Promise<number> {
   const settings = await store.getSettings();
@@ -102,6 +103,7 @@ export async function autoNcns(store: Store): Promise<number> {
   const have = new Set((r2.results || []).map((r: any) => `${r.trainee_id}|${r.date}`));
   setRules({ settings } as any);
   const cohortOf = new Map(cohorts.map((c) => [c.id, c]));
+  const expected = await expectedOnSheet(store, trainees, now.date);
   const rows: string[] = [];
   for (const t of active) {
     const c = cohortOf.get(t.cohort_id);
@@ -109,7 +111,7 @@ export async function autoNcns(store: Store): Promise<number> {
     for (const d of fed) {
       if (d < c.start_date || d < start || (c.end_date && d > c.end_date)) continue;
       if (d > now.date || (d === now.date && now.hm < cutoff)) continue;
-      if (have.has(`${t.id}|${d}`) || !stageOn(c, d)) continue;
+      if (have.has(`${t.id}|${d}`) || !stageOn(c, d) || !expected(t, d)) continue;
       rows.push(`(${[t.id, d, 'Absent', 'NCNS', 'auto'].map(lit).join(',')})`);
     }
   }
@@ -119,6 +121,19 @@ export async function autoNcns(store: Store): Promise<number> {
   }
   if (stmts.length) await store.batch(stmts);
   return rows.length;
+}
+
+/**
+ * Whether the sheet should have a time stamp for a trainee on a training day: their batch has time stamps by then (one
+ * that never logged in there, such as an old batch back for one course, is not on the sheet), and, for a day gone by, so
+ * do they (someone who has just joined a batch did not miss its first weeks).
+ */
+export async function expectedOnSheet(store: Store, trainees: Row[], today: string): Promise<(t: Row, date: string) => boolean> {
+  const r = await store.db.prepare('SELECT trainee_id, MIN(date) AS first FROM attendance_records WHERE time_in IS NOT NULL GROUP BY trainee_id').all<Row>();
+  const first = new Map(r.results.map((x) => [Number(x.trainee_id), String(x.first)]));
+  const batch = new Map<number, string>();
+  for (const t of trainees) { const d = first.get(t.id); if (d && d < (batch.get(t.cohort_id) || '9')) batch.set(t.cohort_id, d); }
+  return (t, date) => (batch.get(t.cohort_id) || '9') <= date && (date === today || (first.get(t.id) || '9') < date);
 }
 
 /** The date and HH:MM now in a time zone. */
