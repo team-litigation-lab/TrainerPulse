@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import { useStore } from '../store';
-import { activeTrainers, canOpenWorkspace, type DB, type Row } from '../lib/metrics';
+import { activeTrainers, ALL_TRAINERS, canOpenWorkspace, type DB, type Row } from '../lib/metrics';
 import { addDays, todayStr } from '../lib/util';
 import { Modal } from './ui';
 import { ORG_STATUSES, statusOfOrg } from '../lib/attendance';
@@ -13,6 +13,7 @@ type Field = {
   type?: 'swatch' | 'text' | 'textarea' | 'date' | 'datetime-local' | 'number' | 'select' | 'checkbox' | 'url' | 'email' | 'month' | 'color';
   options?: (db: DB, row: Row) => (Opt | string)[];
   required?: boolean; full?: boolean; min?: number; max?: number; step?: number; placeholder?: string; virtual?: boolean; createOnly?: boolean; help?: string;
+  show?: (row: Row, s: Ctx) => boolean;
 };
 type Ctx = ReturnType<typeof useStore>;
 type FormDef = {
@@ -143,13 +144,17 @@ export const FORMS: Record<string, FormDef> = {
     fields: [
       { name: 'title', label: 'Task Title', required: true, full: true },
       { name: 'description', label: 'Description', type: 'textarea', full: true },
-      { name: 'assigned_to_id', label: 'Assigned To', type: 'select', required: true, options: trainers },
+      { name: 'assigned_to_id', label: 'Assigned To', type: 'select', required: true, options: (db, row) => [...((db as any).is_lead && !row.id ? [{ value: ALL_TRAINERS, label: 'All Trainers (One Each)' }] : []), ...trainers(db)] },
       { name: 'assigned_by_id', label: 'Assigned By', type: 'select', required: true, options: trainers },
       { name: 'priority', label: 'Priority', type: 'select', required: true, options: () => ['Urgent', 'High', 'Normal'] },
       { name: 'status', label: 'Status', type: 'select', required: true, options: () => TASK_STATUSES },
       { name: 'due_date', label: 'Due Date', type: 'date', required: true },
+      // Only for what someone adds for themselves; a task from or for somebody else always shows to the team.
+      { name: 'personal', label: 'Show only on my workspace (nobody else sees it)', type: 'checkbox', full: true, show: (r, s) => Number(r.assigned_to_id) === Number(r.assigned_by_id) && canOpenWorkspace(s.db, Number(r.assigned_to_id)) },
     ],
-    defaults: (s) => ({ assigned_by_id: s.me, assigned_to_id: s.me, priority: 'Normal', status: 'To Do', due_date: addDays(todayStr(), 2) }),
+    // Added on the Dept. Tasks board it is for the board, anywhere else for the person's own workspace.
+    defaults: (s) => ({ assigned_by_id: s.me, assigned_to_id: s.me, priority: 'Normal', status: 'To Do', due_date: addDays(todayStr(), 2), personal: /^\/operations/.test(s.route) ? 0 : 1 }),
+    after: async (_saved, row, s) => { if (Number(row.assigned_to_id) === ALL_TRAINERS) await s.refresh(); }, // the others' copies
   },
   attendance: {
     table: 'attendance_records', noun: 'Attendance',
@@ -413,7 +418,7 @@ function EntityForm({ kind, initial }: { kind: string; initial: Row }) {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState('');
   const [busy, setBusy] = useState(false);
-  const fields = def.fields.filter((f) => !(f.createOnly && editing));
+  const fields = def.fields.filter((f) => !(f.createOnly && editing) && (!f.show || f.show(row, s)));
 
   const set = (name: string, value: any) => {
     setRow((r) => {

@@ -13,7 +13,7 @@ export interface Env {
 }
 export type Row = Record<string, any>;
 
-export const SCHEMA_VERSION = '16';
+export const SCHEMA_VERSION = '17';
 export const DDL = `
 CREATE TABLE IF NOT EXISTS trainers (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -164,6 +164,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   priority TEXT DEFAULT 'Normal',
   due_date TEXT,
   status TEXT DEFAULT 'To Do',
+  personal INTEGER DEFAULT 0,
   created_at TEXT DEFAULT (datetime('now'))
 );
 CREATE TABLE IF NOT EXISTS schedule_events (

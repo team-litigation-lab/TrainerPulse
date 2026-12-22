@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight, Circle, CircleCheck, Flame, ListTodo, Loader
 import { useStore } from '../store';
 import { Avatar, Badge, Empty, Seg } from '../components/ui';
 import { TASK_STATUSES } from '../components/forms';
-import { activeTrainers, byId, catOf, SCHEDULE_CATS, trainerName, type Row } from '../lib/metrics';
+import { activeTrainers, byId, catOf, SCHEDULE_CATS, teamTasks, trainerName, type Row } from '../lib/metrics';
 import { addDays, fmtDate, fmtDow, fmtTime, initials, parseDate, startOfWeek, todayStr } from '../lib/util';
 
 /** Dept. Tasks: delegate and track the department's tasks. */
@@ -29,7 +29,7 @@ function Tasks() {
   const today = todayStr();
   const weekEnd = addDays(startOfWeek(today), 6);
   const trainers = activeTrainers(db);
-  const all = db.tasks;
+  const all = teamTasks(db);
   const tasks = all.filter((t) => !who || t.assigned_to_id === who).sort((a, b) => PRI[a.priority] - PRI[b.priority] || (a.due_date || '9').localeCompare(b.due_date || '9'));
   const open = tasks.filter((t) => t.status !== 'Done');
   const overdue = open.filter((t) => t.due_date && t.due_date < today).length;
