@@ -1,6 +1,7 @@
 /**
  * Coaching suggestions from a trainee's profile, so a trainer can tailor how they coach: from the personality
- * (DISC, MBTI letters, or plain words), what needs improvement, red flags and the learning curve.
+ * (DOPE bird type, DISC, MBTI letters, or plain words), the VARK learning style, what needs improvement, red flags
+ * and the learning curve.
  * These are starting points for the trainer, not rules.
  */
 type Item = { label: string; value: string };
@@ -13,9 +14,30 @@ const DISC: Record<string, string[]> = {
   C: ['Give written instructions, examples and the "why" behind each rule.', 'Allow time to check work; praise accuracy specifically.', 'Use data (scores, error counts) in feedback; keep it factual.'],
 };
 
+const DOPE: Record<string, string[]> = {
+  Eagle: ['Lead with the goal and the bottom line; keep instructions short.', 'Give them ownership of a task with a clear deadline, then step back.', 'Feedback: direct and about results; skip long explanations.'],
+  Owl: ['Give the written steps, the SOP and the "why" before they start.', 'Allow time to check their work; accuracy matters more to them than speed.', 'Feedback: specific and factual, with examples of the exact error.'],
+  Peacock: ['Keep sessions lively and interactive; recognize wins in front of the group.', 'Turn the details into a short checklist: they may skip steps.', 'Feedback: start with what went well, then one clear fix.'],
+  Dove: ['Check in one-on-one and keep a steady, predictable pace.', 'Explain changes early and reassure them; avoid public correction.', 'Feedback: warm and private, with one next step at a time.'],
+};
+const VARK: Record<string, string> = {
+  V: 'Visual: show it with screenshots, diagrams and color-coded examples.',
+  A: 'Aural: talk it through, record walkthroughs, and have them explain it back.',
+  R: 'Read/Write: give written guides and SOPs, and have them take notes.',
+  K: 'Kinesthetic: hands-on practice on real or sample cases right away.',
+};
+
 export function coachingTips(sections: Record<string, Item[]>, learningCurve: string, tone: string): Tip[] {
   const tips: Tip[] = [];
-  const persona = (sections.Personality || []).map((x) => x.value).join(' ');
+  const bird = /\b(Eagle|Owl|Peacock|Dove)\b/i.exec((sections.Personality || []).find((x) => /bird\s*type/i.test(x.label))?.value || '')?.[1];
+  if (bird) { const b = bird[0].toUpperCase() + bird.slice(1).toLowerCase(); DOPE[b].forEach((t) => tips.push({ from: `DOPE (${b})`, text: t })); }
+  const style = (Object.values(sections).flat().find((x) => /vark|learning\s*style/i.test(x.label) && /^[VARK]{1,4}\b|vark|multi/i.test(x.value))?.value || '').trim();
+  if (style) {
+    const letters = /^([VARK]{1,3})\b/.exec(style.toUpperCase())?.[1];
+    if (letters) for (const l of letters) tips.push({ from: `VARK (${style})`, text: VARK[l] });
+    else tips.push({ from: `VARK (${style})`, text: 'Multimodal: mix it up: show it, explain it, give the written steps, then practice hands-on.' });
+  }
+  const persona = (sections.Personality || []).filter((x) => !/bird|dope|eagle|owl|peacock|dove/i.test(x.label)).map((x) => x.value).join(' ');
   const disc = /\b([DISC])\b(?:\s*[-–(:]|\s*$|\/)/.exec(persona.toUpperCase())?.[1]
     || (/dominan/i.test(persona) ? 'D' : /influenc/i.test(persona) ? 'I' : /steady|steadiness|supportive/i.test(persona) ? 'S' : /conscientious|analytic|detail/i.test(persona) ? 'C' : '');
   if (disc) DISC[disc].forEach((t) => tips.push({ from: `Personality (${disc})`, text: t }));
