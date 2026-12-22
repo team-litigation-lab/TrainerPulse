@@ -23,7 +23,7 @@ export async function importDiscordRows(store: Store, input: unknown, opts: { dr
     role: r?.role == null ? undefined : String(r.role).slice(0, 80),
     reason: r?.reason == null ? undefined : String(r.reason).slice(0, 300),
   }));
-  const [settings, trainees, cohorts] = await Promise.all([store.getSettings(), store.all('trainees'), store.all('cohorts')]);
+  const [settings, { trainees, cohorts }] = await Promise.all([store.getSettings(), store.people()]);
   setRules({ settings } as any);
   const ex = extractStamps(rows, trainees as any, settings.attendance_tz || 'America/New_York');
   // Only days in training: VAs log in there for their work too (a refresher not followed yet, or someone endorsed).
@@ -87,7 +87,7 @@ export async function autoNcns(store: Store): Promise<number> {
   const tz = settings.attendance_tz || 'America/New_York';
   const now = nowIn(tz);
   const cutoff = /^\d{2}:\d{2}$/.test(settings.no_stamp_after || '') ? settings.no_stamp_after : '10:00';
-  const [trainees, cohorts] = await Promise.all([store.all('trainees'), store.all('cohorts')]);
+  const { trainees, cohorts } = await store.people();
   const active = trainees.filter((t) => t.deployment_status === 'In Training');
   if (!active.length) return 0;
   const from = cohorts.reduce((m, c) => (c.start_date && c.start_date < m ? c.start_date : m), now.date);

@@ -218,11 +218,13 @@ export async function syncScreenshots(store: Store): Promise<ScreenshotStatus> {
   } catch (e: any) { return done({ error: `The Requirements folders could not be read: ${String(e?.message || e).slice(0, 200)}` }); }
 }
 
+/** The newest resume in the Requirements folder of one trainee, or of each (null). */
+export const resumesOf = (store: Store, traineeId: number | null) =>
+  store.db.prepare("SELECT trainee_id, file_id FROM trainee_screenshots WHERE section = '_resume' AND trainee_id = COALESCE(?, trainee_id) ORDER BY modified_at").bind(traineeId);
 /** Where a trainee's photo comes from: the links in the profile sheet, else the resume in their Requirements folder. */
-export async function photoLinks(store: Store, traineeId: number, sections: Row): Promise<{ photo: string; resume: string }> {
-  const photo = String(sections._photo?.[0]?.value || ''), resume = String(sections._resume?.[0]?.value || '');
-  const mine = resume ? null : await store.db.prepare("SELECT file_id FROM trainee_screenshots WHERE trainee_id = ? AND section = '_resume' ORDER BY modified_at DESC").bind(traineeId).first<Row>();
-  return { photo, resume: resume || (mine ? `https://drive.google.com/file/d/${mine.file_id}` : '') };
+export function photoLinks(sections: Row, resumes: Row[], traineeId: number): { photo: string; resume: string } {
+  const mine = resumes.filter((r) => Number(r.trainee_id) === traineeId).pop();
+  return { photo: String(sections._photo?.[0]?.value || ''), resume: String(sections._resume?.[0]?.value || '') || (mine ? `https://drive.google.com/file/d/${mine.file_id}` : '') };
 }
 
 const SAFE = /^image\/(png|jpe?g|gif|webp)$/;

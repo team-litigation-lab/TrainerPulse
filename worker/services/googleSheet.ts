@@ -192,7 +192,7 @@ export async function openSheet(settings: Record<string, string>, sheetId?: stri
 }
 /** The earliest first day among the batches still in training. */
 const firstDay = async (store: Store) => {
-  const [cohorts, trainees] = await Promise.all([store.all('cohorts'), store.all('trainees')]);
+  const { trainees, cohorts } = await store.people();
   // A batch known only from its refreshers had its training long ago: their own days count, not the batch's.
   const past = (id: number) => { const all = trainees.filter((t) => t.cohort_id === id); return all.length > 0 && all.every((t) => t.refresher); };
   return [...cohorts.filter((c) => c.status !== 'Completed' && c.start_date && !past(c.id)).map((c) => String(c.start_date)), ...trainees.flatMap((t) => ownTrainings(t).map((x) => x.start))].sort()[0] || '';
@@ -440,7 +440,7 @@ async function importTable(store: Store, vals: any[][], disp: any[][], tz: strin
   const rows: Row[] = [];
   let first = '';
   // Only trainees' rows are parsed (a large log is mostly staff); names and dates are looked up once each.
-  const trainees = await store.all('trainees');
+  const { trainees } = await store.people();
   const isTrainee = new Map<string, boolean>();
   const dayCache = new Map<string, string | null>();
   const dateOf = (x: string) => { if (!dayCache.has(x)) dayCache.set(x, dayOf(x)); return dayCache.get(x)!; };

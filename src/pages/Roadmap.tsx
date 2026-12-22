@@ -134,7 +134,7 @@ export default function Roadmap({ head, focus }: { head?: ReactNode; focus?: Row
                       title={`${p.e.headline} · ${trainerName(db, p.e.facilitator_id)}`}>
                       <span className="rm-title">{p.e.status === 'Done' && <Check size={13} />}{p.e.headline}</span>
                       <span className="rm-sub">{whoFor(db, p.e) || p.e.kind}{p.e.start_time ? ` · ${p.e.start_time}` : ''}</span>
-                      <span className="rm-fac"><i style={{ background: fac?.color_code || '#64748b' }}>{(fac?.name || '?')[0]}</i>{fac?.name || 'Unassigned'}{p.e.co_facilitator_id ? ` + ${trainerName(db, p.e.co_facilitator_id)}` : ''}</span>
+                      <span className="rm-fac"><i style={{ ['--me' as any]: fac?.color_code }}>{(fac?.name || '?')[0]}</i>{fac?.name || 'Unassigned'}{p.e.co_facilitator_id ? ` + ${trainerName(db, p.e.co_facilitator_id)}` : ''}</span>
                     </button>
                   );
                 })}
@@ -289,7 +289,7 @@ function Booking({ entry, onClose }: { entry: Row; onClose: () => void }) {
               <div className="bk-people">
                 {trainers.map((t) => (
                   <button type="button" key={t.id} className={Number(e.facilitator_id) === t.id ? 'on' : ''} onClick={() => setE((x) => ({ ...x, facilitator_id: t.id, co_facilitator_id: Number(x.co_facilitator_id) === t.id ? '' : x.co_facilitator_id }))}>
-                    <i style={{ background: t.color_code || '#64748b' }}>{t.name[0]}</i>{t.name}
+                    <i style={{ ['--me' as any]: t.color_code }}>{t.name[0]}</i>{t.name}
                   </button>
                 ))}
               </div>
@@ -297,7 +297,7 @@ function Booking({ entry, onClose }: { entry: Row; onClose: () => void }) {
               <div className="bk-people">
                 {trainers.filter((t) => t.id !== Number(e.facilitator_id)).map((t) => (
                   <button type="button" key={t.id} className={Number(e.co_facilitator_id) === t.id ? 'on' : ''} onClick={() => set('co_facilitator_id', Number(e.co_facilitator_id) === t.id ? '' : t.id)}>
-                    <i style={{ background: t.color_code || '#64748b' }}>{t.name[0]}</i>{t.name}
+                    <i style={{ ['--me' as any]: t.color_code }}>{t.name[0]}</i>{t.name}
                   </button>
                 ))}
               </div>
@@ -332,7 +332,7 @@ function Booking({ entry, onClose }: { entry: Row; onClose: () => void }) {
               <div className={`rm-card k-${slug(kind)} s-${slug(e.status || 'Scheduled')}`}>
                 <span className="rm-title">{e.status === 'Done' && <Check size={13} />}{e.headline || 'Untitled session'}</span>
                 <span className="rm-sub">{whoFor(db, { ...e, trainee_ids: e.trainee_ids, cohort_id: e.cohort_id ? Number(e.cohort_id) : null }) || kind}{e.start_time ? ` · ${e.start_time}` : ''}</span>
-                <span className="rm-fac"><i style={{ background: fac?.color_code || '#64748b' }}>{(fac?.name || '?')[0]}</i>{fac?.name || 'Unassigned'}{co ? ` + ${co.name}` : ''}</span>
+                <span className="rm-fac"><i style={{ ['--me' as any]: fac?.color_code }}>{(fac?.name || '?')[0]}</i>{fac?.name || 'Unassigned'}{co ? ` + ${co.name}` : ''}</span>
               </div>
             </div>
             <dl className="bk-summary">

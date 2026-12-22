@@ -421,7 +421,14 @@ function pick(table: string, data: Row): Row {
 export const lit = (v: any) => (v === null || v === undefined ? 'NULL' : typeof v === 'number' ? String(v) : typeof v === 'boolean' ? (v ? '1' : '0') : `'${String(v).replace(/'/g, "''")}'`);
 
 export class Store {
-  constructor(public db: D1Database) {}
+  private kept: Record<string, string> | null = null;
+  private everyone: { trainees: Row[]; cohorts: Row[] } | null = null;
+  /**
+   * `job`: the 15-minute job's. Its parts need the same settings and people again and again, so it keeps them, the people
+   * until something is written and both until forget, and does not write a setting that has not changed: D1's free plan
+   * allows 50 questions in one run.
+   */
+  constructor(public db: D1Database, private job = false) {}
 
   async all(table: string): Promise<Row[]> {
     return (await this.db.prepare(`SELECT * FROM ${table} ORDER BY id`).all()).results as Row[];
@@ -430,6 +437,13 @@ export class Store {
   async tables(names: readonly string[]): Promise<Record<string, Row[]>> {
     const res = await this.db.batch(names.map((t) => this.db.prepare(`SELECT * FROM ${t} ORDER BY id`)));
     return Object.fromEntries(names.map((t, i) => [t, res[i].results as Row[]]));
+  }
+  /** Everyone and their batches. */
+  async people(): Promise<{ trainees: Row[]; cohorts: Row[] }> {
+    if (this.everyone) return this.everyone;
+    const { trainees, cohorts } = await this.tables(['trainees', 'cohorts']);
+    if (this.job) this.everyone = { trainees, cohorts };
+    return { trainees, cohorts };
   }
   get(table: string, id: number): Promise<Row | null> {
     return this.db.prepare(`SELECT * FROM ${table} WHERE id = ?`).bind(id).first<Row>();
@@ -448,31 +462,41 @@ export class Store {
     return this.db.prepare(`UPDATE ${table} SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ? RETURNING *`).bind(...keys.map((k) => row[k]), id);
   }
   async insert(table: string, data: Row): Promise<Row> {
+    this.everyone = null;
     return (await this.insertStmt(table, data).first<Row>())!;
   }
   async update(table: string, id: number, data: Row): Promise<Row> {
+    this.everyone = null;
     const stmt = this.updateStmt(table, id, data);
     const row = stmt ? await stmt.first<Row>() : await this.get(table, id);
     if (!row) throw new HttpError(404, 'Record not found');
     return row;
   }
   async remove(table: string, id: number): Promise<void> {
+    this.everyone = null;
     await this.db.prepare(`DELETE FROM ${table} WHERE id = ?`).bind(id).run();
   }
   async batch(stmts: (D1PreparedStatement | null)[]): Promise<void> {
+    this.everyone = null;
     const list = stmts.filter(Boolean) as D1PreparedStatement[];
     if (list.length) await this.db.batch(list);
   }
 
   async getSettings(): Promise<Record<string, string>> {
+    if (this.kept) return { ...this.kept };
     const out: Record<string, string> = {};
     for (const r of (await this.db.prepare('SELECT key, value FROM system_settings').all()).results as Row[]) out[r.key] = r.value ?? '';
+    if (this.job) this.kept = { ...out };
     return out;
   }
+  /** The next part of the job reads everything anew: someone may have changed it since. */
+  forget(): void { this.kept = this.everyone = null; }
   settingStmt(key: string, value: string): D1PreparedStatement {
+    if (this.kept) this.kept[key] = value;
     return this.db.prepare('INSERT INTO system_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').bind(key, value);
   }
   async setSetting(key: string, value: string): Promise<void> {
+    if (this.kept && this.kept[key] === value) return;
     await this.settingStmt(key, value).run();
   }
 }

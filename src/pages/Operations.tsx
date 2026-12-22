@@ -90,7 +90,7 @@ function Tasks() {
           const late = o.filter((x) => x.due_date && x.due_date < today).length;
           return (
             <button key={t.id} className={`load-card ${who === t.id ? 'on' : ''}`} style={{ ['--me' as any]: t.color_code || '#e8b54a' }} onClick={() => setWho(who === t.id ? 0 : t.id)}>
-              <span className="tr-avatar">{initials(t.name)}</span>
+              <span className="tr-avatar me">{initials(t.name)}</span>
               <span className="grow" style={{ minWidth: 0 }}>
                 <b>{t.name}</b>
                 <span className="small faint">{o.length} open{late ? <> · <span style={{ color: 'var(--bad)', fontWeight: 800 }}>{late} overdue</span></> : ''}</span>
@@ -124,7 +124,7 @@ function Tasks() {
                       <div className="kan-title">{t.title}</div>
                       {t.description && <div className="small muted clamp">{t.description}</div>}
                       <div className="kan-foot">
-                        <span className="row small"><span className="mini-av" style={{ background: tr?.color_code || '#1d3f86' }}>{initials(tr?.name || '?')}</span><b>{tr?.name || 'Unassigned'}</b></span>
+                        <span className="row small"><span className="mini-av" style={{ ['--me' as any]: tr?.color_code }}>{initials(tr?.name || '?')}</span><b>{tr?.name || 'Unassigned'}</b></span>
                         <span className="small faint">from {trainerName(db, t.assigned_by_id)}</span>
                       </div>
                     </div>

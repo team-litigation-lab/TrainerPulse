@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, DownloadCloud, Eraser, ExternalLink, Pencil, Plus, UserPlus } from 'lucide-react';
 import { AddTrainees } from '../components/AddTrainees';
+import { CheckBar } from '../components/ModuleHealth';
 import { TraineeProfile } from '../components/TraineeProfile';
 import { http, useStore } from '../store';
 import { ABSENCE_CODE, fmtClock } from '../lib/attendance';
@@ -307,6 +308,7 @@ export default function Trainees() {
         </div>
       </div>
 
+      <CheckBar of={['Tracker Crawler']} />
       {view === 'Attendance Matrix' && (
         <div className="row mb">
           <button className="btn btn-sm" onClick={() => setAnchor(addDays(anchor, -7))} aria-label="Previous week"><ChevronLeft size={14} /></button>

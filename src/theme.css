@@ -28,7 +28,7 @@
   --border: var(--line); --head-line: #0f2148; --grid: #e6e8ec;
 
   /* text */
-  --ink: #0b1733; --ink-2: #33405c; --ink-3: #6a7591; --text-off: #a3acc0; --eyebrow: #b7791f;
+  --ink: #0b1733; --ink-2: #33405c; --ink-3: #5e6985; --text-off: #a3acc0; --eyebrow: #9c6410;
   --text: var(--ink); --text-2: var(--ink-2); --text-3: var(--ink-3);
 
   /* brand: as text and icons, then as a fill under white text */
@@ -42,7 +42,7 @@
 
   /* status: text on its pale fill; "solid" goes under white text */
   --good: #0a7d33; --good-bg: #e4f5ea; --good-solid: #0a7d33;
-  --warn: #9a6300; --warn-bg: #fdf1d3;
+  --warn: #915d00; --warn-bg: #fdf1d3;
   --bad: #c22b2b; --bad-bg: #fde7e7; --bad-solid: #c22b2b;
   --info: #1b64be; --info-bg: #e3effd;
   --purple: #6a3fd0; --purple-bg: #efe9fd;
@@ -153,7 +153,6 @@
   /* Single details whose light color has no name above */
   [data-theme='dark'] ::placeholder { color: var(--text-3); opacity: 1; }
   [data-theme='dark'] :where(input:not([type='checkbox'], [type='radio'], [type='file']), select, textarea) { background-color: var(--field); color: var(--text); border: 1px solid var(--border-strong); border-radius: 6px; } /* boxes without a class of their own */
-  [data-theme='dark'] .sidebar .nav-item .count { background: var(--orange-deep); }
   [data-theme='dark'] .sidebar .nav-label { color: #9aa8ca; }
   [data-theme='dark'] .stage-n { opacity: .85; }
   [data-theme='dark'] .stage-chip { background: var(--gold-100); border-color: var(--gold-edge); color: var(--gold-ink); }

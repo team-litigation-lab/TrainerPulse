@@ -12,7 +12,7 @@
 import { isStyle } from '../../src/lib/learningCurve.ts';
 import type { Env, Row, Store } from '../db.ts';
 import { openProfileSheet, PROFILE_SECTIONS, profileFromGrid, sectionOf } from './profileSheet.ts';
-import { photoLinks, screenshotImage, type ScreenshotStatus } from './requirements.ts';
+import { photoLinks, resumesOf, screenshotImage, type ScreenshotStatus } from './requirements.ts';
 import { traineePhoto } from './resumePhoto.ts';
 
 export type Finding = { level: 'fail' | 'warn'; text: string };
@@ -136,13 +136,14 @@ export function appCrawler(store: Store, env: Env) {
     }
     const settings = await store.getSettings();
     const people = await active(store);
-    const snaps = new Map((await store.db.prepare('SELECT trainee_id, sections FROM trainee_profiles').all<Row>()).results.map((r) => [Number(r.trainee_id), r]));
+    const [profiles, resumes] = (await store.db.batch<Row>([store.db.prepare('SELECT trainee_id, sections FROM trainee_profiles'), resumesOf(store, null)])).map((r) => r.results);
+    const snaps = new Map(profiles.map((r) => [Number(r.trainee_id), r]));
     let photos = 0;
     for (const t of people) {
       let secs: Row = {}; try { secs = JSON.parse(String(snaps.get(Number(t.id))?.sections || '{}')); } catch { /* the Profile Crawler reports it */ }
       tick();
       try {
-        const img = await traineePhoto(settings, String(t.full_name), await photoLinks(store, Number(t.id), secs));
+        const img = await traineePhoto(settings, String(t.full_name), photoLinks(secs, resumes, Number(t.id)));
         if (img) {
           photos++;
           const ok = (img.type === 'image/jpeg' && img.bytes[0] === 0xff && img.bytes[1] === 0xd8) || (img.type === 'image/png' && img.bytes[0] === 0x89) || /^image\//.test(img.type);

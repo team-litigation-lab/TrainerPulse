@@ -68,7 +68,7 @@ export default function TraineeDrawer({ id }: { id: number }) {
     >
       {tab === 'Overview & Trends' && (
         <div className="col" style={{ gap: 14 }}>
-          <div className="kpi-strip" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
+          <div className="kpi-strip four">
             <Kpi label="Attendance" value={pct(rate)} hint={`${att.length} days logged`} />
             <Kpi label="Assessment" value={t.assessment_score !== null ? `${t.assessment_score}%` : '—'} hint={`Baseline ${t.pre_training_score ?? '—'}%`} />
             <Kpi label="Mock / QA" value={`${t.mock_score ?? '—'} · ${t.qa_score !== null ? `${t.qa_score}%` : '—'}`} hint="Mock (1–5) · QA" />

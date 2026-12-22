@@ -6,7 +6,7 @@
  * Litigation is not on the Portal (it is still taught from the deck): it follows Foundational and runs until the batch
  * starts the next course. A time stamp on those days means the trainee is in Litigation.
  */
-import { isWorkday, LITIGATION, overridesOf, scheduleOf, setRules, tracksOf, type Stage, type StageKey } from '../../src/lib/program.ts';
+import { isWorkday, LITIGATION, overridesOf, ROUTE, scheduleOf, setRules, tracksOf, type Stage } from '../../src/lib/program.ts';
 import type { Row, Store } from '../db.ts';
 import type { Seen } from './courseScores.ts';
 
@@ -38,17 +38,21 @@ export function nextTrack(c: Row, team: Row[], seen: Seen, today: string): { sta
 
 /** Moves the batches' trainings to the days the Portal shows; returns what it moved, for the sync log. */
 export async function followTracks(store: Store, seen: Seen, today: string): Promise<string[]> {
-  const [cohorts, trainees, settings] = await Promise.all([store.all('cohorts'), store.all('trainees'), store.getSettings()]);
+  const [{ trainees, cohorts }, settings] = await Promise.all([store.people(), store.getSettings()]);
   setRules({ settings } as any);
   if (!isWorkday(today)) return [];
   const moved: string[] = [];
   for (const c of cohorts) {
     if (c.status === 'Completed' || !c.start_date || c.start_date > today) continue;
-    const to = nextTrack(c, trainees.filter((t) => t.cohort_id === c.id && t.deployment_status === 'In Training'), seen, today);
-    if (!to) continue;
-    const tracks: Partial<Record<StageKey, string>> = { ...tracksOf(c), [to.stage.key]: to.date };
-    await store.db.prepare('UPDATE cohorts SET tracks = ? WHERE id = ?').bind(JSON.stringify(tracks), c.id).run();
-    moved.push(`${c.name} started ${to.stage.name} on ${to.date}.`);
+    const team = trainees.filter((t) => t.cohort_id === c.id && t.deployment_status === 'In Training');
+    // One training at most, as a rule; more when the Portal could not be read for a while.
+    for (let now = c, n = 0; n < ROUTE.length; n++) {
+      const to = nextTrack(now, team, seen, today);
+      if (!to) break;
+      now = { ...now, tracks: JSON.stringify({ ...tracksOf(now), [to.stage.key]: to.date }) };
+      await store.batch([store.db.prepare('UPDATE cohorts SET tracks = ? WHERE id = ?').bind(now.tracks, c.id)]);
+      moved.push(`${c.name} started ${to.stage.name} on ${to.date}.`);
+    }
   }
   return moved;
 }

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { BellRing, Upload } from 'lucide-react';
 import { http, useStore } from '../store';
+import { CheckBar } from '../components/ModuleHealth';
 import { Badge, Modal } from '../components/ui';
 import { cohortName, missingStamps, trainerName, type Row } from '../lib/metrics';
 import { useContact } from '../lib/fresh';
@@ -261,12 +262,6 @@ export function DiscordSheetCard() {
 }
 
 // ---- Auto-sync from the Discord sheet ------------------------------------------------------------
-/** What the hourly checks of the records and the app found broken. The Discord sheet's own errors are known at once, below. */
-const failedChecks = (st: Record<string, string>): string[] => {
-  try { return (JSON.parse(st.att_crawl_results || '[]') as Row[]).filter((r) => r.name !== 'Discord Sheet Crawler').flatMap((r) => r.findings.filter((f: Row) => f.level === 'fail').map((f: Row) => f.text)); }
-  catch { return []; }
-};
-
 /** Attendance page: is the Discord sheet syncing on its own, and what needs a trainer today. */
 export function AutoSyncBar({ onManual }: { onManual: () => void }) {
   const s = useStore();
@@ -286,23 +281,22 @@ export function AutoSyncBar({ onManual }: { onManual: () => void }) {
   // Set up once: while everything works, nothing shows here (the connection lives in Portal Sync & Settings); it appears only when something fails.
   // One missed read of the log-outs is made up 15 minutes later, so they count as stopped after an hour without one.
   const noOuts = state === 'live' && !!st.discord_log_error && !(age(st.discord_log_last) < 60);
-  const wrong = noOuts ? st.discord_log_error : state === 'live' ? failedChecks(st)[0] || '' : '';
-  if (state === 'live' && !wrong) return null;
+  if (state === 'live' && !noOuts) return <CheckBar of={['Records Crawler', 'App Crawler', 'Refreshers Crawler']} />; // what the Discord Sheet Crawler finds is what this bar says
   if (reading) return <div className="sync-bar live"><span className="sb-dot" /><div className="sb-main"><b>Reading The Discord Sheet Now</b><span>Last read {relTime(last)}. New times show here in a moment.</span></div></div>;
   return (
     <>
-      <div className={`sync-bar ${wrong ? 'stale' : state}`}>
+      <div className={`sync-bar ${noOuts ? 'stale' : state}`}>
         <span className="sb-dot" />
         <div className="sb-main">
-          <b>{noOuts ? 'Log-Outs Are Not Coming In' : wrong ? 'A Check Found A Problem' : state === 'stale' ? 'Discord Sheet Sync Has Stopped' : 'Discord Sheet Is Not Connected'}</b>
+          <b>{noOuts ? 'Log-Outs Are Not Coming In' : state === 'stale' ? 'Discord Sheet Sync Has Stopped' : 'Discord Sheet Is Not Connected'}</b>
           <span>
-            {wrong}
+            {noOuts && st.discord_log_error}
             {state === 'stale' && <>Last read {relTime(last)}. {st.discord_error}</>}
             {state === 'off' && <>{st.discord_error || 'Add TrainerPulse\'s robot email to the Discord sheet as a Viewer once; it then reads each trainee\'s Time In and Time Out every 15 minutes.'}</>}
           </span>
         </div>
         {needs > 0 && <button className="sb-needs" onClick={() => document.getElementById('needs-status')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>{needs} counted NCNS</button>}
-        {(noOuts || !wrong) && <button className="btn btn-primary" onClick={() => setSetup(true)}>{connected ? 'Fix It' : 'How To Connect'}</button>}
+        <button className="btn btn-primary" onClick={() => setSetup(true)}>{connected ? 'Fix It' : 'How To Connect'}</button>
       </div>
       {setup && <AutoSyncSetup onClose={() => setSetup(false)} />}
     </>

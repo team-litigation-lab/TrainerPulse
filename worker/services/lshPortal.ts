@@ -92,15 +92,14 @@ export async function syncLshPortal(store: Store, env: PortalEnv, look = true, t
   // Trainees TrainerPulse tracks whose Portal account is no longer approved: listed for a trainer to set their status.
   const live = new Set(approved.map((u) => String(u.username).toLowerCase()));
   const portalNames = new Set(users.map((u) => String(u.username).toLowerCase()));
-  const inactive = (await store.all('trainees'))
+  const { trainees, cohorts } = await store.people(); // with whoever has just come in
+  const inactive = trainees
     .filter((t) => ['In Training', 'Refresher'].includes(t.deployment_status) && t.external_portal_id && portalNames.has(String(t.external_portal_id).toLowerCase()) && !live.has(String(t.external_portal_id).toLowerCase()))
     .map((t) => t.full_name);
 
   // 3. Attendance the trainers took in the Portal, for the batches TrainerPulse tracks.
   let attendance = 0, skipped = 0, looked = look || added > 0 || newBatches > 0, problem = '';
   if (env.COURSE_KV && looked) try {
-    const trainees = await store.all('trainees');
-    const cohorts = await store.all('cohorts');
     const tracked = cohorts.filter((c) => c.external_portal_id && c.status !== 'Completed');
     const nameIndex = new Map<string, Row>();
     for (const t of trainees) nameIndex.set(`${t.cohort_id}|${norm(t.full_name)}`, t);

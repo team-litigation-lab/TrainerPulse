@@ -16,7 +16,7 @@ export function Badge({ children, t, outline, title }: { children: ReactNode; t?
 }
 
 export function Avatar({ name, color }: { name: string; color?: string }) {
-  return <span className="avatar" style={{ background: color || 'var(--text-3)' }} title={name}>{initials(name)}</span>;
+  return <span className="avatar" style={{ ['--me' as any]: color }} title={name}>{initials(name)}</span>;
 }
 
 export function Card({ title, icon, actions, children, className = '', flush }: { title?: ReactNode; icon?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string; flush?: boolean }) {

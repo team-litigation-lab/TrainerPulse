@@ -3,6 +3,7 @@ import { RefreshCw, RotateCw, Save, ShieldCheck } from 'lucide-react';
 import { http, useStore } from '../store';
 import { five } from '../lib/scorecard';
 import { TeamAccess } from './Auth';
+import { ModuleHealth } from '../components/ModuleHealth';
 import { Badge, Card, Empty } from '../components/ui';
 import { fmtStamp, relTime } from '../lib/util';
 
@@ -75,6 +76,8 @@ export default function Portal() {
           <button className="btn btn-primary" onClick={() => s.saveSettings(gen, 'Saved')}><Save size={14} /> Save</button>
         </div>
       </Card>
+
+      <ModuleHealth of="att_crawl_results" />
 
       <Card flush title="Sync History" actions={
         <select className="input sm" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Filter log">

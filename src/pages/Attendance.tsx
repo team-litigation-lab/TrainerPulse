@@ -345,9 +345,9 @@ function OffDaysEditor({ onClose }: { onClose: () => void }) {
         <div>
           <div className="row between mb">
             <h3>US Holidays</h3>
-            <select value={year} onChange={(e) => setYear(Number(e.target.value))}>{[y - 1, y, y + 1].map((x) => <option key={x}>{x}</option>)}</select>
+            <select className="input sm" value={year} aria-label="Year" onChange={(e) => setYear(Number(e.target.value))}>{[y - 1, y, y + 1].map((x) => <option key={x}>{x}</option>)}</select>
           </div>
-          <table className="table">
+          <table className="table off-days">
             <tbody>
               {usHolidays(year).map((h) => {
                 const working = work.includes(h.date);
@@ -366,11 +366,11 @@ function OffDaysEditor({ onClose }: { onClose: () => void }) {
           <h3 className="mb">Moved & Extra Off Days</h3>
           <p className="small muted">Moving a holiday? Set it to Working, then add the new off day here.</p>
           <div className="row wrap mb">
-            <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-            <input placeholder="Reason, e.g. Moved Thanksgiving" value={name} onChange={(e) => setName(e.target.value)} />
+            <input type="date" className="input sm" value={date} aria-label="New off day" onChange={(e) => setDate(e.target.value)} />
+            <input className="input sm" placeholder="Reason, e.g. Moved Thanksgiving" value={name} onChange={(e) => setName(e.target.value)} />
             <button className="btn btn-primary btn-sm" disabled={!date} onClick={() => { setAdd((a) => [...a.filter((x) => x.date !== date), { date, name: name || 'Off Day' }]); setDate(''); setName(''); }}><Plus size={13} /> Add Off Day</button>
           </div>
-          <table className="table">
+          <table className="table off-days">
             <tbody>
               {!add.length && <tr><td className="faint">No extra off days.</td></tr>}
               {[...add].sort((a, b) => a.date.localeCompare(b.date)).map((a) => (

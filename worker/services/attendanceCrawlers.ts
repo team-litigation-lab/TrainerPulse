@@ -1,25 +1,28 @@
 /**
- * Three crawlers that watch the Attendance module (settings key att_crawl_results). They run every hour in the
- * background; the Attendance page shows a line only when something fails.
+ * Three crawlers that watch the Attendance module (settings key att_crawl_results, with those of trainingCrawlers.ts). They
+ * run every hour in the background; a page shows a line only when something it is about fails, and Portal Sync & Settings
+ * lists them all.
  *  1. Discord Sheet Crawler — the Discord sheet opens, its log tab is there, the pull ran in the last hour without an
  *     error, and on a training day past the no-stamp cutoff someone has stamped in.
  *  2. Records Crawler — for the last 14 days: every trainee in training has a record on each training day the sheet
  *     has stamps for (else the automatic NCNS missed them); no automatic NCNS on a day off; a log-out for every past
- *     log-in; Time Out after Time In;
+ *     log-in; Time Out after Time In; nothing on a day that has not come yet;
  *     Present/Late matches the shift start; times fall in working hours (a time zone slip shows up here).
  *  3. App Crawler — the app serves the Attendance Sheet with its Export to Sheets, Attendance Report, Check the Sheet,
- *     Expected Hours, overtime approval and color key.
+ *     Expected Hours, overtime approval and color key, and the Refreshers, Trainer Calendar and Tracker.
  */
 import type { Env, Row, Store } from '../db.ts';
-import { run, type CrawlResult } from './profileCrawlers.ts';
+import type { Seen } from './courseScores.ts';
 import { openSheet } from './googleSheet.ts';
+import { run, type CrawlResult } from './profileCrawlers.ts';
+import { PORTAL_WORK } from './refreshers.ts';
+import { list, trainingCrawlers } from './trainingCrawlers.ts';
 import { arrival, expectedOnSheet, nowIn } from '../discord.ts';
 import { setRules, stageOn } from '../../src/lib/program.ts';
 import { trainingOn } from '../../src/lib/refreshers.ts';
 
 const addDays = (d: string, n: number) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
 const mins = (hm: string) => { const m = /^(\d{1,2}):(\d{2})/.exec(hm || ''); return m ? Number(m[1]) * 60 + Number(m[2]) : NaN; };
-const list = (xs: string[], n = 6) => `${xs.slice(0, n).join(', ')}${xs.length > n ? ` and ${xs.length - n} more` : ''}`;
 
 export function discordCrawler(store: Store) {
   return run('Discord Sheet Crawler', async (f, tick) => {
@@ -47,7 +50,7 @@ export function discordCrawler(store: Store) {
     const now = nowIn(tz);
     const cutoff = /^\d{2}:\d{2}$/.test(settings.no_stamp_after || '') ? settings.no_stamp_after : '10:00';
     setRules({ settings } as any);
-    const cohorts = (await store.all('cohorts')) as Row[];
+    const { cohorts } = await store.people();
     const training = cohorts.filter((c) => c.start_date && c.start_date <= now.date && (!c.end_date || c.end_date >= now.date) && stageOn(c, now.date));
     tick();
     if (training.length && now.hm >= cutoff) {
@@ -65,7 +68,7 @@ export function recordsCrawler(store: Store) {
     const cutoff = /^\d{2}:\d{2}$/.test(settings.no_stamp_after || '') ? settings.no_stamp_after : '10:00';
     setRules({ settings } as any);
     const from = [addDays(now.date, -14), settings.discord_since || ''].sort().pop()!;
-    const [trainees, cohorts] = [(await store.all('trainees')) as Row[], (await store.all('cohorts')) as Row[]];
+    const { trainees, cohorts } = await store.people();
     const cohortOf = new Map(cohorts.map((c) => [c.id, c]));
     const recs = (await store.db.prepare('SELECT * FROM attendance_records WHERE date >= ?').bind(from).all<Row>()).results;
     const byKey = new Map(recs.map((r) => [`${r.trainee_id}|${r.date}`, r]));
@@ -99,8 +102,10 @@ export function recordsCrawler(store: Store) {
         tick(); if (should && should !== r.status) wrongStatus.push(`${name(r.trainee_id)} on ${r.date} (${r.status}, in at ${String(r.time_in).slice(0, 5)}${at?.stage.from ? `, shift ${at.stage.from}` : ''})`);
       }
     }
-    const ahead = recs.filter((r) => r.date > now.date).map((r) => `${name(r.trainee_id)} on ${r.date} (${r.org_status || r.status})`);
-    tick(); if (ahead.length) f.push({ level: 'warn', text: `Marked ahead of time (probably an accidental click; open the day and click Clear): ${list(ahead)}` });
+    // A day that has not come yet: marked by a trainer it is a click to undo; TrainerPulse itself never should.
+    const ahead = (own: boolean) => recs.filter((r) => r.date > now.date && own === (['auto', 'discord'].includes(r.source) || String(r.notes || '').startsWith(PORTAL_WORK))).map((r) => `${name(r.trainee_id)} on ${r.date} (${r.org_status || r.status})`);
+    tick(); if (ahead(true).length) f.push({ level: 'fail', text: `TrainerPulse marked a day that has not come yet: ${list(ahead(true))}` });
+    tick(); if (ahead(false).length) f.push({ level: 'warn', text: `Marked ahead of time (probably an accidental click; open the day and click Clear): ${list(ahead(false))}` });
     if (offAuto.length) f.push({ level: 'fail', text: `Automatic NCNS on a day off: ${list(offAuto)}` });
     if (noOut.length) f.push({ level: 'warn', text: `Logged in but no log-out: ${list(noOut)}` });
     if (backwards.length) f.push({ level: 'warn', text: `Time Out before Time In: ${list(backwards)}` });
@@ -117,14 +122,16 @@ export function attendanceAppCrawler(env: Env) {
     const js = /src="(\/assets\/[^"]+\.js)"/.exec(await page.text())?.[1];
     tick(); if (!js) { f.push({ level: 'fail', text: 'The app page has no script.' }); return; }
     const code = await (await env.ASSETS.fetch(new Request(`https://app.local${js}`))).text();
-    for (const [what, needle] of [['Attendance Sheet page', 'Attendance Sheet'], ['Export to Sheets button', 'Export to Sheets'], ['Attendance Report', 'Attendance Summary'], ['Check the Sheet button', 'Check the Sheet'], ['Expected Hours', 'Expected Hours'], ['overtime approval', 'Overtime To Approve'], ['color key', 'Color key'], ['Holidays & Off Days', 'Holidays & Off Days']]) {
+    for (const [what, needle] of [['Attendance Sheet page', 'Attendance Sheet'], ['Export to Sheets button', 'Export to Sheets'], ['Attendance Report', 'Attendance Summary'], ['Check the Sheet button', 'Check the Sheet'], ['Expected Hours', 'Expected Hours'], ['overtime approval', 'Overtime To Approve'], ['color key', 'Color key'], ['Holidays & Off Days', 'Holidays & Off Days'],
+      ['Training Days', 'Training Days'], ['Refreshers section', 'Refreshers'], ['Trainer Calendar', 'Trainer Calendar'], ['Trainee Tracker', 'Trainee Tracker']]) {
       tick(); if (!code.includes(needle)) f.push({ level: 'fail', text: `The ${what} is missing from the app.` });
     }
   });
 }
 
-export async function runAttendanceCrawlers(store: Store, env: Env): Promise<CrawlResult[]> {
-  const results = [await discordCrawler(store), await recordsCrawler(store), await attendanceAppCrawler(env)];
+/** `seen`: what the sync just before read on the Portal. */
+export async function runAttendanceCrawlers(store: Store, env: Env, seen?: Seen): Promise<CrawlResult[]> {
+  const results = [await discordCrawler(store), await recordsCrawler(store), await attendanceAppCrawler(env), ...await trainingCrawlers(store, env, seen)];
   await store.setSetting('att_crawl_results', JSON.stringify(results));
   return results;
 }
