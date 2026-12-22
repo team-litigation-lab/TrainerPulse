@@ -148,6 +148,10 @@ export function missingStamps(db: DB): { trainee: Row; date: string; record: Row
 const addDaysIso = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 
 /** Personal workspaces are private: 'own' = a trainer signed in with their own password, 'none' = team password, 'all' = local dev. */
+/** "All Trainers" as the person a task is for: the server makes one task for each of them. */
+export const ALL_TRAINERS = -1;
+/** The team's tasks. One that somebody keeps to their own workspace (personal) is not among them. */
+export const teamTasks = (db: DB) => db.tasks.filter((t) => !t.personal);
 export const workspaceAccess = (db: DB): 'all' | 'own' | 'none' => ((db as any).workspace_access || 'all');
 export const canOpenWorkspace = (db: DB, trainerId: number) => {
   const a = workspaceAccess(db);

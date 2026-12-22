@@ -101,8 +101,9 @@ export default function Workspace({ trainerId }: { trainerId: number }) {
     s.toast(failed || 'Goals cleared for a new day', failed ? 'error' : 'ok');
   };
 
+  const from = (x: Row) => (x.personal ? 'only you see this' : `from ${trainerName(db, x.assigned_by_id)}`);
   const event = (e: Row, when: string, sub?: string): AgendaItem => ({ key: `e${e.id}`, when, kind: catOf(e.category).name || 'Event', title: e.title, sub, onClick: () => s.openForm('event', e) });
-  const task = (x: Row, when: string): AgendaItem => ({ key: `t${x.id}`, when, late: when === 'Overdue', kind: isUrgent(x) ? 'Urgent Task' : 'Task', title: x.title, sub: `from ${trainerName(db, x.assigned_by_id)}`, onClick: () => s.openForm('task', x) });
+  const task = (x: Row, when: string): AgendaItem => ({ key: `t${x.id}`, when, late: when === 'Overdue', kind: isUrgent(x) ? 'Urgent Task' : 'Task', title: x.title, sub: from(x), onClick: () => s.openForm('task', x) });
   // Today's agenda: calendar + everything that falls due today or earlier
   const agenda: AgendaItem[] = [
     ...schedule.map((e) => event(e, fmtTime(e.start_datetime))),
@@ -195,7 +196,7 @@ export default function Workspace({ trainerId }: { trainerId: number }) {
               <button className="goal-check" title="Mark done" onClick={() => s.update('tasks', x.id, { status: 'Done' }, { toast: 'Task completed' })} />
               <div className="grow" style={{ cursor: 'pointer' }} onClick={() => s.openForm('task', x)}>
                 <b>{isUrgent(x) && <Flame size={14} className="flame" />} {x.title}</b>
-                <div className="small muted">from {trainerName(db, x.assigned_by_id)} · {x.status}</div>
+                <div className="small muted">{x.status} · {from(x)}</div>
               </div>
               <Due d={x.due_date} today={today} />
             </div>

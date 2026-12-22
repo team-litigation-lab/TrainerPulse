@@ -3,7 +3,7 @@ import { shiftOn, stageOn, setRules } from '../lib/program';
 import { useStore } from '../store';
 import { NeedsStatusPanel } from './AttendanceDiscord';
 import { Avatar, Badge, Empty } from '../components/ui';
-import { activeTrainers, assigneeLabel, canOpenWorkspace, byId, catOf, cohortName, consecutiveAbsences, currentStatus, eventsOn, matt, missingStamps, spotlight, traineeName, trainerName, type Row } from '../lib/metrics';
+import { activeTrainers, assigneeLabel, canOpenWorkspace, byId, catOf, cohortName, consecutiveAbsences, currentStatus, eventsOn, matt, missingStamps, spotlight, teamTasks, traineeName, trainerName, type Row } from '../lib/metrics';
 import { addDays, fmtDate, fmtDow, fmtTime, initials, relTime, todayStr, tomorrowStr } from '../lib/util';
 
 const fmt12 = (hm: string) => { const [h, m] = hm.split(':').map(Number); return `${((h + 11) % 12) + 1}${m ? `:${String(m).padStart(2, '0')}` : ''}${h < 12 ? 'am' : 'pm'}`; };
@@ -26,7 +26,7 @@ export default function Home() {
       .sort((a, b) => b.is_pinned - a.is_pinned || a.is_resolved - b.is_resolved || b.id - a.id);
 
   // ---- auto-pulled items ----
-  const urgentTasks = db.tasks.filter((t) => t.priority === 'Urgent' && t.assigned_by_id === lead?.id && t.status !== 'Done');
+  const urgentTasks = teamTasks(db).filter((t) => t.priority === 'Urgent' && t.assigned_by_id === lead?.id && t.status !== 'Done');
   // Only while it lasts: once the same sync has worked again, there is nothing to look at.
   const syncAlerts = db.portal_sync_logs.filter((l, i, all) => l.status !== 'success' && Date.now() - new Date(l.synced_at).getTime() < 86400000 && !all.slice(i + 1).some((x) => x.entity_type === l.entity_type && x.status === 'success')).slice(-2);
   const freshUpdates = db.resources.filter((r) => r.category === 'Management Update' && Date.now() - new Date(r.updated_at.replace(' ', 'T') + (r.updated_at.includes('Z') ? '' : 'Z')).getTime() < 3 * 86400000);
@@ -37,7 +37,7 @@ export default function Home() {
       return acc;
     }, {}),
   );
-  const tasksTomorrow = db.tasks.filter((t) => t.due_date === tomorrow && t.status !== 'Done');
+  const tasksTomorrow = teamTasks(db).filter((t) => t.due_date === tomorrow && t.status !== 'Done');
   const followUps = db.coaching_logs.filter((l) => l.follow_up_date === tomorrow && l.status !== 'Resolved');
   const milestonesTomorrow = db.action_plan_milestones.filter((m) => m.due_date === tomorrow && !m.is_completed && ['Active', 'Escalated'].includes(byId(db.trainee_action_plans, m.action_plan_id)?.status));
 
@@ -159,7 +159,7 @@ export default function Home() {
         <div className="lineup">
           {activeTrainers(db).map((t) => {
             const st = currentStatus(db, t.id);
-            const open = db.tasks.filter((x) => x.assigned_to_id === t.id && x.status !== 'Done').length;
+            const open = teamTasks(db).filter((x) => x.assigned_to_id === t.id && x.status !== 'Done').length;
             return (
               <button key={t.id} className="lineup-card" style={{ ['--me' as any]: t.color_code || '#e8b54a', cursor: canOpenWorkspace(db, t.id) ? undefined : 'default' }} onClick={() => canOpenWorkspace(db, t.id) && s.navigate(`/workspace/${t.id}`)}>
                 <span className="tr-avatar">{initials(t.name)}</span>

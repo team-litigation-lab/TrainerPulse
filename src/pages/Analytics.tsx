@@ -8,7 +8,7 @@ import { ytdSections } from '../lib/reports';
 import { Badge, Card, Empty, Kpi, Stars, Tabs } from '../components/ui';
 import { ChartTip, DownloadChart, Legend, SERIES } from '../components/charts';
 import { breakOf, payByTrainee, payDays, rateOf, total, totalHours } from '../lib/salary';
-import { activeTrainers, attendanceRate, byId, cohortName, competencyDelta, eventHours, inRange, rangeBounds, traineeName, trainerName, type Row } from '../lib/metrics';
+import { activeTrainers, attendanceRate, byId, cohortName, competencyDelta, eventHours, inRange, rangeBounds, teamTasks, traineeName, trainerName, type Row } from '../lib/metrics';
 import { avg, downloadCsv, fmtDate, fmtFull, fmtMonth, money, pct, sum, todayStr } from '../lib/util';
 
 type Tab = 'overview' | 'reports' | 'feedback';
@@ -81,7 +81,7 @@ export default function Analytics() {
         'Utilization % (Training)': total ? r1((training / total) * 100) : null,
         'Coaching Logs': db.coaching_logs.filter((l) => l.trainer_id === t.id && inRange(l.date, b)).length,
         'Action Plans Owned': plans.filter((p) => p.owner_trainer_id === t.id).length,
-        'Tasks Completed': db.tasks.filter((x) => x.assigned_to_id === t.id && x.status === 'Done').length,
+        'Tasks Completed': teamTasks(db).filter((x) => x.assigned_to_id === t.id && x.status === 'Done').length,
         'Avg Feedback (5)': r1(avg(fb.map((f) => f.overall_rating))),
       };
     });

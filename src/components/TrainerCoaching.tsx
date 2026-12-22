@@ -3,7 +3,7 @@ import { CheckCheck, ClipboardCheck, Eye, Lock, MessageSquareHeart, Plus, Scale,
 import { useStore } from '../store';
 import { Badge, Seg } from './ui';
 import { FOCUS_METRICS } from './forms';
-import { activeTrainers, isOverdueLog, trainerName, traineeName, type DB, type Row } from '../lib/metrics';
+import { activeTrainers, isOverdueLog, teamTasks, trainerName, traineeName, type DB, type Row } from '../lib/metrics';
 import { addDays, fmtDate, todayStr } from '../lib/util';
 
 const PERIODS = ['30 Days', '90 Days', 'This Year'] as const;
@@ -45,7 +45,7 @@ export function TrainerCoachingDesk() {
       feedback: fb.length ? fb.reduce((a, f) => a + Number(f.overall_rating), 0) / fb.length : null,
       fbN: fb.length,
       flags: db.trainee_flags.filter((f) => f.owner_trainer_id === t.id && f.status !== 'Resolved').length,
-      tasks: db.tasks.filter((x) => x.assigned_to_id === t.id && x.status !== 'Done' && x.due_date && x.due_date < today).length,
+      tasks: teamTasks(db).filter((x) => x.assigned_to_id === t.id && x.status !== 'Done' && x.due_date && x.due_date < today).length,
       last: mine[0],
       next,
       focus: FOCUS_METRICS.map((f) => logs.filter((l) => inPeriod(l.date) && l.focus_metric === f).length),

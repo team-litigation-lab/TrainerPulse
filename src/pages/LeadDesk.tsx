@@ -3,7 +3,7 @@ import { SalaryCard } from '../components/Salary';
 import { useStore } from '../store';
 import { Badge } from '../components/ui';
 import {
-  byId, cohortName, isOverdueLog, missingStamps, planNeedsReview, spotlight, traineeName, trainerName, type Row,
+  byId, cohortName, isOverdueLog, missingStamps, planNeedsReview, spotlight, teamTasks, traineeName, trainerName, type Row,
 } from '../lib/metrics';
 import { addDays, fmtDate, todayStr } from '../lib/util';
 
@@ -38,7 +38,7 @@ export function LeadDesk() {
   for (const p of db.trainee_action_plans.filter((p) => planNeedsReview(db, p))) {
     items.push({ level: p.status === 'Escalated' ? 0 : 1, area: 'Action Plan', item: `${traineeName(db, p.trainee_id)}: ${p.title}`, detail: p.status === 'Escalated' ? 'Escalated' : 'Past due step or target', owner: trainerName(db, p.owner_trainer_id), date: p.target_date || '', open: () => s.openPlan(p.id) });
   }
-  for (const t of db.tasks.filter((t) => t.status !== 'Done' && t.due_date && t.due_date < today)) {
+  for (const t of teamTasks(db).filter((t) => t.status !== 'Done' && t.due_date && t.due_date < today)) {
     items.push({ level: t.priority === 'Urgent' ? 0 : 1, area: 'Dept. Task', item: `Overdue: ${t.title}`, detail: t.priority || '', owner: trainerName(db, t.assigned_to_id), date: t.due_date, open: () => s.navigate('/operations') });
   }
   for (const f of db.feedback_logs.filter((f) => f.overall_rating && f.overall_rating <= 2 && f.date >= addDays(today, -30))) {

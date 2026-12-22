@@ -12,6 +12,7 @@ import { openProfileSheet, sheetIdOf, syncProfiles, traineeProfile } from './ser
 import { folderIdOf, photoLinks, screenshotImage, syncScreenshots } from './services/requirements.ts';
 import { HttpError, lit, Store, TABLES, type Env, type Row } from './db.ts';
 import { ensureSchema, resetAll } from './seed.ts';
+import { ALL_TRAINERS } from '../src/lib/metrics.ts';
 import { getPortalApi, getPortalConfig, getPortalMode } from './services/portalApi.ts';
 import { autoNcns, importDiscordRows } from './discord.ts';
 import { syncCourseScores } from './services/courseScores.ts';
@@ -150,11 +151,14 @@ async function api(req: Request, env: Env, store: Store, path: string, ctx: Exec
   const viewer: number | null | 'all' = session === 'dev' ? 'all' : await sessionTrainer(store, session);
   // Trainer coaching notes are the Lead's: private unless the Lead shares one with that trainer or with the team.
   const isLead = viewer === 'all' || (viewer !== null && /lead/i.test(String((await store.get('trainers', viewer))?.role || '')));
+  // A task someone keeps to their own workspace is theirs alone, as their goals and reminders are.
+  const seesTask = (r: Row) => !r.personal || viewer === 'all' || (viewer !== null && Number(r.assigned_to_id) === viewer);
   const seesCoaching = (r: Row) => isLead || r.visibility === 'Team' || (r.visibility === 'Trainer' && viewer !== null && Number(r.trainer_id) === viewer);
   const boot = async () => {
     const now = new Date().toISOString();
     const d: Row = await bootstrap(env, store);
     if (viewer !== 'all') for (const t of PRIVATE_TABLES) d[t] = (d[t] || []).filter((r: Row) => viewer !== null && Number(r.trainer_id) === viewer);
+    d.tasks = (d.tasks || []).filter(seesTask);
     d.trainer_coaching = (d.trainer_coaching || []).filter(seesCoaching);
     d.calendars = await calendarStatus(store);
     return { ...d, now, rev: revOf(d.settings), signed_in_as: viewer === 'all' ? null : viewer, workspace_access: viewer === 'all' ? 'all' : viewer ? 'own' : 'none', is_lead: isLead };
@@ -377,6 +381,23 @@ async function api(req: Request, env: Env, store: Store, path: string, ctx: Exec
         const row = await store.get(table, id);
         if (!row || Number(row.trainer_id) !== viewer) throw new HttpError(403, 'This belongs to another trainer\'s workspace.');
         if (m === 'PATCH') { const { trainer_id: _drop, ...patch } = await body(req); return json(await store.update(table, id, patch)); }
+      }
+    }
+    if (table === 'tasks') {
+      const row = id !== null ? await store.get(table, id) : null;
+      if (row && !seesTask(row)) throw new HttpError(403, 'This belongs to another trainer\'s workspace.');
+      if (m === 'GET' && id === null) return json((await store.all(table)).filter(seesTask));
+      if ((m === 'POST' && id === null) || (m === 'PATCH' && row)) {
+        const b = await body(req), t: Row = { ...row, ...b }, to = Number(t.assigned_to_id);
+        // Only what someone adds for themselves can be theirs alone. A task from anyone else, such as the Lead, is the team's too.
+        if (t.personal && (to !== Number(t.assigned_by_id) || (viewer !== 'all' && to !== viewer))) b.personal = 0;
+        if (m === 'PATCH') return json(await store.update(table, id!, b));
+        if (to !== ALL_TRAINERS) return json(await store.insert(table, b), 201);
+        if (!isLead) throw new HttpError(403, 'Only the Lead can give a task to all trainers.');
+        const team = (await store.all('trainers')).filter((x) => x.is_active && x.id !== Number(b.assigned_by_id));
+        if (!team.length) throw new HttpError(400, 'There are no other trainers yet.');
+        const made = await store.db.batch<Row>(team.map((x) => store.insertStmt(table, { ...b, assigned_to_id: x.id })));
+        return json(made[0].results[0], 201);
       }
     }
     if (m === 'GET' && id === null) return json(await store.all(table));

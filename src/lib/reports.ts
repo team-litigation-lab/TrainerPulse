@@ -4,7 +4,7 @@
  * LSH branding by the Google script) or to CSV.
  */
 import {
-  attendanceRate, byId, cohortName, competencyDelta, eventHours, inRange, planProgress, traineeName, trainerName,
+  attendanceRate, byId, cohortName, competencyDelta, eventHours, inRange, planProgress, teamTasks, traineeName, trainerName,
   type DB, type Row,
 } from './metrics';
 import { decisionOf, fmtSpan, overtimeOf } from './overtime';
@@ -79,7 +79,7 @@ function feedback(s: Scope): Section[] {
 
 function team(s: Scope): Section[] {
   const { db } = s;
-  const tasks = db.tasks.filter((t) => inRange(t.due_date || t.created_at, s)).sort((a, b) => (a.due_date || '').localeCompare(b.due_date || ''));
+  const tasks = teamTasks(db).filter((t) => inRange(t.due_date || t.created_at, s)).sort((a, b) => (a.due_date || '').localeCompare(b.due_date || ''));
   const events = db.schedule_events.filter((e) => inRange(e.start_datetime, s));
   return [
     sec('Dept. Tasks', [['Due', 'date'], ['Task'], ['Assigned To'], ['Assigned By'], ['Priority', 'status'], ['Status', 'status'], ['Details']],
