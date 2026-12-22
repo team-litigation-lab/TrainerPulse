@@ -54,13 +54,14 @@ export function SalaryCard({ year }: { year: number }) {
   const month = today.slice(0, 7);
   const thisMonth = total(days.filter((d) => d.date.startsWith(month)));
   const noOut = days.filter((d) => d.noOut).length;
+  const held = days.reduce((n, d) => n + d.held, 0);
   const batches = [...new Set(people.map((p) => p.trainee.cohort_id))].map((cid) => {
     const ps = people.filter((p) => p.trainee.cohort_id === cid);
     return { cid, name: cid ? cohortName(db, cid) : 'No batch', n: ps.length, hours: totalHours(ps), pay: total(ps) };
   }).sort((a, b) => b.pay - a.pay);
   const exportCsv = () => downloadCsv(`trainee-salary-${year}`, people.map((p) => ({
     Trainee: p.trainee.full_name, Batch: cohortName(db, p.trainee.cohort_id), 'Days Paid': p.days, 'Paid Hours': Math.round(p.hours * 100) / 100,
-    [`Salary To Date (${sym})`]: Math.round(p.pay * 100) / 100, 'Days Without Time Out': p.noOut, From: p.first, To: p.last,
+    [`Salary To Date (${sym})`]: Math.round(p.pay * 100) / 100, 'Days Without Time Out': p.noOut, 'Overtime Not Approved (h)': Math.round(p.held * 100) / 100, From: p.first, To: p.last,
   })));
   const Stat = ({ n, l, tone = '' }: { n: string; l: string; tone?: string }) => <div className={`sal-stat ${tone}`}><b>{n}</b><span>{l}</span></div>;
 
@@ -81,6 +82,7 @@ export function SalaryCard({ year }: { year: number }) {
           <Stat n={String(noOut)} l="Days with no Time Out (unpaid)" tone={noOut ? 'warn' : ''} />
         </div>
         {!rate && <div className="watch-note" style={{ borderRadius: 8, margin: '12px 0 0' }}>Set the training hourly rate to see salary. Hours are already being counted.</div>}
+        {held > 0 && <p className="small muted" style={{ margin: '10px 0 0' }}>Not counted: {hrs(held)} of overtime that is not approved.</p>}
         {db.settings.training_rate_updated && <p className="small faint" style={{ margin: '10px 0 0' }}>Rate last changed {relTime(db.settings.training_rate_updated)}.</p>}
       </div>
       {batches.length > 1 && (

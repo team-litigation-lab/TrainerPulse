@@ -772,13 +772,37 @@ table.table { font-size: 17.5px; }
 .att-grid .day-cell.is-today { background: #fdf4e0; }
 .att.has-reason { position: relative; }
 .att.has-reason::after { content: ''; position: absolute; top: 2px; right: 2px; width: 6px; height: 6px; border-radius: 50%; background: var(--info, #2563eb); }
-.att-card { position: fixed; transform: translateX(-50%); z-index: 1000; width: 280px; background: var(--surface, #fff); color: var(--text); border: 1px solid var(--line, #d8dde6); border-radius: 10px; box-shadow: 0 10px 28px rgba(15, 23, 42, .18); padding: 10px 12px; font-size: 13px; text-align: left; white-space: normal; }
+.att-card { position: fixed; transform: translateX(-50%); z-index: 1000; width: 280px; max-height: calc(100vh - 16px); overflow-y: auto; background: var(--surface, #fff); color: var(--text); border: 1px solid var(--line, #d8dde6); border-radius: 10px; box-shadow: 0 10px 28px rgba(15, 23, 42, .18); padding: 10px 12px; font-size: 13px; text-align: left; white-space: normal; }
 .att-card textarea { width: 100%; margin-top: 4px; font-size: 13px; }
 .att-card-head { font-weight: 700; margin-bottom: 2px; }
+.att-card .small { font-size: 13px; }
+.att-card-do { display: grid; grid-template-columns: 1fr auto; gap: 6px; margin-top: 10px; }
+.att-card-do .btn { justify-content: center; }
+.att-card-do .btn.off { opacity: .55; }
+.att-card-do select { grid-column: 1 / -1; width: 100%; }
 .att-card-label { margin-top: 6px; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--text-2); }
 .att-times { display: flex; flex-direction: column; align-items: center; gap: 1px; }
 .att-t { font-size: 10.5px; line-height: 1.15; font-variant-numeric: tabular-nums; color: var(--text-2); white-space: nowrap; }
 .att-t.out { color: var(--text-3, #6b7280); }
+/* A log-out past the expected hours: red until the Lead approves it (filled while it waits), green once approved. */
+.ot-out, .att-t.ot-out { color: var(--bad); font-weight: 800; }
+.att-t.ot-out.pending { background: var(--bad-bg); border-radius: 4px; padding: 1px 3px; }
+.ot-out.approved, .att-t.ot-out.approved { color: var(--good); }
+.ot-line { font-weight: 700; color: var(--bad); }
+.ot-line.approved { color: var(--good); }
+.ot-act { gap: 6px; margin-top: 6px; }
+.att-card .ot-act { margin-bottom: 8px; }
+.ot-list { max-height: 60vh; overflow-y: auto; border: 1px solid var(--border); border-radius: 10px; }
+.ot-row { display: grid; grid-template-columns: minmax(150px, 1fr) minmax(0, 1.8fr) auto; gap: 4px 18px; align-items: center; padding: 10px 14px; }
+.ot-row + .ot-row { border-top: 1px solid var(--border); }
+.ot-row .ot-act { margin-top: 0; }
+.ot-row .ot-out { white-space: nowrap; }
+@media (max-width: 760px) { .ot-row { grid-template-columns: 1fr; } .ot-list { max-height: 46vh; } }
+.ot-hours th, .ot-hours td { padding: 8px 10px; }
+.ot-panel { border-left: 4px solid var(--bad); }
+.ot-who { font-weight: 400; gap: 8px; cursor: pointer; }
+.legend-row .att-t { min-width: 34px; text-align: center; font-size: 12px; }
+.batch-now.more { background: var(--good-bg); color: var(--good); }
 .att-grid .day-cell.folded { font-weight: 700; font-size: 14.5px; color: var(--text-2); background: #f3f5f9; }
 .att-grid tr.exited td:not(:nth-child(2)) { opacity: .55; }
 .st-select { font-weight: 800; font-size: 14.5px; border-radius: 8px; padding: 4px 8px; border: 1.5px solid var(--border); background: var(--surface); }
@@ -1053,7 +1077,7 @@ table.table { font-size: 17.5px; }
 .legend-wrap { position: relative; display: inline-flex; }
 .legend-chips { display: inline-flex; gap: 4px; background: none; border: 0; padding: 2px; cursor: help; }
 .legend-chips .att { min-width: 28px; height: 26px; font-size: 12px; }
-.legend-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 50; min-width: 230px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.18); }
+.legend-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 50; min-width: 300px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.18); }
 .legend-row { display: flex; align-items: center; gap: 10px; padding: 3px 0; font-weight: 600; }
 .legend-row .att { min-width: 30px; height: 24px; font-size: 12px; }
 

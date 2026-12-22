@@ -56,6 +56,7 @@ export async function ensureSchema(store: Store, tz?: string): Promise<void> {
   const n = await db.prepare('SELECT COUNT(*) AS n FROM trainers').first<Row>();
   if (!n?.n) await seed(store, tz);
   else if (from && from < 5) await insertRows(store, YEAR_END_HISTORY); // upgrading: load the Year-End report history once
+  if (from && from < 16 && (await store.getSettings()).history_done === '1') await store.setSetting('history_done', 'again'); // upgrading: read the Discord log once more, for every day's log-outs and returns
   await store.setSetting('schema_version', SCHEMA_VERSION);
 }
 

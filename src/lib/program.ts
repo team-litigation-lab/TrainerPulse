@@ -3,7 +3,7 @@ import { addDays, parseDate, todayStr } from './util';
 
 /** The LSH training route, in order. Day counts are the defaults; each batch can override them. */
 export const ROUTE = [
-  // Shift (Eastern): Litigation 8:00–12:00, every other module 8:00–17:00; a batch changes a module's hours in Training Days when extended or tweaked.
+  // Expected hours (Eastern): Litigation 8:00–12:00, every other module 8:00–17:00. Expected Hours changes them for every batch, Training Days for one.
   { key: 'foundational', name: 'Foundational', days: 16, from: '08:00', to: '17:00' },
   { key: 'litigation', name: 'Litigation', days: 8, from: '08:00', to: '12:00' },
   { key: 'medsum', name: 'Medsum and Demand', days: 5, from: '08:00', to: '17:00' },
@@ -59,8 +59,16 @@ export function offDaysOf(db: DB): Map<string, string> {
 }
 
 let OFF: Map<string, string> = new Map();
-/** Set once per render from the store (see useOffDays) so every schedule skips the same days. */
-export const setOffDays = (m: Map<string, string>) => { OFF = m; };
+type HourRules = Partial<Record<StageKey, { from?: string; to?: string }>>;
+/** The department's expected hours per training (settings.expected_hours); a training not in it keeps the standard hours. */
+export function hourRulesOf(db: DB): HourRules {
+  try { return JSON.parse((db.settings as Row)?.expected_hours || '{}') || {}; } catch { return {}; }
+}
+let HOURS: HourRules = {};
+/** Set from the store before any schedule is worked out, so every one skips the same days and uses the same hours. */
+export const setRules = (db: DB) => { OFF = offDaysOf(db); HOURS = hourRulesOf(db); };
+/** A training's expected hours before any change of the batch's own. */
+export const standardHours = (key: StageKey) => { const r = ROUTE.find((x) => x.key === key)!; return { from: HOURS[key]?.from || r.from, to: HOURS[key]?.to || r.to }; };
 const isWorkday = (d: string) => parseDate(d).getDay() % 6 !== 0 && !OFF.has(d);
 const nextWeekday = (d: string) => { let x = d; while (!isWorkday(x)) x = addDays(x, 1); return x; };
 /** Off days that fall inside a stage's span (for the column header note). */
@@ -82,7 +90,7 @@ export function scheduleOf(c: Row | undefined): Stage[] {
     let d = nextWeekday(o.start || cursor);
     const days: string[] = [];
     for (let i = 0; i < n; i++) { days.push(d); d = nextWeekday(addDays(d, 1)); }
-    out.push({ key: r.key, name: r.name, days, start: days[0] || '', end: days[days.length - 1] || '', custom: !!(o.start || o.days !== undefined), from: o.from ?? r.from, to: o.to ?? r.to });
+    out.push({ key: r.key, name: r.name, days, start: days[0] || '', end: days[days.length - 1] || '', custom: !!(o.start || o.days !== undefined), from: o.from ?? standardHours(r.key).from, to: o.to ?? standardHours(r.key).to });
     if (days.length) cursor = d;
   }
   return out;

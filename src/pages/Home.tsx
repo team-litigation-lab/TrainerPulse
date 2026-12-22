@@ -1,5 +1,5 @@
 import { Activity, AlertTriangle, CalendarClock, Check, ChevronRight, ClipboardCheck, ExternalLink, Megaphone, MessageSquarePlus, Pencil, Pin, Plus, Sparkles, Sunrise, Target, UserCheck, Users, Zap } from 'lucide-react';
-import { shiftOn, stageOn, offDaysOf, setOffDays } from '../lib/program';
+import { shiftOn, stageOn, setRules } from '../lib/program';
 import { useStore } from '../store';
 import { NeedsStatusPanel } from './AttendanceDiscord';
 import { Avatar, Badge, Empty } from '../components/ui';
@@ -17,7 +17,7 @@ export default function Home() {
   const today = todayStr();
   const tomorrow = tomorrowStr();
   const lead = matt(db);
-  setOffDays(offDaysOf(db));
+  setRules(db);
 
   const notes = (col: string) =>
     db.daily_pulse_updates

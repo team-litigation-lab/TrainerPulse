@@ -6,12 +6,14 @@
  * account's email as a Viewer, once. Rows go through the same importer the old script used.
  */
 import type { Row, Store } from '../db.ts';
-import { autoNcns, importDiscordRows } from '../discord.ts';
+import { autoNcns, importDiscordRows, nowIn } from '../discord.ts';
 import { matchTrainee, parseStamp } from '../../src/lib/attendance.ts';
 
 export const DISCORD_SHEET_ID = '1s2919BfaxPvt3y5EeEfuxJeWpvn2Z0NVoo_tAXOfNOs';
 export const DISCORD_SHEET_GID = 564695155;
 const LAST_ROWS = 3000;
+/** How far back every run reads the log tab again, for log-outs that came in later. */
+const LOG_DAYS = 7;
 const GUESS: Record<string, RegExp> = {
   name: /^(trainee ?)?(full ?)?name$|display ?name|user ?name|member|author|discord ?name|nickname|^user$/i,
   timestamp: /time ?stamp|date ?time|^date$|^time$|logged ?at|posted|sent/i,
@@ -149,7 +151,8 @@ export async function pullDiscordSheet(store: Store): Promise<Row> {
 }
 
 /** Opens the Discord sheet: its tabs and a reader for one tab (Sheets API, else the export link, else public CSV). */
-export async function openSheet(settings: Record<string, string>, sheetId?: string): Promise<{ tabs: Tab[]; read: (t: Tab) => Promise<Grid>; tz: string; logGid: number }> {
+type Opened = { tabs: Tab[]; read: (t: Tab) => Promise<Grid>; tz: string; logGid: number };
+export async function openSheet(settings: Record<string, string>, sheetId?: string): Promise<Opened> {
   const id = sheetId || settings.discord_sheet_id || DISCORD_SHEET_ID;
   const logGid = Number(settings.discord_sheet_gid || DISCORD_SHEET_GID);
   let tz = settings.attendance_tz || 'America/New_York';
@@ -182,8 +185,15 @@ export async function openSheet(settings: Record<string, string>, sheetId?: stri
       };
     }
   }
-  return { tabs, read, tz, logGid };
+  // The two tabs a check reads twice (to save, then to show) are downloaded once.
+  const got = new Map<number, Promise<Grid>>(), twice = [logGid, Number(settings.timesheet_gid)];
+  return { tabs, tz, logGid, read: (t) => { if (!twice.includes(t.gid)) return read(t); let g = got.get(t.gid); if (!g) got.set(t.gid, g = read(t)); return g; } };
 }
+/** The earliest first day among the batches still in training. */
+const firstDay = async (store: Store) => (await store.all('cohorts')).filter((c) => c.status !== 'Completed' && c.start_date).map((c) => String(c.start_date)).sort()[0] || '';
+/** The attendance day a number of days ago (YYYY-MM-DD). */
+const daysAgo = (settings: Record<string, string>, n: number) =>
+  new Date(Date.parse(`${nowIn(settings.attendance_tz || 'America/New_York').date}T12:00:00Z`) - n * 864e5).toISOString().slice(0, 10);
 
 /**
  * Read-only: every row in any tab of the Discord sheet that names a trainee (first and last name) on a date, with
@@ -192,14 +202,14 @@ export async function openSheet(settings: Record<string, string>, sheetId?: stri
  */
 export async function lookupSheet(store: Store, name: string, date: string, all = false): Promise<Row> {
   const settings = await store.getSettings();
-  // For today, read the time stamps tab again first and save it, so a late log-in shows at once.
+  const opened = await openSheet(settings);
+  // For a day of the last week, read the time stamps again first and save them, so a late log-in or log-out shows at once.
   let refreshed: Row | null = null;
-  const today = new Intl.DateTimeFormat('en-CA', { timeZone: settings.attendance_tz || 'America/New_York' }).format(new Date());
-  if (date === today && !all) {
-    try { const r = await readSheet(store, true); refreshed = { saved: r.saved ?? 0, tab: r.tab || settings.timesheet_tab }; await autoNcns(store); }
+  if (date >= daysAgo(settings, LOG_DAYS) && date <= daysAgo(settings, 0) && !all) {
+    try { const r = await readSheet(store, true, opened); refreshed = { saved: r.saved ?? 0, tab: r.tab || settings.timesheet_tab }; await autoNcns(store); }
     catch (e: any) { refreshed = { error: String(e?.message || e).slice(0, 200) }; }
   }
-  const { tabs: all0, read, logGid } = await openSheet(settings);
+  const { tabs: all0, read, logGid } = opened;
   // The tabs that carry attendance first (time stamps, the Discord log, lates and tagging), then the rest;
   // within about 25 seconds, unless every tab was asked for: Google slows down quick reads.
   const rank = (t: Tab) => t.gid === Number(settings.timesheet_gid) ? 0 : t.gid === logGid ? 1 : /attend|late|tag|stamp|pto|look-?up|legend/i.test(t.title) ? 2 : /copy of|members|notes/i.test(t.title) ? 4 : 3;
@@ -235,21 +245,33 @@ export async function lookupSheet(store: Store, name: string, date: string, all 
 }
 
 /** fastOnly: read only the remembered time stamps tab, and fail rather than scan every tab. */
-async function readSheet(store: Store, fastOnly = false): Promise<Row> {
+async function readSheet(store: Store, fastOnly = false, open?: Opened): Promise<Row> {
   const settings = await store.getSettings();
-  const opened = await openSheet(settings);
+  const opened = open || await openSheet(settings);
   const { read, logGid, tz } = opened;
   let tabs = opened.tabs;
-  // History back to each batch's first day: the time stamps tab holds only today, so the raw Discord log tab is
-  // read once in full (from the earliest batch start) and its days are merged in. "Load History Again" repeats it.
+  // The time stamps tab lists only today's log-ins, so the log-outs (and a log-in it hasn't listed yet) come from the raw
+  // Discord log tab: its last week on every run.
+  const again = settings.history_done === 'again'; // set once by an upgrade: read it all one more time
+  const routine = async (): Promise<void> => {
+    let error = '';
+    try {
+      const g = await read(tabs.find((t) => t.gid === logGid) || { gid: logGid, title: 'Discord log' });
+      await importTable(store, g.vals, g.disp, tz, sheetTz(settings, g.disp, 0), again ? await firstDay(store) : daysAgo(settings, LOG_DAYS), true);
+      await store.setSetting('discord_log_last', new Date().toISOString());
+      if (again) await store.setSetting('history_done', '1');
+    } catch (e: any) { error = String(e?.message || e).slice(0, 300); }
+    if (error !== (settings.discord_log_error || '')) await store.setSetting('discord_log_error', error);
+  };
+  // History back to each batch's first day: the log tab is read once in full (from the earliest batch start) and its
+  // days are merged in. "Load History Again" repeats it.
   const history = async (): Promise<string> => {
-    if (settings.history_done === '1') return '';
+    if (settings.history_done === '1' || again) { await routine(); return ''; }
     let note: string;
     try {
       const log = tabs.find((t) => t.gid === logGid) || { gid: logGid, title: 'Discord log' };
       const g = await read(log);
-      const cohorts = await store.all('cohorts');
-      const since = cohorts.filter((c) => c.status !== 'Completed' && c.start_date).map((c) => String(c.start_date)).sort()[0] || '';
+      const since = await firstDay(store);
       const r = await importTable(store, g.vals, g.disp, tz, sheetTz(settings, g.disp, 0), since);
       note = `History from the "${log.title}" tab${since ? ` since ${since}` : ''}: ${r.saved} trainee-day(s) from ${r.rows} row(s)${r.first ? `, earliest ${r.first}` : ''}; ${r.reasons} trainee-day reason(s). Status values: ${r.kinds}.${r.gaps ? ` No rows at all on: ${r.gaps}.` : ''}${r.saved ? '' : ` ${r.detail}`}`;
     } catch (e: any) { note = `History could not be read from the Discord log tab: ${e?.message || e}`; }
@@ -398,7 +420,7 @@ async function importTimesheet(store: Store, disp: any[][], c: TsCols, title: st
   return { ...out, rows: rows.length, tab: title, sheet_tz: zone };
 }
 
-async function importTable(store: Store, vals: any[][], disp: any[][], tz: string, zone: string, since = ''): Promise<Row> {
+async function importTable(store: Store, vals: any[][], disp: any[][], tz: string, zone: string, since = '', routine = false): Promise<Row> {
   if (vals.length < 2) { await store.setSetting('discord_last_sync', new Date().toISOString()); return { saved: 0, rows: 0 }; }
   const head = (disp[0] || []).map((h: any) => String(h).trim());
   const col: Record<string, number> = {};
@@ -446,7 +468,7 @@ async function importTable(store: Store, vals: any[][], disp: any[][], tz: strin
   if (col.text !== undefined) for (const r of rows) { const k = String(r.text || '').trim().slice(0, 30) || '(blank)'; statuses.set(k, (statuses.get(k) || 0) + 1); }
   const skipped = new Map<string, number>();
   for (let i = 0; i < rows.length; i += 20000) {
-    const r = await importDiscordRows(store, rows.slice(i, i + 20000), { via: since ? 'history' : 'read automatically' });
+    const r = await importDiscordRows(store, rows.slice(i, i + 20000), { via: since ? 'history' : 'read automatically', routine });
     saved += Number(r.saved) || 0; reasons += Number(r.reasons) || 0; notTrainees += Number(r.not_trainees) || 0; unreadable += Number(r.unreadable) || 0;
     for (const x of (r.skipped as { name: string; rows: number }[]) || []) skipped.set(x.name, (skipped.get(x.name) || 0) + x.rows);
   }

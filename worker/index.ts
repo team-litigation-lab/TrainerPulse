@@ -10,7 +10,7 @@ import { runProfileCrawlers } from './services/profileCrawlers.ts';
 import { runAttendanceCrawlers } from './services/attendanceCrawlers.ts';
 import { openProfileSheet, sheetIdOf, syncProfiles, traineeProfile } from './services/profileSheet.ts';
 import { folderIdOf, photoLinks, screenshotImage, syncScreenshots } from './services/requirements.ts';
-import { HttpError, Store, TABLES, type Env, type Row } from './db.ts';
+import { HttpError, lit, Store, TABLES, type Env, type Row } from './db.ts';
 import { ensureSchema, resetAll } from './seed.ts';
 import { getPortalApi, getPortalConfig, getPortalMode } from './services/portalApi.ts';
 import { autoNcns, importDiscordRows } from './discord.ts';
@@ -43,7 +43,9 @@ function publicSettings(env: Env, s: Record<string, string>) {
   return out;
 }
 async function bootstrap(env: Env, store: Store) {
-  const res = await store.db.batch([...TABLES.map((t) => store.db.prepare(`SELECT * FROM ${t} ORDER BY id`)), store.db.prepare('SELECT key, value FROM system_settings')]);
+  // The sync log gains a few hundred lines a day: the page needs only the newest ones.
+  const rows = (t: string) => (t === 'portal_sync_logs' ? 'SELECT * FROM (SELECT * FROM portal_sync_logs ORDER BY id DESC LIMIT 500) ORDER BY id' : `SELECT * FROM ${t} ORDER BY id`);
+  const res = await store.db.batch([...TABLES.map((t) => store.db.prepare(rows(t))), store.db.prepare('SELECT key, value FROM system_settings')]);
   const data: Row = {};
   TABLES.forEach((t, i) => (data[t] = res[i].results));
   data.settings = publicSettings(env, Object.fromEntries((res[TABLES.length].results as Row[]).map((r) => [r.key, r.value ?? ''])));
@@ -240,6 +242,29 @@ async function api(req: Request, env: Env, store: Store, path: string): Promise<
     await store.db.prepare('DELETE FROM trainee_profiles').run();
     return json({ ok: true });
   }
+  // Overtime: only the Lead, signed in, approves an extension of the expected hours. One row per trainee and day:
+  // approve = the extension runs to `time`; decline = the log-out at `time` was seen and not approved; remove = no decision.
+  if (path === '/api/attendance/extensions' && m === 'POST') {
+    if (!isLead) throw new HttpError(403, 'Only the Lead can approve overtime.');
+    const items = [(await body(req)).items].flat().filter(Boolean) as Row[];
+    if (!items.length || items.length > 1000) throw new HttpError(400, 'Choose at least one trainee.');
+    const known = new Set((await store.all('trainees')).map((t) => t.id));
+    const now = new Date().toISOString(), by = viewer === 'all' ? null : viewer;
+    const values: Record<string, string[]> = { approve: [], decline: [], remove: [] };
+    for (const x of items) {
+      const id = Number(x.trainee_id), date = String(x.date || ''), action = String(x.action);
+      if (!known.has(id) || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !Object.hasOwn(values, action)) throw new HttpError(400, 'Choose a trainee and a date.');
+      if (action === 'remove') { values.remove.push(lit(`${id}|${date}`)); continue; }
+      const time = /^[0-2]\d:[0-5]\d/.exec(String(x.time || ''))?.[0];
+      if (!time) throw new HttpError(400, 'Set the time the extension runs to.');
+      values[action].push(`(${[id, date, time, String(x.note || '').trim().slice(0, 300) || null, by, now].map(lit).join(',')})`);
+    }
+    const save = (col: string, rows: string[]) => (rows.length ? store.db.prepare(`INSERT INTO shift_extensions (trainee_id, date, ${col}, note, decided_by_trainer_id, decided_at) VALUES ${rows.join(',')}
+      ON CONFLICT(trainee_id, date) DO UPDATE SET ${col} = excluded.${col}, note = COALESCE(excluded.note, shift_extensions.note), decided_by_trainer_id = excluded.decided_by_trainer_id, decided_at = excluded.decided_at`) : null);
+    await store.batch([save('approved_until', values.approve), save('reviewed_out', values.decline),
+      values.remove.length ? store.db.prepare(`DELETE FROM shift_extensions WHERE trainee_id || '|' || date IN (${values.remove.join(',')})`) : null]);
+    return json({ ok: true, saved: items.length, shift_extensions: await store.all('shift_extensions') });
+  }
   if (path === '/api/attendance/crawl' && m === 'POST') { await store.setSetting('att_crawl_at', new Date().toISOString()); return json({ results: await runAttendanceCrawlers(store, env) }); }
   if (path === '/api/profiles/crawl' && m === 'POST') {
     await store.setSetting('crawl_at', new Date().toISOString());
@@ -328,6 +353,7 @@ async function api(req: Request, env: Env, store: Store, path: string): Promise<
   if (crud && (TABLES as readonly string[]).includes(crud[1])) {
     const table = crud[1], id = crud[2] ? Number(crud[2]) : null;
     if (SYNCED_TABLES.includes(table) && m !== 'GET') throw new HttpError(403, 'TrainerPulse fills this in from Google; change it there.');
+    if (table === 'shift_extensions' && m !== 'GET') throw new HttpError(403, 'Only the Lead can approve overtime.');
     if (table === 'trainer_coaching' && !isLead) {
       if (m === 'GET' && id === null) return json((await store.all(table)).filter(seesCoaching));
       const row = id !== null ? await store.get(table, id) : null;
@@ -349,7 +375,9 @@ async function api(req: Request, env: Env, store: Store, path: string): Promise<
     if (m === 'POST' && id === null) return json(await store.insert(table, await body(req)), 201);
     if (m === 'PATCH' && id !== null) return json(await store.update(table, id, await body(req)));
     if (m === 'DELETE' && id !== null) {
-      await store.remove(table, id);
+      // A reason removed in the app stays as a blank one, so the next read of the Discord log doesn't bring it back.
+      if (table === 'attendance_reasons') await store.db.prepare("UPDATE attendance_reasons SET reason = '' WHERE id = ?").bind(id).run();
+      else await store.remove(table, id);
       return json({ ok: true });
     }
     throw new HttpError(405, 'Method not allowed');

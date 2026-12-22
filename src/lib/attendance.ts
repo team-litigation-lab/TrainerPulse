@@ -97,7 +97,8 @@ export function matchTrainee<T extends { id: number; full_name: string; discord_
 const OUT = /\b(log(ged)?[ -]?out|logging off|sign(ed|ing)?[ -]?off|clock(ed|ing)?[ -]?out|time[ -]?out|eod|end of (shift|day)|out\b|offline|bye)/i;
 const IN = /\b(log(ged)?[ -]?in|sign(ed|ing)?[ -]?in|clock(ed|ing)?[ -]?in|time[ -]?in|online|present|in\b|good (morning|afternoon|evening))/i;
 
-export type DayStamp = { trainee_id: number; date: string; time_in: string | null; time_out: string | null };
+/** sessions: every stretch at work ("07:55-17:04,19:46-23:47") when someone logged out and came back that day, else null. */
+export type DayStamp = { trainee_id: number; date: string; time_in: string | null; time_out: string | null; sessions: string | null };
 export type Extracted = {
   days: DayStamp[];
   /** Rows of trainees that were used. */
@@ -111,6 +112,19 @@ export type Extracted = {
   /** The sheet's Reason column per trainee-day (e.g. why a trainee was absent or late), joined. */
   reasons: { trainee_id: number; date: string; reason: string }[];
 };
+/** The stretches between each log-in and the log-out after it; null when there is only one. */
+function sessionsOf(ins: string[], outs: string[]): string | null {
+  const xs: [string, string][] = [];
+  let open = '';
+  const stamps = [...ins.map((t) => ({ t, out: false })), ...outs.map((t) => ({ t, out: true }))].sort((a, b) => (a.t < b.t ? -1 : a.t > b.t ? 1 : 0));
+  for (const { t, out } of stamps) {
+    if (!out) open = open || t;
+    else if (open) { xs.push([open, t]); open = ''; }
+    else if (xs.length) xs[xs.length - 1][1] = t; // logged out twice: the later one counts
+  }
+  return xs.length > 1 ? xs.map(([a, b]) => `${a.slice(0, 5)}-${b.slice(0, 5)}`).join(',') : null;
+}
+const dayBefore = (d: string) => new Date(Date.parse(`${d}T12:00:00Z`) - 864e5).toISOString().slice(0, 10);
 /** A Status like "Absent", "Sick Leave" or "Emergency" is a notice, not a time stamp. */
 const ABSENCE = /absen|leave|sick|\bncns?\b|no call|emergenc|\b(vl|sl|el|pto)\b|holiday|day off|excused/i;
 
@@ -151,11 +165,22 @@ export function extractStamps<T extends { id: number; full_name: string; discord
     else if (IN.test(text)) d.ins.push(st.time);
     per.set(k, d);
   }
+  // A log-out in the small hours with no log-in before it closes the day before: kept there as 24:10, so the hours add up.
+  for (const [k, d] of [...per]) {
+    const first = [...d.ins].sort()[0];
+    for (const o of d.outs.filter((x) => x < '05:00:00' && !(first && first < x))) {
+      d.outs.splice(d.outs.indexOf(o), 1); d.all.splice(d.all.indexOf(o), 1);
+      const before = per.get(`${d.trainee_id}|${dayBefore(d.date)}`), late = `${24 + Number(o.slice(0, 2))}${o.slice(2)}`;
+      if (before) { before.outs.push(late); before.all.push(late); }
+    }
+    if (!d.all.length) per.delete(k);
+  }
   const days: DayStamp[] = [...per.values()].map((d) => {
     const all = d.all.sort(), ins = d.ins.sort(), outs = d.outs.sort();
-    const time_in = ins[0] || all[0];
+    // Someone who forgot to log in has only a log-out: that is not a very late log-in.
+    const time_in = ins[0] || all.find((t) => !outs.includes(t)) || null;
     const time_out = outs.length ? outs[outs.length - 1] : all.length > 1 && all[all.length - 1] !== time_in ? all[all.length - 1] : null;
-    return { trainee_id: d.trainee_id, date: d.date, time_in, time_out: time_out && time_out > time_in ? time_out : null };
+    return { trainee_id: d.trainee_id, date: d.date, time_in, time_out: time_out && (!time_in || time_out > time_in) ? time_out : null, sessions: sessionsOf(ins, outs) };
   });
   const reasons = [...why.values()].map((w) => ({ trainee_id: w.trainee_id, date: w.date, reason: w.reasons.join(' · ').slice(0, 500) }));
   return { days, used, unreadable, notTrainees, reasons, skipped: [...skipped].map(([name, n]) => ({ name, rows: n })).sort((a, b) => b.rows - a.rows) };
@@ -165,10 +190,10 @@ export function extractStamps<T extends { id: number; full_name: string; discord
 export const statusForTimeIn = (timeIn: string, lateAfter?: string) =>
   lateAfter && /^\d{2}:\d{2}$/.test(lateAfter) && timeIn.slice(0, 5) > lateAfter ? 'Late' : 'Present';
 
-/** "08:02:15" → "8:02:15 AM" */
+/** "08:02:15" → "8:02:15 AM"; "24:10" (a log-out after midnight) → "12:10 AM (next day)" */
 export function fmtClock(t?: string | null): string {
   const m = /^(\d{2}):(\d{2})(?::(\d{2}))?/.exec(String(t || ''));
   if (!m) return '';
   const h = Number(m[1]);
-  return `${h % 12 || 12}:${m[2]}${m[3] ? `:${m[3]}` : ''} ${h < 12 ? 'AM' : 'PM'}`;
+  return `${h % 12 || 12}:${m[2]}${m[3] ? `:${m[3]}` : ''} ${h % 24 < 12 ? 'AM' : 'PM'}${h > 23 ? ' (next day)' : ''}`;
 }

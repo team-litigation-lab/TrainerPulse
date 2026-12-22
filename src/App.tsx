@@ -3,6 +3,8 @@ import {
   BarChart3, CalendarCheck, CalendarRange, CalendarDays, CheckCircle2, ChevronDown, ClipboardList, Flag, Home as HomeIcon, Link2, Menu, MessageSquareText, Moon, Plus, RefreshCw, Search, Settings2, Sun, TriangleAlert, UserPlus, Users, FileText, Lock } from 'lucide-react';
 import { StoreProvider, useStore, type Toast } from './store';
 import { FormHost } from './components/forms';
+import { isLead, OvertimePrompt } from './components/Overtime';
+import { pendingOvertime } from './lib/overtime';
 import { SignOutButton, signOut } from './pages/Auth';
 import { activeTrainers, canOpenWorkspace, missingStamps, workspaceAccess, traineeName, type Row } from './lib/metrics';
 import { fmtDate, relTime } from './lib/util';
@@ -60,6 +62,7 @@ function Shell() {
   useEffect(() => setMenu(false), [s.route]);
   const openFlags = s.db.trainee_flags.filter((f) => f.status !== 'Resolved').length;
   const missing = missingStamps(s.db).length;
+  const overtime = useMemo(() => (isLead(s.db) ? pendingOvertime(s.db).length : 0), [s.db]); // waiting for the Lead's approval
 
   const item = ([path, label, Icon]: readonly [string, string, any], count?: number) => (
     <button key={path} className={`nav-item ${s.route.startsWith(path) || (path === '/schedule' && s.route.startsWith('/roadmap')) ? 'active' : ''}`} onClick={() => s.navigate(path)}>
@@ -75,7 +78,7 @@ function Shell() {
           <span className="brand-title"><span className="bt-top">Legal Support Help</span><span className="bt-main">TrainerPulse</span></span>
         </div>
         <nav className="nav">
-          {NAV.map((n) => item(n, n[0] === '/trainees' ? openFlags : n[0] === '/attendance' ? missing : 0))}
+          {NAV.map((n) => item(n, n[0] === '/trainees' ? openFlags : n[0] === '/attendance' ? missing + overtime : 0))}
           {workspaceAccess(s.db) !== 'all' ? (<>
             <button className={`nav-item ${onWorkspace ? 'active' : ''}`} onClick={() => s.navigate(`/workspace/${workspaceAccess(s.db) === 'own' ? s.me : 'mine'}`)}>
               <Lock size={16} /> My Workspace
@@ -141,6 +144,7 @@ function Shell() {
       {s.traineeId && <TraineeDrawer id={s.traineeId} />}
       {s.planId && <PlanModal id={s.planId} />}
       <FormHost />
+      <OvertimePrompt />
     </div>
   );
 }

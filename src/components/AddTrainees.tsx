@@ -4,7 +4,7 @@ import { useStore } from '../store';
 import { Badge, Modal } from './ui';
 import type { Row } from '../lib/metrics';
 import { todayStr } from '../lib/util';
-import { offDaysOf, scheduleOf, setOffDays } from '../lib/program';
+import { scheduleOf, setRules } from '../lib/program';
 
 const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]+/g, ' ').trim();
 
@@ -47,7 +47,7 @@ export function AddTrainees({ cohortId, onClose }: { cohortId?: number; onClose:
     setBusy(true);
     let cohort: Row | null | undefined = isNew ? null : db.cohorts.find((c) => c.id === Number(batch));
     if (isNew) {
-      setOffDays(offDaysOf(db));
+      setRules(db);
       const end = scheduleOf({ start_date: nb.start_date }).filter((x) => x.end).pop()?.end || null; // last day of the route
       cohort = await s.create('cohorts', { name: nb.name.trim(), external_portal_id: nb.name.trim(), program_track: 'LSH Training Route', start_date: nb.start_date, end_date: end, status: 'Active', lead_trainer_id: Number(nb.lead_trainer_id) || null }, { silent: true });
       if (!cohort) { setBusy(false); return; }

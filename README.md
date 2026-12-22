@@ -43,7 +43,9 @@ The top bar holds the cohort filter, date range (YTD / Q1–Q4 / Custom), global
 
 ## Discord attendance sheet
 
-Trainees' exact time stamps come from the Discord attendance sheet. Only **trainees** are kept: a name must match a trainee's full name or their *Discord Name* (set on the trainee); trainers and staff are skipped, and so is any row whose role column doesn't say trainee. Each trainee's first time stamp of the day (or first log-in message) is Time In; the last log-out message (or the day's last time stamp) is Time Out. A new day is Present, or Late after *Late after*.
+Trainees' exact time stamps come from the Discord attendance sheet. Only **trainees** are kept: a name must match a trainee's full name or their *Discord Name* (set on the trainee); trainers and staff are skipped, and so is any row whose role column doesn't say trainee. Each trainee's first time stamp of the day (or first log-in message) is Time In; the last log-out message (or the day's last time stamp) is Time Out. A new day is Present, or Late after the start of its expected hours.
+
+Every 15 minutes the app reads two tabs of the sheet: the time stamps tab, which lists only today's log-ins, and the last week of the log tab, which has every log-in and log-out. Times only widen (earliest log-in, latest log-out); a status or reason a trainer set stays. When someone logs out and comes back the same day, the time in between is kept in `attendance_records.sessions` and is not counted.
 
 Two ways in, both needing only **view** access to the sheet:
 
@@ -51,6 +53,8 @@ Two ways in, both needing only **view** access to the sheet:
 2. **15-minute sync**: [`public/discord-attendance-sync.gs`](public/discord-attendance-sync.gs), a Google Apps Script created in the trainer's own Google account (script.google.com). It reads the sheet and posts to `POST /api/hooks/discord-attendance` with the sheet key from *Portal Sync & Settings → Discord attendance sheet*. Set-up steps are at the top of the script and on that card.
 
 **No time stamp → trainers are asked for a status.** Any trainee in training with no Discord time stamp (and no status) on a training day — today once it's past *Flag "no time stamp" after* — appears on Home, as a count on Attendance in the sidebar, and in *Needs a status* on the Attendance page, with a dropdown of the org attendance sheet's statuses. Each trainer sees their own cohorts first.
+
+**Expected hours and overtime.** Litigation runs 8:00 AM–12:00 PM and every other training 8:00 AM–5:00 PM (Eastern). *Expected Hours* on the Attendance page changes them for every batch or for one batch; *Training Days* changes any training of one batch. A log-out more than 5 minutes past the end (the minutes are set in *Expected Hours*) is overtime. It is red until the Lead, signed in, approves it, then green. The Lead decides in the window that comes up when there is something new, in the list on the Attendance page, or in the day's pop-up; *Approve Extension* on a batch approves a later end ahead of time. Overtime that is not approved is left out of the salary hours. Decisions are rows of `shift_extensions`, saved only through `POST /api/attendance/extensions`; the rules are in [`src/lib/overtime.ts`](src/lib/overtime.ts).
 
 ## Portal integration
 

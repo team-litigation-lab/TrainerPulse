@@ -1,18 +1,20 @@
 /**
- * Three crawlers that watch the Attendance module (settings key att_crawl_results):
+ * Three crawlers that watch the Attendance module (settings key att_crawl_results). They run every hour in the
+ * background; the Attendance page shows a line only when something fails.
  *  1. Discord Sheet Crawler — the Discord sheet opens, its log tab is there, the pull ran in the last hour without an
  *     error, and on a training day past the no-stamp cutoff someone has stamped in.
  *  2. Records Crawler — for the last 14 days: every trainee in training has a record on each training day the sheet
- *     has stamps for (else the automatic NCNS missed them); no automatic NCNS on a day off; Time Out after Time In;
+ *     has stamps for (else the automatic NCNS missed them); no automatic NCNS on a day off; a log-out for every past
+ *     log-in; Time Out after Time In;
  *     Present/Late matches the shift start; times fall in working hours (a time zone slip shows up here).
  *  3. App Crawler — the app serves the Attendance Sheet with its Export to Sheets, Attendance Report, Check the Sheet,
- *     Edit Shift and color key.
+ *     Expected Hours, overtime approval and color key.
  */
 import type { Env, Row, Store } from '../db.ts';
 import { run, type CrawlResult } from './profileCrawlers.ts';
 import { openSheet } from './googleSheet.ts';
 import { nowIn } from '../discord.ts';
-import { minutesLate, offDaysOf, setOffDays, shiftOn, stageOn } from '../../src/lib/program.ts';
+import { minutesLate, setRules, shiftOn, stageOn } from '../../src/lib/program.ts';
 import { statusForTimeIn } from '../../src/lib/attendance.ts';
 
 const addDays = (d: string, n: number) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
@@ -23,6 +25,7 @@ export function discordCrawler(store: Store) {
   return run('Discord Sheet Crawler', async (f, tick) => {
     const settings = await store.getSettings();
     tick(); if (settings.discord_error) f.push({ level: 'fail', text: `Last Discord pull failed: ${settings.discord_error}` });
+    tick(); if (settings.discord_log_error) f.push({ level: 'fail', text: `Log-outs could not be read from the log tab: ${settings.discord_log_error}` });
     const last = Date.parse(settings.discord_last_sync || '');
     tick(); if (!last) f.push({ level: 'fail', text: 'The Discord sheet has never been read.' });
     else if (Date.now() - last > 60 * 60_000) f.push({ level: 'fail', text: `The Discord sheet was last read ${Math.round((Date.now() - last) / 60_000)} minutes ago (it's read every 15 minutes).` });
@@ -43,7 +46,7 @@ export function discordCrawler(store: Store) {
     const tz = settings.attendance_tz || 'America/New_York';
     const now = nowIn(tz);
     const cutoff = /^\d{2}:\d{2}$/.test(settings.no_stamp_after || '') ? settings.no_stamp_after : '10:00';
-    setOffDays(offDaysOf({ settings } as any));
+    setRules({ settings } as any);
     const cohorts = (await store.all('cohorts')) as Row[];
     const training = cohorts.filter((c) => c.start_date && c.start_date <= now.date && (!c.end_date || c.end_date >= now.date) && stageOn(c, now.date));
     tick();
@@ -61,7 +64,7 @@ export function recordsCrawler(store: Store) {
     const now = nowIn(tz);
     const cutoff = /^\d{2}:\d{2}$/.test(settings.no_stamp_after || '') ? settings.no_stamp_after : '10:00';
     const grace = Number(settings.late_grace) || 0;
-    setOffDays(offDaysOf({ settings } as any));
+    setRules({ settings } as any);
     const from = [addDays(now.date, -14), settings.discord_since || ''].sort().pop()!;
     const [trainees, cohorts] = [(await store.all('trainees')) as Row[], (await store.all('cohorts')) as Row[]];
     const cohortOf = new Map(cohorts.map((c) => [c.id, c]));
@@ -83,13 +86,16 @@ export function recordsCrawler(store: Store) {
     }
     if (missing.length) f.push({ level: 'fail', text: `No record on a training day (the automatic NCNS missed it): ${list(missing)}` });
     if (quiet.size) f.push({ level: 'warn', text: `Training day(s) with no Discord stamps from anyone, so nobody was marked: ${list([...quiet].sort())}` });
-    const offAuto: string[] = [], backwards: string[] = [], wrongStatus: string[] = [], oddHours: string[] = [], noTimes: string[] = [];
+    const offAuto: string[] = [], backwards: string[] = [], wrongStatus: string[] = [], oddHours: string[] = [], noTimes: string[] = [], noOut: string[] = [];
     for (const r of recs) {
       const t = trainees.find((x) => x.id === r.trainee_id);
       const c = cohortOf.get(t?.cohort_id);
       tick(); if (r.source === 'auto' && !stageOn(c, r.date)) offAuto.push(`${name(r.trainee_id)} on ${r.date}`);
       tick(); if (r.time_in && r.time_out && mins(r.time_out) < mins(r.time_in)) backwards.push(`${name(r.trainee_id)} on ${r.date}`);
-      for (const x of [r.time_in, r.time_out]) { tick(); if (x && (mins(x) < 300 || mins(x) > 23 * 60)) { oddHours.push(`${name(r.trainee_id)} ${r.date} ${String(x).slice(0, 5)}`); break; } }
+      // A time zone slip moves the whole day; a late log-out after a normal log-in is overtime, which the Lead decides on.
+      const first = r.time_in || r.time_out;
+      tick(); if (first && (mins(first) < 300 || mins(first) > 23 * 60)) oddHours.push(`${name(r.trainee_id)} ${r.date} ${String(first).slice(0, 5)}`);
+      tick(); if (r.time_in && !r.time_out && r.date < now.date && t?.deployment_status === 'In Training' && stageOn(c, r.date)) noOut.push(`${name(r.trainee_id)} on ${r.date}`);
       if (r.source === 'discord' && (r.status === 'Present' || r.status === 'Late')) {
         tick(); if (!r.time_in) { noTimes.push(`${name(r.trainee_id)} on ${r.date}`); continue; }
         const sh = shiftOn(c, r.date);
@@ -100,6 +106,7 @@ export function recordsCrawler(store: Store) {
     const ahead = recs.filter((r) => r.date > now.date).map((r) => `${name(r.trainee_id)} on ${r.date} (${r.org_status || r.status})`);
     tick(); if (ahead.length) f.push({ level: 'warn', text: `Marked ahead of time (probably an accidental click; open the day and click Clear): ${list(ahead)}` });
     if (offAuto.length) f.push({ level: 'fail', text: `Automatic NCNS on a day off: ${list(offAuto)}` });
+    if (noOut.length) f.push({ level: 'warn', text: `Logged in but no log-out: ${list(noOut)}` });
     if (backwards.length) f.push({ level: 'warn', text: `Time Out before Time In: ${list(backwards)}` });
     if (wrongStatus.length) f.push({ level: 'warn', text: `Present/Late doesn't match the shift start: ${list(wrongStatus)}` });
     if (oddHours.length) f.push({ level: 'warn', text: `Times outside 5 AM–11 PM (${tz}), maybe a time zone slip: ${list(oddHours)}` });
@@ -114,7 +121,7 @@ export function attendanceAppCrawler(env: Env) {
     const js = /src="(\/assets\/[^"]+\.js)"/.exec(await page.text())?.[1];
     tick(); if (!js) { f.push({ level: 'fail', text: 'The app page has no script.' }); return; }
     const code = await (await env.ASSETS.fetch(new Request(`https://app.local${js}`))).text();
-    for (const [what, needle] of [['Attendance Sheet page', 'Attendance Sheet'], ['Export to Sheets button', 'Export to Sheets'], ['Attendance Report', 'Attendance Summary'], ['Check the Sheet button', 'Check the Sheet'], ['Edit Shift menu', 'Edit Shift'], ['color key', 'Color key'], ['Holidays & Off Days', 'Holidays & Off Days']]) {
+    for (const [what, needle] of [['Attendance Sheet page', 'Attendance Sheet'], ['Export to Sheets button', 'Export to Sheets'], ['Attendance Report', 'Attendance Summary'], ['Check the Sheet button', 'Check the Sheet'], ['Expected Hours', 'Expected Hours'], ['overtime approval', 'Overtime To Approve'], ['color key', 'Color key'], ['Holidays & Off Days', 'Holidays & Off Days']]) {
       tick(); if (!code.includes(needle)) f.push({ level: 'fail', text: `The ${what} is missing from the app.` });
     }
   });
