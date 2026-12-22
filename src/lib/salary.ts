@@ -4,7 +4,8 @@
  * Overtime counts once the Lead approves it; until then a day is paid to the end of its expected hours.
  */
 import type { DB, Row } from './metrics';
-import { paidUntil, stretches, toMinutes } from './overtime';
+import { expectedOn, paidUntil, stretches, toMinutes } from './overtime';
+import { onRefresher } from './refreshers';
 
 export const rateOf = (db: DB) => Number(db.settings.training_rate) || 0;
 export const breakOf = (db: DB) => Number(db.settings.training_break_min) || 0;
@@ -31,6 +32,8 @@ export function payDays(db: DB, from: string, to: string, keep: (t: Row) => bool
     const t = byId.get(a.trainee_id);
     if (!t || !keep(t)) continue;
     if (!a.time_in) continue;
+    // A VA on a refresher logs in for client work too: their day counts only up to the hours a trainer set for the training.
+    if (onRefresher(t, a.date) && !expectedOn(db, t, a.date)?.to) continue;
     const hours = paidHours(a, brk, paidUntil(db, a));
     out.push({ trainee: t, date: a.date, hours, pay: hours * rate, noOut: !a.time_out, held: paidHours(a, brk) - hours });
   }

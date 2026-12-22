@@ -1,6 +1,7 @@
 /** Attendance from the Discord attendance sheet: trainees' exact time stamps, merged into attendance_records. */
-import { extractStamps, statusForTimeIn, type SheetRow } from '../src/lib/attendance.ts';
-import { minutesLate, setRules, shiftOn, stageOn } from '../src/lib/program.ts';
+import { extractStamps, statusForTimeIn, whoIsExpected, type SheetRow } from '../src/lib/attendance.ts';
+import { minutesLate, setRules } from '../src/lib/program.ts';
+import { countsOn, onRefresher, trainingOn } from '../src/lib/refreshers.ts';
 import { HttpError, lit, type Row, type Store } from './db.ts';
 
 const MAX_ROWS = 20000;
@@ -23,7 +24,13 @@ export async function importDiscordRows(store: Store, input: unknown, opts: { dr
     reason: r?.reason == null ? undefined : String(r.reason).slice(0, 300),
   }));
   const [settings, trainees, cohorts] = await Promise.all([store.getSettings(), store.all('trainees'), store.all('cohorts')]);
+  setRules({ settings } as any);
   const ex = extractStamps(rows, trainees as any, settings.attendance_tz || 'America/New_York');
+  // Only days in training: VAs log in there for their work too (a refresher not followed yet, or someone endorsed).
+  const traineeOf = new Map(trainees.map((t) => [t.id, t]));
+  const counts = (d: { trainee_id: number; date: string }) => countsOn(traineeOf.get(d.trainee_id)!, d.date);
+  ex.days = ex.days.filter(counts);
+  ex.reasons = ex.reasons.filter(counts);
   const summary = { reasons: ex.reasons.length, days: ex.days.length, used: ex.used, unreadable: ex.unreadable, not_trainees: ex.notTrainees, skipped: ex.skipped.slice(0, 50), skipped_names: ex.skipped.length };
   if (opts.dryRun || (!ex.days.length && !ex.reasons.length)) return { ...summary, saved: 0 };
   // The sheet's reasons (why a trainee was out or late), kept per trainee-day for the attendance cell's card.
@@ -36,24 +43,13 @@ export async function importDiscordRows(store: Store, input: unknown, opts: { dr
 
   // One statement per 200 days: a new day gets its status from the Time In; an existing day keeps the status a
   // trainer set, and its times widen to the earliest Time In and latest Time Out seen.
-  // Late is measured against the batch's shift that day (Foundational 8:00; other modules as set in Training Days),
-  // plus the grace minutes; a module with no hours set falls back to the department "late after" time.
-  const lateAfter = settings.late_after || '';
-  const grace = Number(settings.late_grace) || 0;
-  setRules({ settings } as any);
   const cohortOf = new Map(cohorts.map((c) => [c.id, c]));
-  const traineeOf = new Map(trainees.map((t) => [t.id, t]));
-  const statusFor = (d: { trainee_id: number; date: string; time_in?: string | null }) => {
-    const sh = shiftOn(cohortOf.get(traineeOf.get(d.trainee_id)?.cohort_id), d.date);
-    if (sh?.from) return minutesLate(d.time_in || '', sh.from, grace) > 0 ? 'Late' : 'Present';
-    return statusForTimeIn(d.time_in || '', lateAfter);
-  };
   // When times only widen, the status follows a Time In only if it is the earliest one seen.
   const ok = opts.replaceTimes ? AUTO_OK : `(${AUTO_OK}${opts.routine ? " AND attendance_records.source IS NOT 'manual'" : ''} AND (attendance_records.time_in IS NULL OR excluded.time_in <= attendance_records.time_in))`;
   const stmts: D1PreparedStatement[] = [...why];
   for (let i = 0; i < ex.days.length; i += 200) {
     const values = ex.days.slice(i, i + 200).map((d) => {
-      const st = statusFor(d as any);
+      const t = traineeOf.get(d.trainee_id)!, st = arrival(settings, t, cohortOf.get(t.cohort_id), d.date, d.time_in || '');
       return `(${[d.trainee_id, d.date, st, st, d.time_in, d.time_out, d.sessions, 'discord'].map(lit).join(',')})`;
     });
     stmts.push(store.db.prepare(`INSERT INTO attendance_records (trainee_id, date, status, org_status, time_in, time_out, sessions, source) VALUES ${values.join(',')}
@@ -80,11 +76,10 @@ export async function importDiscordRows(store: Store, input: unknown, opts: { dr
 }
 
 /**
- * Counts a finished training day with no Discord time stamp as NCNS, automatically (source 'auto'), for each
- * trainee in training. A day counts only once the sheet has time stamps for someone that day (so a sheet that
- * stopped updating marks nobody), and today only after the "No time stamp by" time. A later time stamp replaces it;
+ * Counts a finished training day with no Discord time stamp as NCNS, automatically (source 'auto'), for each trainee who
+ * should have one: see expectedOnSheet. A day counts only once the sheet has time stamps for someone that day (so a sheet
+ * that stopped updating marks nobody), and today only after the "No time stamp by" time. A later time stamp replaces it;
  * a trainer changes it only for Sick Leave, RL, EOP or Endorsed to Client.
- * Nobody is marked before their batch is on the sheet, or for days before they joined it: see expectedOnSheet.
  */
 export async function autoNcns(store: Store): Promise<number> {
   const settings = await store.getSettings();
@@ -98,22 +93,14 @@ export async function autoNcns(store: Store): Promise<number> {
   const from = cohorts.reduce((m, c) => (c.start_date && c.start_date < m ? c.start_date : m), now.date);
   const start = from > settings.discord_since ? from : settings.discord_since;
   const r1 = await store.db.prepare(`SELECT DISTINCT date FROM attendance_records WHERE source = 'discord' AND time_in IS NOT NULL AND date >= ?`).bind(start).all();
-  const fed = new Set((r1.results || []).map((r: any) => String(r.date)));
+  const fed = (r1.results || []).map((r: any) => String(r.date)).filter((d) => d < now.date || (d === now.date && now.hm >= cutoff));
   const r2 = await store.db.prepare(`SELECT trainee_id, date FROM attendance_records WHERE date >= ?`).bind(start).all();
   const have = new Set((r2.results || []).map((r: any) => `${r.trainee_id}|${r.date}`));
   setRules({ settings } as any);
-  const cohortOf = new Map(cohorts.map((c) => [c.id, c]));
-  const expected = await expectedOnSheet(store, trainees, now.date);
+  const expected = await expectedOnSheet(store, trainees, cohorts, now.date);
   const rows: string[] = [];
-  for (const t of active) {
-    const c = cohortOf.get(t.cohort_id);
-    if (!c?.start_date) continue;
-    for (const d of fed) {
-      if (d < c.start_date || d < start || (c.end_date && d > c.end_date)) continue;
-      if (d > now.date || (d === now.date && now.hm < cutoff)) continue;
-      if (have.has(`${t.id}|${d}`) || !stageOn(c, d) || !expected(t, d)) continue;
-      rows.push(`(${[t.id, d, 'Absent', 'NCNS', 'auto'].map(lit).join(',')})`);
-    }
+  for (const t of active) for (const d of fed) {
+    if (!have.has(`${t.id}|${d}`) && expected(t, d)) rows.push(`(${[t.id, d, 'Absent', 'NCNS', 'auto'].map(lit).join(',')})`);
   }
   const stmts: D1PreparedStatement[] = [];
   for (let i = 0; i < rows.length; i += 200) {
@@ -123,17 +110,21 @@ export async function autoNcns(store: Store): Promise<number> {
   return rows.length;
 }
 
-/**
- * Whether the sheet should have a time stamp for a trainee on a training day: their batch has time stamps by then (one
- * that never logged in there, such as an old batch back for one course, is not on the sheet), and, for a day gone by, so
- * do they (someone who has just joined a batch did not miss its first weeks).
- */
-export async function expectedOnSheet(store: Store, trainees: Row[], today: string): Promise<(t: Row, date: string) => boolean> {
+/** Whether the sheet should have a time stamp for a trainee on a date: whoIsExpected, from the saved time stamps. */
+export async function expectedOnSheet(store: Store, trainees: Row[], cohorts: Row[], today: string): Promise<(t: Row, date: string) => boolean> {
   const r = await store.db.prepare('SELECT trainee_id, MIN(date) AS first FROM attendance_records WHERE time_in IS NOT NULL GROUP BY trainee_id').all<Row>();
-  const first = new Map(r.results.map((x) => [Number(x.trainee_id), String(x.first)]));
-  const batch = new Map<number, string>();
-  for (const t of trainees) { const d = first.get(t.id); if (d && d < (batch.get(t.cohort_id) || '9')) batch.set(t.cohort_id, d); }
-  return (t, date) => (batch.get(t.cohort_id) || '9') <= date && (date === today || (first.get(t.id) || '9') < date);
+  return whoIsExpected(trainees, cohorts, new Map(r.results.map((x) => [Number(x.trainee_id), String(x.first)])), today);
+}
+
+/**
+ * Present or Late, for a log-in: against the start of the training that day (the batch's hours, as set in Training Days)
+ * plus the grace minutes; on a day without hours, against the department's "late after" time. A refresher is late only
+ * against hours a trainer set for them.
+ */
+export function arrival(settings: Row, t: Row, c: Row | undefined, date: string, timeIn: string): string {
+  const from = trainingOn(t, c, date)?.stage.from;
+  if (from) return minutesLate(timeIn, from, Number(settings.late_grace) || 0) > 0 ? 'Late' : 'Present';
+  return onRefresher(t, date) ? 'Present' : statusForTimeIn(timeIn, settings.late_after || '');
 }
 
 /** The date and HH:MM now in a time zone. */

@@ -3,9 +3,9 @@ import { ROUTE, type Stage } from './program';
 
 /** The trainings with a score, in the order they are taken; the two extra courses show once someone has a score in them. */
 export const TRAININGS = [
-  ...ROUTE.map((r) => ({ id: r.course as string, name: r.name as string, short: r.short as string, extra: false })),
-  { id: 'pd', name: 'PD Claims', short: 'PD Claims', extra: true },
-  { id: 'ln', name: 'Lien Negotiator', short: 'Lien Neg.', extra: true },
+  ...ROUTE.map((r) => ({ id: r.course as string, name: r.name as string, short: r.short as string, days: r.days as number, extra: false })),
+  { id: 'pd', name: 'PD Claims', short: 'PD Claims', days: 5, extra: true },
+  { id: 'ln', name: 'Lien Negotiator', short: 'Lien Neg.', days: 3, extra: true },
 ];
 export type Training = (typeof TRAININGS)[number];
 
@@ -35,14 +35,14 @@ export function totalOf(db: DB, traineeId: number): number | null {
   return all.length ? all.reduce((a, b) => a + b, 0) / all.length : null;
 }
 
-/** The days each trainee has a time stamp for. */
+/** The days each trainee came in: a time stamp, or marked Present or Late. */
 export function stampsOf(db: DB): Map<number, Set<string>> {
   const out = new Map<number, Set<string>>();
-  for (const a of db.attendance_records) if (a.time_in) (out.get(a.trainee_id) || out.set(a.trainee_id, new Set()).get(a.trainee_id)!).add(a.date);
+  for (const a of db.attendance_records) if (a.time_in || a.status === 'Present' || a.status === 'Late') (out.get(a.trainee_id) || out.set(a.trainee_id, new Set()).get(a.trainee_id)!).add(a.date);
   return out;
 }
 /** Where a trainee is with a training that has no score yet: a time stamp on one of its days means they went through it. */
-export function progressOf(stages: Stage[], stamps: Set<string> | undefined, course: string, today: string): { stage: Stage; day: number; stamped: boolean; over: boolean } | null {
+export function progressOf<T extends Omit<Stage, 'key'>>(stages: T[], stamps: Set<string> | undefined, course: string, today: string): { stage: T; day: number; stamped: boolean; over: boolean } | null {
   const stage = stages.find((s) => s.course === course);
   return stage?.days.length ? { stage, day: stage.days.indexOf(today) + 1, over: stage.end < today, stamped: stage.days.some((d) => stamps?.has(d)) } : null;
 }

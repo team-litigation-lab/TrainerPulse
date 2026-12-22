@@ -5,6 +5,7 @@
  * Only TrainerPulse's own trainees' records are read. Nothing is ever written to the KV.
  * A score a trainer entered (hand_score, for Litigation and anything the Portal has no score for) is never touched here.
  */
+import { isRefresher } from '../../src/lib/refreshers.ts';
 import { lit, type Row, type Store } from '../db.ts';
 
 export const COURSES = [
@@ -36,8 +37,8 @@ export function scoreOf(rec: any, c: (typeof COURSES)[number]) {
   return { score: avg([kc, practice, task, roleplay]), kc, practice, task, roleplay, done: days.filter((p: any) => p.done).length, total: c.days };
 }
 
-/** The days (YYYY-MM-DD) a trainee first opened a course and last worked in it, by "trainee id|course". */
-export type Seen = Map<string, { first: string; last: string }>;
+/** The days (YYYY-MM-DD) a trainee first opened a course and last worked in it, and whether they finished it, by "trainee id|course". */
+export type Seen = Map<string, { first: string; last: string; done: boolean }>;
 
 /**
  * `look`: ask each course which records there are. That is limited to 1,000 questions a day (see lshPortal.ts), so between
@@ -50,7 +51,7 @@ export async function syncCourseScores(store: Store, kv: KVNamespace, tz = 'Amer
   const dayOf = (at: unknown) => { const t = new Date(String(at || '')); return Number.isNaN(t.getTime()) ? '' : t.toLocaleDateString('en-CA', { timeZone: tz }); };
   const [trainees, cohorts] = await Promise.all([store.all('trainees'), store.all('cohorts')]);
   const live = new Set(cohorts.filter((c) => c.status !== 'Completed').map((c) => c.id));
-  const mine = trainees.filter((t) => live.has(t.cohort_id));
+  const mine = trainees.filter((t) => live.has(t.cohort_id) || isRefresher(t));
   const byEnds = new Map<string, Row[]>();
   for (const t of mine) { const k = ends(t.full_name); byEnds.set(k, [...(byEnds.get(k) || []), t]); }
   const batchOf = new Map(cohorts.map((c) => [c.id, String(c.external_portal_id || c.name || '').toLowerCase()]));
@@ -94,7 +95,7 @@ export async function syncCourseScores(store: Store, kv: KVNamespace, tz = 'Amer
     const now = new Date().toISOString();
     for (const [id, { s, rec }] of best) {
       rows.push(`(${[id, c.id, s.score, s.kc, s.practice, s.task, s.roleplay, s.done, s.total, now].map(lit).join(',')})`);
-      seen.set(`${id}|${c.id}`, { first: dayOf(rec.registeredAt), last: dayOf(rec.lastActive) });
+      seen.set(`${id}|${c.id}`, { first: dayOf(rec.registeredAt), last: dayOf(rec.lastActive), done: s.total > 0 && s.done >= s.total });
     }
   }
   const stmts: D1PreparedStatement[] = [];

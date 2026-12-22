@@ -9,8 +9,9 @@ import { DayHours, ExtensionModal } from '../components/Overtime';
 import { decisionOf, fmtSpan, overtimeOf } from '../lib/overtime';
 import { Five, ScoreModal } from '../components/ScoreModal';
 import { Badge, Empty, Modal, Progress, Seg } from '../components/ui';
-import { attendanceRate, openPlans, planProgress, trainerName, type Row } from '../lib/metrics';
-import { LITIGATION, scheduleOf, setRules, type Stage } from '../lib/program';
+import { attendanceRate, cohortName, openPlans, planProgress, trainerName, type Row } from '../lib/metrics';
+import { LITIGATION, scheduleOf, setRules } from '../lib/program';
+import { isRefresher, onlyRefreshers, ownTrainings, trainedIn, type Own } from '../lib/refreshers';
 import { batchTone } from '../lib/trainingDays';
 import { five, progressOf, scoreOf, stampsOf, totalOf, TRAININGS, type Training } from '../lib/scorecard';
 import { addDays, fmtDate, fmtFull, pct, startOfWeek, todayStr } from '../lib/util';
@@ -51,7 +52,7 @@ export function AttCell({ traineeId, date, times: showTimes }: { traineeId: numb
   const reason = why?.reason as string | undefined;
   const code = rec ? (rec.status === 'Absent' && rec.org_status ? ABSENCE_CODE[rec.org_status] || 'A' : rec.status[0]) : '·';
   const what = rec ? (rec.org_status && rec.org_status !== rec.status ? `${rec.status} — ${rec.org_status}` : rec.status) : 'Not marked';
-  const from = rec?.source === 'discord' ? 'Discord sheet' : rec?.source === 'auto' ? 'no Discord time stamp' : rec?.source === 'portal' ? 'portal check-in' : rec ? 'a trainer (set by hand)' : '';
+  const from = rec?.source === 'discord' ? 'Discord sheet' : rec?.source === 'auto' ? 'no Discord time stamp' : rec?.source === 'portal' ? `the Portal${rec.notes ? `: ${rec.notes}` : ''}` : rec ? 'a trainer (set by hand)' : '';
   // A mark set by hand (or a portal check-in) can be cleared: the day goes back to blank, and the Discord sheet
   // fills it again if it has a stamp for that day. Discord and automatic NCNS marks come back on the next sync.
   // The button always shows; on a day it can't clear, it says why.
@@ -200,7 +201,7 @@ const lcNotes = (p?: Row) => { try { return (JSON.parse(p?.sections || '{}')['Le
  * One training's score for a trainee. The Portal's score is only shown; any other can be entered here. Without a score it
  * says how far they are: a time stamp on the training's days means they are going through it.
  */
-function ScoreCell({ trainee, training, stages, stamps, done, onEnter }: { trainee: Row; training: Training; stages: Stage[]; stamps?: Set<string>; done: boolean; onEnter: () => void }) {
+function ScoreCell({ trainee, training, stages, stamps, done, onEnter }: { trainee: Row; training: Training; stages: Own[]; stamps?: Set<string>; done: boolean; onEnter: () => void }) {
   const { db } = useStore();
   const x = scoreOf(db, trainee.id, training.id);
   if (x?.from === 'portal') {
@@ -226,7 +227,8 @@ export default function Trainees() {
   const today = todayStr();
   const weekStart = startOfWeek(anchor);
   const days = [...Array(10)].map((_, i) => addDays(weekStart, i - 7 + (i >= 5 ? 2 : 0))); // previous + current work week
-  const cohorts = db.cohorts.filter((c) => filters.cohortId === 'all' || c.id === filters.cohortId).sort((a, b) => (b.start_date || '').localeCompare(a.start_date || ''));
+  const inView = (c: Row) => filters.cohortId === 'all' || c.id === filters.cohortId;
+  const cohorts = db.cohorts.filter((c) => inView(c) && !onlyRefreshers(db, c)).sort((a, b) => (b.start_date || '').localeCompare(a.start_date || ''));
   // Total Scorecard, out of 5: each training's score from its course on the Portal, or entered here, and their average.
   setRules(db);
   const trainings = TRAININGS.filter((c) => !c.extra || db.trainees.some((t) => scoreOf(db, t.id, c.id)));
@@ -236,6 +238,54 @@ export default function Trainees() {
   const profiles = new Map(((db.trainee_profiles || []) as Row[]).map((p) => [p.trainee_id, p]));
   const [profileOf, setProfileOf] = useState<Row | null>(null);
   const cols = view === 'Performance' ? 7 + trainings.length : days.length + 3;
+  // VAs back for a training, below the batches; one whose refresher is over, and who was never in a batch here, only with All.
+  const back = db.trainees.filter((t) => (isRefresher(t) || (scope === 'All' && !trainedIn(db, t))) && db.cohorts.some((c) => c.id === t.cohort_id && inView(c))).sort((a, b) => a.full_name.localeCompare(b.full_name));
+
+  /** One trainee's row: with the training days their scores come from, whether those are long over, and, outside their batch, its name. */
+  const line = (t: Row, stages: Own[], done: boolean, from = '') => {
+    const rate = attendanceRate(db, t.id);
+    const plan = openPlans(db, t.id)[0];
+    const name = (
+      <td>
+        <div className="strong row" style={{ gap: 8 }}>{profiles.has(t.id) && <Avatar id={t.id} />}{t.full_name}</div>
+        {from && <span className="small muted">{from} </span>}
+        {t.external_portal_id && (
+          <a className="badge outline" href={portalUrl(db.settings.portal_base_url, t)} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} title="Open profile in the main Portal">
+            {t.external_portal_id} <ExternalLink size={10} />
+          </a>
+        )}
+      </td>
+    );
+    const rateCell = <td className="num" style={rate !== null && rate < 90 ? { color: 'var(--bad)', fontWeight: 600 } : undefined}>{pct(rate)}</td>;
+    const edit = <td><button className="icon-btn" title="Edit trainee" onClick={(e) => { e.stopPropagation(); s.openForm('trainee', t); }}><Pencil size={13} /></button></td>;
+    return view === 'Performance' ? (
+      <tr key={t.id} className="click" onClick={() => s.openTrainee(t.id)}>
+        {name}
+        <td onClick={(e) => { if (t.deployment_status === 'In Training') { e.stopPropagation(); setProfileOf(t); } }} title={t.deployment_status === 'In Training' ? lcNotes(profiles.get(t.id)) || 'Open the Trainee Profile' : 'Only trainees in training have a profile'}>
+          {t.deployment_status === 'In Training' && profiles.get(t.id)?.learning_curve ? <span className={`lc-pill ${lcTone(String(profiles.get(t.id)!.learning_curve))}`}>{profiles.get(t.id)!.learning_curve}</span> : <span className="faint">—</span>}
+        </td>
+        {trainings.map((x) => <ScoreCell key={x.id} trainee={t} training={x} stages={stages} stamps={stamps.get(t.id)} done={done} onEnter={() => setScoring({ trainee: t, training: x })} />)}
+        <td className="num strong">{(() => { const v = totalOf(db, t.id); return v === null ? <span className="faint">—</span> : <Five percent={v} />; })()}</td>
+        <td style={{ minWidth: 150 }}>
+          {plan ? (
+            <div onClick={(e) => { e.stopPropagation(); s.openPlan(plan.id); }} title={plan.title}>
+              <Badge>{plan.status}</Badge> <Progress value={planProgress(db, plan.id)} />
+            </div>
+          ) : <span className="faint">—</span>}
+        </td>
+        <td><Badge>{t.deployment_status}</Badge></td>
+        <td><Badge>{t.overall_status}</Badge></td>
+        {edit}
+      </tr>
+    ) : (
+      <tr key={t.id} className="click" onClick={() => s.openTrainee(t.id)}>
+        {name}
+        {days.map((d) => <td key={d} style={{ textAlign: 'center', padding: '6px 4px' }}><AttCell traineeId={t.id} date={d} /></td>)}
+        {rateCell}
+        {edit}
+      </tr>
+    );
+  };
 
   return (
     <>
@@ -285,7 +335,7 @@ export default function Trainees() {
             <tbody>
               {cohorts.length === 0 && <tr><td colSpan={cols}><Empty action={<button className="btn" onClick={() => s.openForm('cohort')}>New Batch</button>}>No cohorts yet.</Empty></td></tr>}
               {cohorts.map((c) => {
-                const list = db.trainees.filter((t) => t.cohort_id === c.id && (scope === 'All' || t.deployment_status === 'In Training'));
+                const list = db.trainees.filter((t) => t.cohort_id === c.id && (scope === 'All' ? !isRefresher(t) && trainedIn(db, t) : t.deployment_status === 'In Training'));
                 const stages = scheduleOf(c);
                 return [
                   <tr key={`c${c.id}`} className={`group ${batchTone(c)}`}>
@@ -301,51 +351,11 @@ export default function Trainees() {
                     </td>
                   </tr>,
                   !list.length && <tr key={`e${c.id}`}><td colSpan={cols} className="faint">No trainees in this view.</td></tr>,
-                  ...list.map((t) => {
-                    const rate = attendanceRate(db, t.id);
-                    const plan = openPlans(db, t.id)[0];
-                    const name = (
-                      <td>
-                        <div className="strong row" style={{ gap: 8 }}>{profiles.has(t.id) && <Avatar id={t.id} />}{t.full_name}</div>
-                        {t.external_portal_id && (
-                          <a className="badge outline" href={portalUrl(db.settings.portal_base_url, t)} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} title="Open profile in the main Portal">
-                            {t.external_portal_id} <ExternalLink size={10} />
-                          </a>
-                        )}
-                      </td>
-                    );
-                    const rateCell = <td className="num" style={rate !== null && rate < 90 ? { color: 'var(--bad)', fontWeight: 600 } : undefined}>{pct(rate)}</td>;
-                    const edit = <td><button className="icon-btn" title="Edit trainee" onClick={(e) => { e.stopPropagation(); s.openForm('trainee', t); }}><Pencil size={13} /></button></td>;
-                    return view === 'Performance' ? (
-                      <tr key={t.id} className="click" onClick={() => s.openTrainee(t.id)}>
-                        {name}
-                        <td onClick={(e) => { if (t.deployment_status === 'In Training') { e.stopPropagation(); setProfileOf(t); } }} title={t.deployment_status === 'In Training' ? lcNotes(profiles.get(t.id)) || 'Open the Trainee Profile' : 'Only trainees in training have a profile'}>
-                          {t.deployment_status === 'In Training' && profiles.get(t.id)?.learning_curve ? <span className={`lc-pill ${lcTone(String(profiles.get(t.id)!.learning_curve))}`}>{profiles.get(t.id)!.learning_curve}</span> : <span className="faint">—</span>}
-                        </td>
-                        {trainings.map((x) => <ScoreCell key={x.id} trainee={t} training={x} stages={stages} stamps={stamps.get(t.id)} done={c.status === 'Completed'} onEnter={() => setScoring({ trainee: t, training: x })} />)}
-                        <td className="num strong">{(() => { const v = totalOf(db, t.id); return v === null ? <span className="faint">—</span> : <Five percent={v} />; })()}</td>
-                        <td style={{ minWidth: 150 }}>
-                          {plan ? (
-                            <div onClick={(e) => { e.stopPropagation(); s.openPlan(plan.id); }} title={plan.title}>
-                              <Badge>{plan.status}</Badge> <Progress value={planProgress(db, plan.id)} />
-                            </div>
-                          ) : <span className="faint">—</span>}
-                        </td>
-                        <td><Badge>{t.deployment_status}</Badge></td>
-                        <td><Badge>{t.overall_status}</Badge></td>
-                        {edit}
-                      </tr>
-                    ) : (
-                      <tr key={t.id} className="click" onClick={() => s.openTrainee(t.id)}>
-                        {name}
-                        {days.map((d) => <td key={d} style={{ textAlign: 'center', padding: '6px 4px' }}><AttCell traineeId={t.id} date={d} /></td>)}
-                        {rateCell}
-                        {edit}
-                      </tr>
-                    );
-                  }),
+                  ...list.map((t) => line(t, stages, c.status === 'Completed')),
                 ];
               })}
+              {back.length > 0 && <tr className="group"><td colSpan={cols}><span className="row wrap">Refreshers <span className="small">{back.length} VA{back.length === 1 ? '' : 's'} back for a training</span></span></td></tr>}
+              {back.map((t) => line(t, ownTrainings(t), !isRefresher(t), cohortName(db, t.cohort_id)))}
             </tbody>
           </table>
         </div>

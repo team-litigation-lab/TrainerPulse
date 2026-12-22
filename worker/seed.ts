@@ -1,5 +1,6 @@
 import { YEAR_END_HISTORY } from './yearEndData.ts';
 import { lit, SCHEMA_VERSION, TABLES, todayIn, type Row, type Store, DDL } from './db.ts';
+import { markRefreshers } from './services/refreshers.ts';
 
 /**
  * Sample data. Rows are collected in memory with explicit ids, then written as a handful of
@@ -58,6 +59,7 @@ export async function ensureSchema(store: Store, tz?: string): Promise<void> {
   else if (from && from < 5) await insertRows(store, YEAR_END_HISTORY); // upgrading: load the Year-End report history once
   if (from && from < 16 && (await store.getSettings()).history_done === '1') await store.setSetting('history_done', 'again'); // upgrading: read the Discord log once more, for every day's log-outs and returns
   if (from && from < 17) await db.prepare('UPDATE tasks SET personal = 1 WHERE assigned_to_id = assigned_by_id AND assigned_to_id IN (SELECT trainer_id FROM trainer_logins)').run(); // upgrading: what someone added for themselves shows only on their own workspace, once they have one to open
+  if (from && from < 18) await markRefreshers(store, todayIn(tz)); // upgrading: VAs from an old batch are here for a refresher
   await store.setSetting('schema_version', SCHEMA_VERSION);
 }
 

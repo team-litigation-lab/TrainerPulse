@@ -730,6 +730,7 @@ table.table { font-size: 17.5px; }
 .modal:has(.plan-days) { max-width: 940px; }
 .plan-days input[type=time] { width: 134px; }
 .plan-days input[type=number] { width: 66px; }
+.plan-days input:disabled { opacity: .45; }
 .modal-body .plan-days input[type=date] { font-size: 16.5px; padding: 4px 8px; }
 .ot-panel { border-left: 4px solid var(--bad); }
 .ot-who { font-weight: 400; gap: 8px; cursor: pointer; }
@@ -976,6 +977,7 @@ table.table { font-size: 17.5px; }
 .att.RL { background: var(--c-rl-bg); color: var(--c-rl); border-color: transparent; }
 .st-pill { display: inline-flex; align-items: center; gap: 4px; font-weight: 800; font-size: 14px; border-radius: 999px; padding: 4px 10px; border: 1.5px solid currentColor; cursor: pointer; white-space: nowrap; background: var(--surface); }
 .st-pill.c-training { color: var(--c-training); background: var(--c-training-bg); }
+.st-pill.c-refresher { color: var(--purple); background: var(--purple-bg); }
 .st-pill.c-client { color: var(--c-client); background: var(--c-client-bg); }
 .st-pill.c-vlf { color: var(--c-vlf); background: var(--c-vlf-bg); }
 .st-pill.c-eop { color: var(--c-eop); background: var(--c-eop-bg); }
@@ -1107,3 +1109,16 @@ table.table { font-size: 17.5px; }
 .dot.of-batch { background: var(--b); }
 .day-head { margin: 0 0 12px; line-height: 1.6; }
 .day-why { margin: 12px 0 0; }
+
+/* ---- Refreshers on the Attendance page: each training's days in a line that wraps, so nothing scrolls sideways ---- */
+.rf-row { display: grid; grid-template-columns: minmax(180px, 230px) auto minmax(0, 1fr) auto; align-items: start; gap: 12px 18px; padding: 14px 16px; }
+.rf-row + .rf-row { border-top: 1px solid var(--border); }
+.rf-what { display: grid; gap: 14px; }
+.rf-tr { display: flex; flex-wrap: wrap; gap: 10px 22px; }
+.rf-at { flex: 1 1 300px; }
+.rf-days { display: flex; flex: 2 1 460px; flex-wrap: wrap; gap: 8px 6px; }
+.rf-day { display: grid; justify-items: center; align-content: start; gap: 3px; min-width: 40px; }
+.rf-day > span { padding: 2px 5px; border-radius: 5px; font-size: 13px; font-weight: 700; line-height: 1.15; text-align: center; color: var(--text-2); }
+.rf-day > span small { display: block; font-size: 12px; font-weight: 600; }
+.rf-day.is-today > span { background: #e8b54a; color: #0f2148; }
+@media (max-width: 900px) { .rf-row { grid-template-columns: 1fr auto; } .rf-what { grid-column: 1 / -1; order: 1; } .rf-row > .btn { order: 2; justify-self: start; } }

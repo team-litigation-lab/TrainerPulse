@@ -68,7 +68,8 @@ CREATE TABLE IF NOT EXISTS trainees (
   turnover_reason TEXT,
   exit_type TEXT,
   exit_date TEXT,
-  exit_stage TEXT
+  exit_stage TEXT,
+  refresher TEXT
 );
 CREATE TABLE IF NOT EXISTS attendance_records (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

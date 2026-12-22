@@ -1,5 +1,6 @@
 import type { DB, Row } from './metrics';
 import { scheduleOf, type Stage } from './program';
+import { onRefresher } from './refreshers';
 
 /** One day of a batch's training: which day it is, who was in it, and how many of them logged in. */
 export type TrainingDay = { c: Row; stage: Stage; day: number; date: string; team: Row[]; came: number };
@@ -20,7 +21,7 @@ export function trainingDays(db: DB, from: string, to: string): TrainingDay[] {
       if (date < from || date > to || taken.has(date)) return;
       taken.add(date);
       const here = (t: Row) => stamped.has(`${t.id}|${date}`);
-      const team = all.filter((t) => t.deployment_status === 'In Training' || String(t.exit_date || '') > date || here(t));
+      const team = all.filter((t) => !onRefresher(t, date) && (t.deployment_status === 'In Training' || String(t.exit_date || '') > date || here(t)));
       const came = team.filter(here).length;
       if (came || (c.status !== 'Completed' && (team.length || !all.length))) out.push({ c, stage, day: i + 1, date, team, came });
     });

@@ -8,6 +8,7 @@
  * years kept outside TrainerPulse).
  */
 import type { DB, Row } from './metrics';
+import { batchPeople } from './refreshers';
 import type { ColType, Section } from './reports';
 
 export const OUTCOMES = [
@@ -71,7 +72,7 @@ export function quarterStats(db: DB, year: number, q: number): Stats {
     return { ...out, reasons: splitReasons(entered.reasons), source: 'entered', row: entered };
   }
   const cohortIds = new Set(db.cohorts.filter((c) => c.start_date?.startsWith(String(year)) && quarterOf(c.start_date) === q).map((c) => c.id));
-  const ts = db.trainees.filter((t) => cohortIds.has(t.cohort_id));
+  const ts = batchPeople(db).filter((t) => cohortIds.has(t.cohort_id));
   const out = zero();
   out.endorsed = ts.length;
   for (const t of ts) {

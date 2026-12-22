@@ -1,0 +1,112 @@
+/**
+ * Refreshers on the server (the rules are in src/lib/refreshers.ts): who comes in from the Portal as one, what a changed
+ * status means for them, and which training they take, from what they do on the Portal or from what a trainer sets.
+ */
+import { scheduleOf, setRules } from '../../src/lib/program.ts';
+import { isRefresher, ownTrainings, planOf, planText, REFRESHER, type Taken } from '../../src/lib/refreshers.ts';
+import { TRAININGS } from '../../src/lib/scorecard.ts';
+import { addDays } from '../../src/lib/util.ts';
+import { HttpError, lit, type Row, type Store } from '../db.ts';
+import type { Seen } from './courseScores.ts';
+
+/** The last training day of a batch; blank when it has no days. */
+const routeEnd = (c?: Row) => scheduleOf(c && { ...c, tracks: null }).map((s) => s.end).sort().pop() || '';
+/** Whoever comes in for a batch whose training is over is a VA back for a refresher. */
+export function comesBack(c: Row | undefined, today: string): boolean {
+  const end = routeEnd(c);
+  return !!c && (c.status === 'Completed' || (!!end && end < today));
+}
+/** Someone TrainerPulse never had in training: what they did on the Portal in the last two weeks is already the refresher. */
+export const newRefresher = (today: string) => ({ deployment_status: REFRESHER, refresher: planText({ since: addDays(today, -14), taken: {} }) });
+const dropAssumed = (store: Store, id: number, since: string) => store.db.prepare("DELETE FROM attendance_records WHERE trainee_id = ? AND source = 'auto' AND date >= ?").bind(id, since);
+
+/** Upgrading: those who came in from an old batch as In Training, and never logged in for its training, are on a refresher. */
+export async function markRefreshers(store: Store, today: string): Promise<void> {
+  const [trainees, cohorts, settings] = await Promise.all([store.all('trainees'), store.all('cohorts'), store.getSettings()]);
+  setRules({ settings } as any);
+  const first = new Map((await store.db.prepare('SELECT trainee_id, MIN(date) AS first FROM attendance_records WHERE time_in IS NOT NULL GROUP BY trainee_id').all<Row>()).results.map((r) => [r.trainee_id, String(r.first)]));
+  const stmts: D1PreparedStatement[] = [];
+  for (const t of trainees) {
+    const c = cohorts.find((x) => x.id === t.cohort_id), came = first.get(t.id), end = routeEnd(c);
+    if (t.deployment_status !== 'In Training' || !comesBack(c, today) || (came && (!end || came <= end))) continue;
+    stmts.push(store.updateStmt('trainees', t.id, newRefresher(today))!, dropAssumed(store, t.id, ''));
+  }
+  if (stmts.length) await store.batch(stmts);
+}
+
+/**
+ * What is saved when a trainee is added or changed, however that is done. A refresher starts with nothing followed, and
+ * absences that were only assumed since their last log-in go. How their first training ended stays when the refresher
+ * ends; `until` is the day it did. What they take is never in a form, so one left open does not put an older plan back.
+ */
+export async function withRefresher(store: Store, before: Row | null, { refresher: _sent, ...data }: Row, today: string): Promise<Row> {
+  const to = data.deployment_status;
+  if (!to || to === before?.deployment_status) return data;
+  if (to === REFRESHER) {
+    if (!before) return { ...data, ...newRefresher(today) };
+    const last = (await store.db.prepare('SELECT MAX(date) AS last FROM attendance_records WHERE trainee_id = ? AND time_in IS NOT NULL').bind(before.id).first<Row>())?.last;
+    const since = [today, [addDays(today, -14), last ? addDays(last, 1) : ''].sort()[1]].sort()[0];
+    await dropAssumed(store, before.id, since).run();
+    return { ...data, refresher: planText({ since, taken: {} }) };
+  }
+  if (to === 'In Training') return { ...data, refresher: null };
+  if (!isRefresher(before)) return data;
+  const plan = planOf(before), { exit_date, exit_stage: _at, ...rest } = data;
+  return { ...rest, refresher: planText({ ...plan, until: exit_date && exit_date >= (plan.since || '') ? exit_date : today }) };
+}
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/, TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+/** A trainer sets which trainings a refresher takes, and when: { eapa: { start, days, from, to } }. A blank start: not followed, even when they open its course. */
+export async function setTrainings(store: Store, id: number, sent: Row, today: string): Promise<Row> {
+  const t = await store.get('trainees', id);
+  if (!isRefresher(t)) throw new HttpError(400, 'Only a refresher has training days of their own.');
+  const plan = planOf(t), finished = new Set((await store.db.prepare('SELECT course FROM course_scores WHERE trainee_id = ? AND total > 0 AND done >= total').bind(id).all<Row>()).results.map((r) => r.course));
+  for (const x of TRAININGS) {
+    const was = plan.taken[x.id], { start = '', days, from, to } = (sent?.[x.id] || {}) as Row;
+    if (!start) { if (was) plan.taken[x.id] = { start: '', by: 'hand' }; continue; }
+    if (!DATE.test(start) || [from, to].some((v) => v && !TIME.test(v)) || (days && !(Number(days) >= 1 && Number(days) <= 60))) throw new HttpError(400, `Check the dates and hours of ${x.name}.`);
+    // Another first day keeps what the Portal showed since; for a course they had finished before it, that says nothing.
+    const { last, done, again } = (was?.start && !(was.last && was.last < start) ? was : { again: finished.has(x.id) || undefined }) as Taken;
+    plan.taken[x.id] = { start, by: was?.start === start ? was.by : 'hand', days: Number(days) || undefined, from: from || undefined, to: to || undefined, last, done, again };
+  }
+  const starts = Object.values(plan.taken).map((x) => x.start).filter(Boolean).sort();
+  if (starts[0] && starts[0] < (plan.since || today)) plan.since = starts[0];
+  // Each read of the Discord sheet goes back a week; for an earlier first day it is read once from the start.
+  if (starts[0] && starts[0] < addDays(today, -6)) await store.setSetting('history_done', 'again');
+  return await store.update('trainees', id, { refresher: planText(plan) });
+}
+
+/**
+ * After each Portal sync: a refresher who opened a course since they came back takes that training from that day, and a day
+ * they work in it is a day they came in, unless something else is known about it. What a trainer set stays. Returns what
+ * started and ended, for the sync log.
+ */
+export async function followRefreshers(store: Store, seen: Seen, today: string): Promise<string[]> {
+  const notes: string[] = [], present: string[] = [], stmts: D1PreparedStatement[] = [];
+  for (const t of (await store.all('trainees')).filter(isRefresher)) {
+    const plan = planOf(t), before = planText(plan), worked = new Map<string, string[]>();
+    plan.since ||= today;
+    for (const x of TRAININGS) {
+      const at = seen.get(`${t.id}|${x.id}`), on = plan.taken[x.id];
+      if (!at) continue;
+      if (!on) {
+        const start = [at.first, at.last].find((d) => d >= plan.since! && d <= today);
+        if (!start) continue;
+        plan.taken[x.id] = { start, by: 'portal', last: at.last, ...(at.done && at.first < plan.since ? { again: true } : {}) };
+        worked.set(x.id, [start, at.last]);
+        notes.push(`${t.full_name} started ${x.name} on ${start} (refresher).`);
+      } else if (on.start && at.last >= on.start) { on.last = at.last; worked.set(x.id, [at.last]); }
+      const now = plan.taken[x.id];
+      if (at.done && now.last && !now.done && !now.again) { now.done = true; notes.push(`${t.full_name} finished ${x.name} on ${now.last} (refresher).`); }
+    }
+    const after = planText(plan);
+    if (after === before) { for (const [k, ds] of worked) worked.set(k, ds.filter((d) => d === today)); }
+    else stmts.push(store.updateStmt('trainees', t.id, { refresher: after })!);
+    for (const x of ownTrainings({ ...t, refresher: after })) for (const d of new Set(worked.get(x.course))) {
+      if (x.days.includes(d)) present.push(`(${[t.id, d, 'Present', 'Present', 'portal', `Worked in the ${x.name} course on the Portal`].map(lit).join(',')})`);
+    }
+  }
+  if (present.length) stmts.push(store.db.prepare(`INSERT INTO attendance_records (trainee_id, date, status, org_status, source, notes) VALUES ${present.join(',')} ON CONFLICT(trainee_id, date) DO NOTHING`));
+  if (stmts.length) await store.batch(stmts);
+  return notes;
+}

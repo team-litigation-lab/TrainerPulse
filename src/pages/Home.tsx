@@ -1,5 +1,6 @@
 import { Activity, AlertTriangle, CalendarClock, Check, ChevronRight, ClipboardCheck, ExternalLink, Megaphone, MessageSquarePlus, Pencil, Pin, Plus, Sparkles, Sunrise, Target, UserCheck, Users, Zap } from 'lucide-react';
 import { isWorkday, shiftOn, stageOn, setRules } from '../lib/program';
+import { isRefresher } from '../lib/refreshers';
 import { useStore } from '../store';
 import { NeedsStatusPanel } from './AttendanceDiscord';
 import { Avatar, Badge, Empty } from '../components/ui';
@@ -43,6 +44,7 @@ export default function Home() {
 
   // ---- attendance snapshot ----
   const roster = db.trainees.filter((t) => t.deployment_status === 'In Training' && (filters.cohortId === 'all' || t.cohort_id === filters.cohortId));
+  const back = db.trainees.filter((t) => isRefresher(t) && (filters.cohortId === 'all' || t.cohort_id === filters.cohortId)).length;
   const todays = db.attendance_records.filter((a) => a.date === today && roster.some((t) => t.id === a.trainee_id));
   const count = (st: string) => todays.filter((a) => a.status === st).length;
   const streaks = roster.map((t) => ({ t, n: consecutiveAbsences(db, t.id) })).filter((x) => x.n >= 2);
@@ -101,7 +103,7 @@ export default function Home() {
           <div className="grow">
             <div className="ws-eyebrow">Daily Pulse · {fmtDate(today, { weekday: 'long', month: 'long', day: 'numeric' })}</div>
             <h1>{hello}, Training Team</h1>
-            <div className="ws-role">{roster.length} trainee{roster.length === 1 ? '' : 's'} in training across {batches.length} batch{batches.length === 1 ? '' : 'es'}</div>
+            <div className="ws-role">{roster.length} trainee{roster.length === 1 ? '' : 's'} in training across {batches.length} batch{batches.length === 1 ? '' : 'es'}{back ? ` · ${back} on a refresher` : ''}</div>
           </div>
           <div className="ws-actions">
             <button className="btn ws-ghost" onClick={() => s.navigate('/attendance')}><ClipboardCheck size={16} /> Attendance</button>

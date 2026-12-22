@@ -151,11 +151,11 @@ export const stageLabel = (c: Row | undefined, date = todayStr()) => {
 };
 
 /** One dropdown for the trainee's standing; each choice writes the matching tracker fields. */
-export const TRAINEE_STATUSES = ['In Training', 'Endorsed to Client', 'Endorsed to VLF', 'EOP', 'RL', 'NCNS'] as const;
+export const TRAINEE_STATUSES = ['In Training', 'Refresher', 'Endorsed to Client', 'Endorsed to VLF', 'EOP', 'RL', 'NCNS'] as const;
 export type TraineeStatus = (typeof TRAINEE_STATUSES)[number];
 
 export function traineeStatus(t: Row): string {
-  if (t.deployment_status === 'In Training') return 'In Training';
+  if (t.deployment_status === 'In Training' || t.deployment_status === 'Refresher') return t.deployment_status;
   if (t.exit_type) return t.exit_type;
   if (t.outcome === 'Endorsed to VLF') return 'Endorsed to VLF';
   if (t.deployment_status === 'Deployed') return 'Endorsed to Client';
@@ -163,25 +163,26 @@ export function traineeStatus(t: Row): string {
   return t.deployment_status || 'In Training';
 }
 
-export function statusPatch(t: Row, c: Row | undefined, status: TraineeStatus): Row {
-  const today = todayStr();
-  const at = stageLabel(c, today) || (scheduleOf(c).filter((s) => s.end && s.end < today).pop()?.name ?? '');
-  const leave = { exit_type: status, exit_date: today, exit_stage: at };
+export function statusPatch(t: Row, c: Row | undefined, status: TraineeStatus, date = todayStr()): Row {
+  const at = stageLabel(c, date) || (scheduleOf(c).filter((s) => s.end && s.end < date).pop()?.name ?? '');
+  const leave = { exit_type: status, exit_date: date, exit_stage: at };
   switch (status) {
     case 'In Training':
       return { deployment_status: 'In Training', outcome: null, exit_type: null, exit_date: null, exit_stage: null };
+    case 'Refresher': // a VA back for a training: how their first training ended stays
+      return { deployment_status: 'Refresher' };
     case 'Endorsed to Client':
-      return { ...leave, deployment_status: 'Deployed', outcome: 'Retained & Endorsed to Client', deployment_date: t.deployment_date || today };
+      return { ...leave, deployment_status: 'Deployed', outcome: 'Retained & Endorsed to Client', deployment_date: t.deployment_date || date };
     case 'Endorsed to VLF':
-      return { ...leave, deployment_status: 'Deployed', outcome: 'Endorsed to VLF', deployment_date: t.deployment_date || today };
+      return { ...leave, deployment_status: 'Deployed', outcome: 'Endorsed to VLF', deployment_date: t.deployment_date || date };
     case 'EOP':
       return { ...leave, deployment_status: 'Dropped/Attrited', outcome: 'End of Project' };
     default: // RL, NCNS
-      return { ...leave, deployment_status: 'Dropped/Attrited', outcome: 'Resigned Before Endorsement' };
+      return { ...leave, deployment_status: 'Dropped/Attrited', outcome: t.deployment_status === 'Refresher' ? 'Resigned After Endorsement' : 'Resigned Before Endorsement' };
   }
 }
 
 export const statusTone = (st: string) =>
-  st === 'In Training' ? 'info' : st.startsWith('Endorsed') ? 'good' : st === 'EOP' ? 'warn' : 'bad';
+  st === 'In Training' ? 'info' : st === 'Refresher' ? 'purple' : st.startsWith('Endorsed') ? 'good' : st === 'EOP' ? 'warn' : 'bad';
 
 export const batchTrainees = (db: DB, cohortId: number) => db.trainees.filter((t) => t.cohort_id === cohortId);

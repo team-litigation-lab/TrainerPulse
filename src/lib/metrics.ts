@@ -1,3 +1,5 @@
+import { whoIsExpected } from './attendance';
+import { setRules } from './program';
 import { addDays, avg, todayStr } from './util';
 
 export type Row = Record<string, any>;
@@ -111,9 +113,10 @@ export function nowIn(tz: string): { date: string; hm: string } {
 }
 
 /**
- * Trainees in training with no Discord time stamp and no status for a training day (weekdays, last 14 days,
- * since the Discord sheet was connected). Today counts once it is past "No time stamp by" in the sheet's time zone.
- * Each is counted NCNS automatically (source 'auto'); a trainer changes one only for Sick Leave, RL, EOP or Endorsed.
+ * Training days of the last two weeks with no Discord time stamp and no status, for those who should have one
+ * (whoIsExpected, the same rule as the server's). Today counts once it is past "No time stamp by" in the sheet's time zone.
+ * Each is counted NCNS automatically (source 'auto'), on days the sheet has time stamps at all; a trainer changes one only
+ * for Sick Leave, RL, EOP or Endorsed.
  */
 export function missingStamps(db: DB): { trainee: Row; date: string; record: Row | null }[] {
   const st = db.settings || {};
@@ -123,23 +126,22 @@ export function missingStamps(db: DB): { trainee: Row; date: string; record: Row
   const cutoff = /^\d{2}:\d{2}$/.test(st.no_stamp_after || '') ? st.no_stamp_after : '10:00';
   const from = [st.discord_since, addDaysIso(now.date, -13)].sort()[1];
   const days: string[] = [];
-  for (let d = from; d <= now.date; d = addDaysIso(d, 1)) {
-    const dow = new Date(`${d}T12:00:00Z`).getUTCDay();
-    if (dow === 0 || dow === 6) continue;
-    if (d === now.date && now.hm < cutoff) continue;
-    days.push(d);
+  for (let d = from; d <= now.date; d = addDaysIso(d, 1)) if (d < now.date || now.hm >= cutoff) days.push(d);
+  const recs = new Map<string, Row>(), first = new Map<number, string>(), fed = new Set<string>();
+  for (const a of db.attendance_records) {
+    recs.set(`${a.trainee_id}|${a.date}`, a);
+    if (!a.time_in) continue;
+    if (a.date < (first.get(a.trainee_id) || '9')) first.set(a.trainee_id, a.date);
+    if (a.source === 'discord') fed.add(a.date);
   }
-  const cohorts = new Map(db.cohorts.map((c) => [c.id, c]));
-  const recs = new Map(db.attendance_records.map((a) => [`${a.trainee_id}|${a.date}`, a]));
+  setRules(db);
+  const expected = whoIsExpected(db.trainees, db.cohorts, first, now.date);
   const out: { trainee: Row; date: string; record: Row | null }[] = [];
   for (const t of db.trainees) {
     if (t.deployment_status !== 'In Training') continue;
-    const c = cohorts.get(t.cohort_id);
     for (const d of days) {
-      if (c?.start_date && d < c.start_date) continue;
-      if (c?.end_date && d > c.end_date) continue;
       const r = recs.get(`${t.id}|${d}`) || null;
-      if (r && (r.time_in || r.status !== 'Absent' || (r.org_status && r.source !== 'auto'))) continue;
+      if (r ? r.time_in || r.status !== 'Absent' || (r.org_status && r.source !== 'auto') : !fed.has(d) || !expected(t, d)) continue;
       out.push({ trainee: t, date: d, record: r });
     }
   }

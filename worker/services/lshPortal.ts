@@ -11,7 +11,9 @@
  * own pages included. So TrainerPulse asks once an hour (`look`), when a trainer clicks Sync Portal, and when someone new
  * comes in; the course records it knows are read on every sync (courseScores.ts).
  */
+import { setRules } from '../../src/lib/program.ts';
 import type { Row, Store } from '../db.ts';
+import { comesBack, newRefresher } from './refreshers.ts';
 
 export interface PortalEnv { PORTAL_DB?: D1Database; COURSE_KV?: KVNamespace }
 export const hasLshPortal = (env: PortalEnv) => !!env.PORTAL_DB;
@@ -32,7 +34,7 @@ const time = (t: any) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(t || '')) ? St
 
 export type PortalSyncResult = { trainees: number; added: number; batches: number; attendance: number; skipped: number; inactive: string[]; message: string; looked: boolean };
 
-export async function syncLshPortal(store: Store, env: PortalEnv, look = true): Promise<PortalSyncResult> {
+export async function syncLshPortal(store: Store, env: PortalEnv, look = true, today = new Date().toISOString().slice(0, 10)): Promise<PortalSyncResult> {
   if (!env.PORTAL_DB) throw new Error('The Training Portal is not connected.');
   const settings = await store.getSettings();
   const ignore = new Set((settings.portal_ignore ?? DEFAULT_IGNORE).split(/[,\s]+/).map((x) => x.trim().toLowerCase()).filter(Boolean));
@@ -65,6 +67,8 @@ export async function syncLshPortal(store: Store, env: PortalEnv, look = true): 
   }
   const find = (u: Row) => byKey.get(`u:${String(u.username).toLowerCase()}`) || (u.email && byKey.get(`e:${String(u.email).toLowerCase()}`)) || byKey.get(`n:${norm(`${u.first_name} ${u.last_name}`)}`);
   let added = 0;
+  const back: string[] = []; // VAs from an old batch, here for a refresher
+  setRules({ settings } as any);
   const stmts: D1PreparedStatement[] = [];
   const now = new Date().toISOString();
   for (const u of approved) {
@@ -72,7 +76,9 @@ export async function syncLshPortal(store: Store, env: PortalEnv, look = true): 
     const cohort = cohortOf.get(u.batch_id)!;
     const t = find(u);
     if (!t) {
-      const row = await store.insert('trainees', { external_portal_id: u.username, cohort_id: cohort.id, full_name: name, email: u.email || null, overall_status: 'On Track', deployment_status: 'In Training', last_synced_at: now });
+      const refresher = comesBack(cohort, today);
+      const row = await store.insert('trainees', { external_portal_id: u.username, cohort_id: cohort.id, full_name: name, email: u.email || null, overall_status: 'On Track', deployment_status: 'In Training', last_synced_at: now, ...(refresher ? newRefresher(today) : {}) });
+      if (refresher) back.push(name);
       byKey.set(`n:${norm(name)}`, row);
       byKey.set(`u:${String(u.username).toLowerCase()}`, row);
       added++;
@@ -87,7 +93,7 @@ export async function syncLshPortal(store: Store, env: PortalEnv, look = true): 
   const live = new Set(approved.map((u) => String(u.username).toLowerCase()));
   const portalNames = new Set(users.map((u) => String(u.username).toLowerCase()));
   const inactive = (await store.all('trainees'))
-    .filter((t) => t.deployment_status === 'In Training' && t.external_portal_id && portalNames.has(String(t.external_portal_id).toLowerCase()) && !live.has(String(t.external_portal_id).toLowerCase()))
+    .filter((t) => ['In Training', 'Refresher'].includes(t.deployment_status) && t.external_portal_id && portalNames.has(String(t.external_portal_id).toLowerCase()) && !live.has(String(t.external_portal_id).toLowerCase()))
     .map((t) => t.full_name);
 
   // 3. Attendance the trainers took in the Portal, for the batches TrainerPulse tracks.
@@ -146,7 +152,7 @@ export async function syncLshPortal(store: Store, env: PortalEnv, look = true): 
   } catch (e: any) { looked = false; problem = ` The attendance taken in the Portal could not be read: ${String(e?.message || e).slice(0, 120)}`; }
 
   await store.setSetting('portal_last_sync', now);
-  const message = `${approved.length} trainee(s) in training on the Portal · ${added} new · ${newBatches} new batch(es)`
+  const message = `${approved.length} trainee(s) in training on the Portal · ${added} new · ${newBatches} new batch(es)` + (back.length ? ` · back for a refresher: ${back.join(', ')}` : '')
     + (looked ? ` · ${attendance} Portal attendance day(s)` : '') + problem + (skipped ? ` · ${skipped} row(s) with no matching trainee` : '') + (inactive.length ? ` · no longer approved on the Portal: ${inactive.join(', ')}` : '');
   return { trainees: approved.length, added, batches: newBatches, attendance, skipped, inactive, message, looked };
 }

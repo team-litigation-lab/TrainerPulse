@@ -13,9 +13,9 @@
 import type { Env, Row, Store } from '../db.ts';
 import { run, type CrawlResult } from './profileCrawlers.ts';
 import { openSheet } from './googleSheet.ts';
-import { expectedOnSheet, nowIn } from '../discord.ts';
-import { minutesLate, setRules, shiftOn, stageOn } from '../../src/lib/program.ts';
-import { statusForTimeIn } from '../../src/lib/attendance.ts';
+import { arrival, expectedOnSheet, nowIn } from '../discord.ts';
+import { setRules, stageOn } from '../../src/lib/program.ts';
+import { trainingOn } from '../../src/lib/refreshers.ts';
 
 const addDays = (d: string, n: number) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
 const mins = (hm: string) => { const m = /^(\d{1,2}):(\d{2})/.exec(hm || ''); return m ? Number(m[1]) * 60 + Number(m[2]) : NaN; };
@@ -63,7 +63,6 @@ export function recordsCrawler(store: Store) {
     const tz = settings.attendance_tz || 'America/New_York';
     const now = nowIn(tz);
     const cutoff = /^\d{2}:\d{2}$/.test(settings.no_stamp_after || '') ? settings.no_stamp_after : '10:00';
-    const grace = Number(settings.late_grace) || 0;
     setRules({ settings } as any);
     const from = [addDays(now.date, -14), settings.discord_since || ''].sort().pop()!;
     const [trainees, cohorts] = [(await store.all('trainees')) as Row[], (await store.all('cohorts')) as Row[]];
@@ -72,14 +71,11 @@ export function recordsCrawler(store: Store) {
     const byKey = new Map(recs.map((r) => [`${r.trainee_id}|${r.date}`, r]));
     const fed = new Set(recs.filter((r) => r.source === 'discord' && r.time_in).map((r) => String(r.date)));
     const name = (id: number) => String(trainees.find((t) => t.id === id)?.full_name || `#${id}`);
-    const expected = await expectedOnSheet(store, trainees, now.date);
+    const expected = await expectedOnSheet(store, trainees, cohorts, now.date);
     const missing: string[] = [], quiet = new Set<string>();
     for (const t of trainees.filter((x) => x.deployment_status === 'In Training')) {
-      const c = cohortOf.get(t.cohort_id);
-      if (!c?.start_date) continue;
       for (let d = from; d <= now.date; d = addDays(d, 1)) {
-        if (d < c.start_date || (c.end_date && d > c.end_date) || !stageOn(c, d) || !expected(t, d)) continue;
-        if (d === now.date && now.hm < cutoff) continue;
+        if (!expected(t, d) || (d === now.date && now.hm < cutoff)) continue;
         tick();
         if (!fed.has(d)) { quiet.add(d); continue; }
         if (!byKey.has(`${t.id}|${d}`)) missing.push(`${t.full_name} on ${d}`);
@@ -90,18 +86,17 @@ export function recordsCrawler(store: Store) {
     const offAuto: string[] = [], backwards: string[] = [], wrongStatus: string[] = [], oddHours: string[] = [], noTimes: string[] = [], noOut: string[] = [];
     for (const r of recs) {
       const t = trainees.find((x) => x.id === r.trainee_id);
-      const c = cohortOf.get(t?.cohort_id);
+      const c = cohortOf.get(t?.cohort_id), at = trainingOn(t, c, r.date);
       tick(); if (r.source === 'auto' && !stageOn(c, r.date)) offAuto.push(`${name(r.trainee_id)} on ${r.date}`);
       tick(); if (r.time_in && r.time_out && mins(r.time_out) < mins(r.time_in)) backwards.push(`${name(r.trainee_id)} on ${r.date}`);
       // A time zone slip moves the whole day; a late log-out after a normal log-in is overtime, which the Lead decides on.
       const first = r.time_in || r.time_out;
       tick(); if (first && (mins(first) < 300 || mins(first) > 23 * 60)) oddHours.push(`${name(r.trainee_id)} ${r.date} ${String(first).slice(0, 5)}`);
-      tick(); if (r.time_in && !r.time_out && r.date < now.date && t?.deployment_status === 'In Training' && stageOn(c, r.date)) noOut.push(`${name(r.trainee_id)} on ${r.date}`);
+      tick(); if (r.time_in && !r.time_out && r.date < now.date && ['In Training', 'Refresher'].includes(t?.deployment_status) && at) noOut.push(`${name(r.trainee_id)} on ${r.date}`);
       if (r.source === 'discord' && (r.status === 'Present' || r.status === 'Late')) {
         tick(); if (!r.time_in) { noTimes.push(`${name(r.trainee_id)} on ${r.date}`); continue; }
-        const sh = shiftOn(c, r.date);
-        const should = sh?.from ? (minutesLate(r.time_in, sh.from, grace) > 0 ? 'Late' : 'Present') : statusForTimeIn(r.time_in, settings.late_after || '');
-        tick(); if (should && should !== r.status) wrongStatus.push(`${name(r.trainee_id)} on ${r.date} (${r.status}, in at ${String(r.time_in).slice(0, 5)}${sh?.from ? `, shift ${sh.from}` : ''})`);
+        const should = t ? arrival(settings, t, c, r.date, r.time_in) : '';
+        tick(); if (should && should !== r.status) wrongStatus.push(`${name(r.trainee_id)} on ${r.date} (${r.status}, in at ${String(r.time_in).slice(0, 5)}${at?.stage.from ? `, shift ${at.stage.from}` : ''})`);
       }
     }
     const ahead = recs.filter((r) => r.date > now.date).map((r) => `${name(r.trainee_id)} on ${r.date} (${r.org_status || r.status})`);

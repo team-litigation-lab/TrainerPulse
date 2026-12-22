@@ -18,6 +18,7 @@ import { getPortalApi, getPortalConfig, getPortalMode } from './services/portalA
 import { autoNcns, importDiscordRows } from './discord.ts';
 import { COURSES, syncCourseScores } from './services/courseScores.ts';
 import { followTracks } from './services/tracks.ts';
+import { followRefreshers, setTrainings, withRefresher } from './services/refreshers.ts';
 import { calendarStatus, checkIcsUrl, syncAllCalendars, syncCalendar } from './services/calendar.ts';
 import { applyAssessments, applyAttendance, applyFeedback, applyTrainees, runSync } from './services/sync.ts';
 import { changeLeadPin, changeTeamPassword, cookieOf, enter, hex, listDevices, revoke, same, sessionOf, setCookie, sha256, signInTrainers, trainerRegister, trainerSignIn, resetTrainerPassword, changeMyPassword, sessionTrainer, setTrainingRate, verifyLeadPin } from './auth.ts';
@@ -292,6 +293,8 @@ async function api(req: Request, env: Env, store: Store, path: string, ctx: Exec
       .bind(id, course, score, viewer === 'all' ? null : viewer, new Date().toISOString()).run();
     return json({ ok: true });
   }
+  { const rm = /^\/api\/refreshers\/(\d+)$/.exec(path);
+    if (rm && m === 'POST') return json(await setTrainings(store, Number(rm[1]), (await body(req)).trainings, todayIn(env.APP_TZ))); }
   if (path === '/api/attendance/crawl' && m === 'POST') { await store.setSetting('att_crawl_at', new Date().toISOString()); return json({ results: await runAttendanceCrawlers(store, env) }); }
   if (path === '/api/profiles/crawl' && m === 'POST') {
     await store.setSetting('crawl_at', new Date().toISOString());
@@ -418,7 +421,11 @@ async function api(req: Request, env: Env, store: Store, path: string, ctx: Exec
     }
     if (m === 'GET' && id === null) return json(await store.all(table));
     // What the Portal showed about a batch is the sync's to write: a form left open does not put an older one back.
-    const sent = async () => { const b = await body(req); if (table === 'cohorts') delete b.tracks; return b; };
+    const sent = async () => {
+      const b = await body(req);
+      if (table === 'cohorts') delete b.tracks;
+      return table === 'trainees' ? await withRefresher(store, id === null ? null : await store.get(table, id), b, todayIn(env.APP_TZ)) : b;
+    };
     if (m === 'POST' && id === null) return json(await store.insert(table, await sent()), 201);
     if (m === 'PATCH' && id !== null) return json(await store.update(table, id, await sent()));
     if (m === 'DELETE' && id !== null) {
@@ -437,7 +444,8 @@ async function lshSyncLogged(store: Store, env: Env, look = false): Promise<Row>
   const synced_at = new Date().toISOString();
   try {
     const last = Date.parse((await store.getSettings()).portal_looked_at || '');
-    const r = await syncLshPortal(store, env, look || !(Date.now() - last < 55 * 60_000));
+    const today = todayIn(env.APP_TZ);
+    const r = await syncLshPortal(store, env, look || !(Date.now() - last < 55 * 60_000), today);
     await store.setSetting('portal_connected', '1');
     let found = r.looked;
     // Each trainee's scores from every course (read-only), for the Total Scorecard, and which course each batch is on, for its calendar.
@@ -446,7 +454,7 @@ async function lshSyncLogged(store: Store, env: Env, look = false): Promise<Row>
         const sc = await syncCourseScores(store, env.COURSE_KV, env.APP_TZ, r.looked);
         r.message += ` Scores: ${sc.saved} course score(s).`;
         if (sc.problem) { found = false; r.message += ` New course records could not be looked for: ${sc.problem}`; }
-        for (const moved of await followTracks(store, sc.seen, todayIn(env.APP_TZ))) r.message += ` ${moved}`;
+        for (const moved of [...await followTracks(store, sc.seen, today), ...await followRefreshers(store, sc.seen, today)]) r.message += ` ${moved}`;
       }
       catch (e: any) { found = false; r.message += ` Scores could not be read: ${String(e?.message || e).slice(0, 120)}`; }
     }
