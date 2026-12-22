@@ -1079,3 +1079,15 @@ table.table { font-size: 17.5px; }
 .profile-sec.tone-coach { border-left-color: #7a3fc2; background: var(--surface-2); }
 .coach-tips { margin: 0; padding-left: 18px; display: grid; gap: 5px; }
 .tp-avatar { width: 28px; height: 28px; border-radius: 50%; object-fit: cover; flex: none; }
+
+/* ---- Module Health (ModuleHealth.tsx) ---- */
+.crawl-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 10px; }
+.crawl { border: 1px solid var(--border); border-left: 4px solid var(--good); border-radius: 10px; padding: 10px 12px; }
+.crawl.warn { border-left-color: var(--warn); }
+.crawl.fail { border-left-color: var(--bad); }
+.crawl-pill { display: inline-flex; align-items: center; gap: 4px; font-weight: 800; font-size: 12.5px; padding: 2px 9px; border-radius: 999px; border: 1.5px solid currentColor; }
+.crawl-pill.pass { color: var(--good); background: var(--good-bg); }
+.crawl-pill.warn { color: var(--warn); background: var(--warn-bg); }
+.crawl-pill.fail { color: var(--bad); background: var(--bad-bg); }
+.crawl-list { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; display: grid; gap: 3px; }
+.crawl-list li.fail { color: var(--bad); font-weight: 600; }
