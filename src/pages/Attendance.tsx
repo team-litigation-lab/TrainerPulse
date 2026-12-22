@@ -1,16 +1,18 @@
 import { useEffect, useState } from 'react';
-import { FileBarChart, CalendarCog, CalendarOff, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Download, DownloadCloud, Plus, Trash2, UserPlus } from 'lucide-react';
+import { FileBarChart, CalendarCog, CalendarOff, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Clock, Download, DownloadCloud, Plus, Trash2, UserPlus } from 'lucide-react';
 import { useStore } from '../store';
 import { Badge, Empty, Kpi, Modal, Seg } from '../components/ui';
 import { attendanceRate, consecutiveAbsences, trainerName, type Row } from '../lib/metrics';
 import { cellRange, downloadXlsx, type Dropdown, type Note } from '../lib/xlsx';
 import { fmtDate, fmtFull, pct, todayStr } from '../lib/util';
 import { fmtClock } from '../lib/attendance';
+import { decisionOf, extensionOf, fmtSpan, overtimeOf, toMinutes } from '../lib/overtime';
 import {
-  offDaysBetween, offDaysOf, shiftOn, offRulesOf, overridesOf, ROUTE, scheduleOf, setOffDays, stageLabel, stageOn, statusPatch,
+  offDaysBetween, shiftOn, offRulesOf, overridesOf, ROUTE, scheduleOf, setRules, stageLabel, stageOn, standardHours, statusPatch,
   TRAINEE_STATUSES, traineeStatus, usHolidays, type Stage, type TraineeStatus,
 } from '../lib/program';
 import { AttCell } from './Trainees';
+import { ExpectedHours, ExtensionModal, isLead, OvertimePanel } from '../components/Overtime';
 import { BatchReport } from '../components/BatchReport';
 import { ATTENDANCE_CRAWLERS, ModuleHealth } from '../components/ModuleHealth';
 import { DayLegend, SHEET_DAY_LIST, SHEET_STATUS_LIST, StatusMenu } from '../components/StatusColors';
@@ -30,11 +32,12 @@ export default function Attendance() {
   const s = useStore();
   const { db, filters } = s;
   const today = todayStr();
-  setOffDays(offDaysOf(db));
+  setRules(db);
   const [scope, setScope] = useState<'Active Batches' | 'All Batches'>('Active Batches');
   const [importing, setImporting] = useState(false);
   const [editing, setEditing] = useState<Row | null>(null);
   const [offDays, setOffDaysOpen] = useState(false);
+  const [hours, setHours] = useState(false);
   const [adding, setAdding] = useState<number | 'any' | null>(null);
   const [folds, setFolds] = useFolds();
 
@@ -67,9 +70,10 @@ export default function Attendance() {
           if (!cols.includes(k)) cols.push(k);
           // the cell holds only the day's status (a color-coded dropdown); the times and the reason go in its note
           row[k] = r.status === 'Absent' && r.org_status ? r.org_status : r.status;
-          const times = r.time_in ? `In ${fmtClock(r.time_in)}${r.time_out ? ` · Out ${fmtClock(r.time_out)}` : ''}` : '';
+          const times = [r.time_in ? `In ${fmtClock(r.time_in)}` : '', r.time_out ? `Out ${fmtClock(r.time_out)}` : ''].filter(Boolean).join(' · ');
+          const ot = overtimeOf(db, r);
           const w = reasonOf.get(`${t.id}|${d}`);
-          const note = [times, w ? `Reason: ${w}` : ''].filter(Boolean).join('\n');
+          const note = [times, ot ? `Overtime ${fmtSpan(ot.over)}, ${decisionOf(db, ot)}` : '', w ? `Reason: ${w}` : ''].filter(Boolean).join('\n');
           if (note) why[k] = note;
         }));
         lines.push({ row, why });
@@ -95,6 +99,7 @@ export default function Attendance() {
         </div>
         <div className="row wrap">
           <button className="btn" onClick={() => s.syncNow({ direction: 'inbound', entity: 'Attendance' })} disabled={s.syncing}><DownloadCloud size={14} /> Import Check-ins</button>
+          <button className="btn" onClick={() => setHours(true)}><Clock size={14} /> Expected Hours</button>
           <button className="btn" onClick={() => setOffDaysOpen(true)}><CalendarOff size={14} /> Holidays & Off Days</button>
           <button className="btn" onClick={exportSheet} title="Downloads an .xlsx file: open it in Google Sheets (File → Import) — each reason shows as a note on its cell"><Download size={14} /> Export to Sheets</button>
           <button className="btn btn-primary" onClick={() => setAdding('any')}><UserPlus size={14} /> Add Trainees</button>
@@ -105,6 +110,7 @@ export default function Attendance() {
       {importing && <DiscordImport onClose={() => setImporting(false)} />}
       <TodayWatch isTrainingDay={(c, d) => !!stageOn(c, d)} shiftOf={shiftOn} />
       <div id="needs-status"><NeedsStatusPanel /></div>
+      <OvertimePanel />
 
       <div className="kpi-strip mb">
         <Kpi label="Present today" value={count('Present')} toneCls="good" hint={`of ${active.length} in training`} />
@@ -135,6 +141,7 @@ export default function Attendance() {
       {editing && <ScheduleEditor c={editing} onClose={() => setEditing(null)} />}
       {adding !== null && <AddTrainees cohortId={adding === 'any' ? undefined : adding} onClose={() => setAdding(null)} />}
       {offDays && <OffDaysEditor onClose={() => setOffDaysOpen(false)} />}
+      {hours && <ExpectedHours onClose={() => setHours(false)} />}
     </>
   );
 }
@@ -154,6 +161,10 @@ function BatchBlock({ c, open, folds, toggle, setFold, onSchedule, onAdd }: { c:
   const rec = (tid: number, d: string) => db.attendance_records.find((a) => a.trainee_id === tid && a.date === d);
   const scheduled = stages.flatMap((st) => st.days);
   const [report, setReport] = useState(false);
+  const [extend, setExtend] = useState(false);
+  // Extensions of today's hours the Lead approved.
+  const longer = now ? inTraining.map((t) => ({ t, until: extensionOf(db, t.id, today)?.approved_until as string | undefined })).filter((x) => x.until && toMinutes(x.until) > toMinutes(now.stage.to)) : [];
+  const sameFor = longer.length === inTraining.length && new Set(longer.map((x) => x.until)).size === 1;
 
   // default: open the training running today (or the latest one that has started)
   const current = now?.stage.key ?? [...stages].reverse().find((st) => st.start <= today)?.key ?? stages[0]?.key;
@@ -167,15 +178,18 @@ function BatchBlock({ c, open, folds, toggle, setFold, onSchedule, onAdd }: { c:
   return (
     <div className={`card flush batch ${open ? 'open' : ''}`}>
       {report && <BatchReport c={c} onClose={() => setReport(false)} />}
+      {extend && <ExtensionModal c={c} onClose={() => setExtend(false)} />}
       <div className="batch-head" onClick={toggle} role="button" aria-expanded={open}>
         {open ? <ChevronDown size={20} /> : <ChevronRight size={20} />}
         <b className="batch-name">{c.name}</b>
         <Badge>{c.status}</Badge>
-        {now && <span className="batch-now">{now.stage.name} · Day {now.day} of {now.stage.days.length}{now.stage.from ? ` · ${now.stage.from}–${now.stage.to}` : ''}</span>}
+        {now && <span className="batch-now">{now.stage.name} · Day {now.day} of {now.stage.days.length}{now.stage.from ? ` · ${fmtClock(now.stage.from)} – ${fmtClock(now.stage.to)}` : ''}</span>}
+        {longer.length > 0 && <span className="batch-now more" title={longer.map((x) => `${x.t.full_name}: until ${fmtClock(x.until)}`).join('\n')}>Extended today {sameFor ? `until ${fmtClock(longer[0].until)}` : `for ${longer.length} trainee${longer.length === 1 ? '' : 's'}`}</span>}
         <span className="small muted">Lead: {trainerName(db, c.lead_trainer_id)} · {inTraining.length} in training{endorsed ? ` · ${endorsed} endorsed` : ''}{left ? ` · ${left} left` : ''}</span>
         <span className="grow" />
         <span className="row" onClick={(e) => e.stopPropagation()}>
           <button className="btn btn-sm" onClick={onAdd}><UserPlus size={13} /> Add Names</button>
+          {isLead(db) && inTraining.length > 0 && <button className="btn btn-sm" onClick={() => setExtend(true)}><Clock size={13} /> Approve Extension</button>}
           <button className="btn btn-sm" onClick={() => setReport(true)}><FileBarChart size={13} /> Attendance Report</button>
           <button className="btn btn-sm" onClick={onSchedule}><CalendarCog size={13} /> Training Days</button>
         </span>
@@ -276,24 +290,24 @@ function ScheduleEditor({ c, onClose }: { c: Row; onClose: () => void }) {
       <button className="btn btn-primary" onClick={save}>Save Training Days</button>
     </>}>
       <div className="modal-body">
-      <p className="small muted">Each training starts the next working day after the one before it; US holidays and off days are skipped. Set a start date only to move a training. Shift hours decide who is late: Foundational is 8:00–17:00; set the hours of the other modules here.</p>
+      <p className="small muted">Each training starts the next working day after the one before it; US holidays and off days are skipped. Set a start date only to move a training. Expected hours decide who is late and what is overtime: a change here is for this batch only; for every batch, use Expected Hours.</p>
       <label className="field"><span>Batch Start Date</span><input type="date" value={start} onChange={(e) => setStart(e.target.value)} /></label>
       <table className="table">
-        <thead><tr><th>Training</th><th>Starts</th><th className="num">Days</th><th>Shift</th><th>Runs</th></tr></thead>
+        <thead><tr><th>Training</th><th>Starts</th><th className="num">Days</th><th>Expected Hours</th><th>Runs</th></tr></thead>
         <tbody>
           {ROUTE.map((r, i) => {
             const p = preview[i];
             const o = (ov as any)[r.key] || {};
+            const std = standardHours(r.key);
             return (
               <tr key={r.key}>
                 <td><b>{r.name}</b></td>
                 <td><input type="date" value={o.start || ''} placeholder={p?.start} onChange={(e) => set(r.key, { start: e.target.value || undefined })} /> {!o.start && <span className="tiny muted">auto</span>}</td>
                 <td className="num"><input type="number" min={0} max={60} style={{ width: 70 }} value={o.days ?? r.days} onChange={(e) => set(r.key, { days: e.target.value === '' || Number(e.target.value) === r.days ? undefined : Number(e.target.value) })} /></td>
                 <td className="nowrap">
-                  <input type="time" value={o.from ?? r.from} onChange={(e) => set(r.key, { from: e.target.value === r.from ? undefined : e.target.value })} aria-label={`${r.name} shift start`} />
+                  <input type="time" value={o.from ?? std.from} onChange={(e) => set(r.key, { from: e.target.value === std.from ? undefined : e.target.value })} aria-label={`${r.name} start`} />
                   {' – '}
-                  <input type="time" value={o.to ?? r.to} onChange={(e) => set(r.key, { to: e.target.value === r.to ? undefined : e.target.value })} aria-label={`${r.name} shift end`} />
-                  {!(o.from ?? r.from) && <div className="tiny" style={{ color: 'var(--warn)', fontWeight: 700 }}>Set the hours</div>}
+                  <input type="time" value={o.to ?? std.to} onChange={(e) => set(r.key, { to: e.target.value === std.to ? undefined : e.target.value })} aria-label={`${r.name} end`} />
                 </td>
                 <td className="small">{p?.days.length ? `${fmtFull(p.start)} – ${fmtFull(p.end)}` : <span className="faint">Skipped</span>}</td>
               </tr>

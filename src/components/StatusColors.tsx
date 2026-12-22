@@ -17,6 +17,9 @@ export const DAY_KEY: { code: string; name: string; cls: string }[] = [
   { code: 'E', name: 'Excused', cls: 'E' },
 ];
 
+/** Log-outs past the expected hours, by where the Lead's approval stands. */
+const LOG_OUT_KEY = [['pending', 'Overtime waiting for approval'], ['declined', 'Overtime not approved'], ['approved', 'Overtime approved']];
+
 /** The same lists and colors for the exported sheet's dropdowns (the light-mode colors). */
 export const SHEET_DAY_LIST = [
   { value: 'Present', fg: '0A7D33', bg: 'E4F5EA' }, { value: 'Late', fg: '9A6300', bg: 'FDF1D3' },
@@ -43,6 +46,7 @@ export function DayLegend() {
         <div className="legend-pop" role="tooltip">
           <div className="att-card-head">Color key</div>
           {DAY_KEY.map((k) => <div key={k.code} className="legend-row"><span className={`att ${k.cls}`}>{k.code}</span>{k.name}</div>)}
+          {LOG_OUT_KEY.map(([cls, name]) => <div key={cls} className="legend-row"><span className={`att-t ot-out ${cls}`}>5:42p</span>{name}</div>)}
         </div>
       )}
     </span>

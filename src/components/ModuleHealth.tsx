@@ -16,9 +16,9 @@ export const PROFILE_CRAWLERS = {
 export const ATTENDANCE_CRAWLERS = {
   module: 'Attendance', endpoint: '/api/attendance/crawl', key: 'att_crawl_results',
   roles: {
-    'Discord Sheet Crawler': 'The Discord sheet opens, its log tab and columns are there, it was read this hour, and stamps arrive',
-    'Records Crawler': 'Last 14 days: every training day has a record, no NCNS on days off, times and Late look right',
-    'App Crawler': 'The app serves the Attendance Sheet, Export, Report, Check the Sheet, Edit Shift and the color key',
+    'Discord Sheet Crawler': 'The Discord sheet opens, its log tab and columns are there, it was read this hour, and log-ins and log-outs arrive',
+    'Records Crawler': 'Last 14 days: every training day has a record and a log-out, no NCNS on days off, times and Late look right',
+    'App Crawler': 'The app serves the Attendance Sheet, Export, Report, Check the Sheet, Expected Hours, overtime approval and the color key',
   } as Record<string, string>,
 };
 

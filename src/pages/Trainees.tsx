@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, DownloadCloud, ExternalLink, Pencil, Plus, UserPlus } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight, DownloadCloud, Eraser, ExternalLink, Pencil, Plus, UserPlus } from 'lucide-react';
 import { AddTrainees } from '../components/AddTrainees';
 import { TraineeProfile } from '../components/TraineeProfile';
 import { http, useStore } from '../store';
 import { ABSENCE_CODE, fmtClock } from '../lib/attendance';
 import { StatusPicker } from './AttendanceDiscord';
+import { DayHours, ExtensionModal } from '../components/Overtime';
+import { decisionOf, fmtSpan, overtimeOf } from '../lib/overtime';
 import { Badge, Empty, Modal, Progress, Seg } from '../components/ui';
 import { attendanceRate, openPlans, planProgress, threshold, trainerName, type Row } from '../lib/metrics';
 import { addDays, fmtDate, fmtFull, pct, startOfWeek, todayStr } from '../lib/util';
@@ -29,13 +31,14 @@ export function useAttendance() {
 }
 
 /** "07:56:00" → "7:56a" for the narrow day cells. */
-const shortClock = (t?: string | null) => { const m = /^(\d{2}):(\d{2})/.exec(String(t || '')); if (!m) return ''; const h = Number(m[1]); return `${h % 12 || 12}:${m[2]}${h < 12 ? 'a' : 'p'}`; };
+const shortClock = (t?: string | null) => { const m = /^(\d{2}):(\d{2})/.exec(String(t || '')); if (!m) return ''; const h = Number(m[1]); return `${h % 12 || 12}:${m[2]}${h % 24 < 12 ? 'a' : 'p'}`; };
 
 export function AttCell({ traineeId, date, times: showTimes }: { traineeId: number; date: string; times?: boolean }) {
   const s = useStore();
-  const [card, setCard] = useState<{ x: number; y: number } | null>(null);
+  const [card, setCard] = useState<{ x: number; top: number; bottom: number } | null>(null);
   const [draft, setDraft] = useState<string | null>(null);
   const [lookup, setLookup] = useState(false);
+  const [extend, setExtend] = useState(false);
   const [pinned, setPinned] = useState(false);
   const timer = useRef<number | undefined>(undefined);
   const rec = s.db.attendance_records.find((a) => a.trainee_id === traineeId && a.date === date);
@@ -47,20 +50,31 @@ export function AttCell({ traineeId, date, times: showTimes }: { traineeId: numb
   const from = rec?.source === 'discord' ? 'Discord sheet' : rec?.source === 'auto' ? 'no Discord time stamp' : rec?.source === 'portal' ? 'portal check-in' : rec ? 'a trainer (set by hand)' : '';
   // A mark set by hand (or a portal check-in) can be cleared: the day goes back to blank, and the Discord sheet
   // fills it again if it has a stamp for that day. Discord and automatic NCNS marks come back on the next sync.
-  const clearable = !!rec && rec.source !== 'discord' && rec.source !== 'auto';
+  // The button always shows; on a day it can't clear, it says why.
+  const cantClear = !rec ? 'Nothing to clear: this day is already blank.'
+    : rec.source === 'discord' ? 'This mark comes from the Discord sheet, so the next sync would bring it back. If it is wrong, use Change to…'
+    : rec.source === 'auto' ? 'NCNS was set because Discord has no time stamp, so the next sync would bring it back. If it is wrong, use Change to…' : '';
   const clear = async () => {
-    if (!rec) return;
+    if (!rec || cantClear) return s.toast(cantClear);
     const future = date > todayStr();
     if (!window.confirm(`Clear ${trainee?.full_name || 'this trainee'}'s ${what} mark on ${fmtDate(date, { weekday: 'short', month: 'short', day: 'numeric' })}?${future ? ' This day has not happened yet.' : ' If the Discord sheet has a stamp for this day, it fills the day again on the next sync.'}`)) return;
     try { await http('DELETE', `/api/attendance_records/${rec.id}`); await s.refresh(); shut(); s.toast('Mark cleared'); }
     catch (e: any) { s.toast(String(e?.message || e), 'error'); }
   };
+  const beside = (el: Element) => { const b = el.getBoundingClientRect(); return { x: Math.min(Math.max(b.left + b.width / 2, 150), window.innerWidth - 150), top: b.top - 6, bottom: b.bottom + 6 }; };
+  // Under the cell, or above it when there is no room below; always whole on the screen, so no button is cut off.
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!card || !box.current) return;
+    const h = box.current.offsetHeight, end = window.innerHeight - 8;
+    box.current.style.top = `${card.bottom + h <= end ? card.bottom : card.top - h >= 8 ? card.top - h : Math.max(8, end - h)}px`;
+  });
+  const ot = overtimeOf(s.db, rec);
   // The card opens on hover (or focus) for a marked day, stays open while the pointer is on it, and edits the day's reason.
   const open = (e: { currentTarget: Element }) => {
     window.clearTimeout(timer.current);
     if (pinned) return;
-    const b = e.currentTarget.getBoundingClientRect();
-    const at = { x: Math.min(Math.max(b.left + b.width / 2, 150), window.innerWidth - 150), y: b.bottom + 6 };
+    const at = beside(e.currentTarget);
     timer.current = window.setTimeout(() => setCard(at), reason ? 120 : 500);
   };
   const close = () => { window.clearTimeout(timer.current); if (draft === null && !pinned) timer.current = window.setTimeout(() => setCard(null), 220); };
@@ -81,21 +95,21 @@ export function AttCell({ traineeId, date, times: showTimes }: { traineeId: numb
       onClick={(e) => {
         // Attendance comes from the Discord sheet: a click opens the day's card (reason, sheet check, the four manual statuses).
         e.stopPropagation(); window.clearTimeout(timer.current);
-        const b = e.currentTarget.getBoundingClientRect();
-        setCard({ x: Math.min(Math.max(b.left + b.width / 2, 150), window.innerWidth - 150), y: b.bottom + 6 }); setPinned(true);
+        setCard(beside(e.currentTarget)); setPinned(true);
       }}>
       {code}
     </button>
   );
   const pop = card ? (
-    <div className="att-card" role="dialog" aria-label={`${fmtDate(date)} details`} style={{ left: card.x, top: card.y }} onMouseEnter={keep} onMouseLeave={close} onClick={(e) => e.stopPropagation()}>
+    <div className="att-card" ref={box} role="dialog" aria-label={`${fmtDate(date)} details`} style={{ left: card.x }} onMouseEnter={keep} onMouseLeave={close} onClick={(e) => e.stopPropagation()}>
       <div className="att-card-head row between">{fmtDate(date, { weekday: 'short', month: 'short', day: 'numeric' })} · {what}{pinned && <button className="icon-btn" aria-label="Close" onClick={shut}>×</button>}</div>
-      {rec?.time_in && <div className="small muted">In {fmtClock(rec.time_in)}{rec.time_out ? ` · Out ${fmtClock(rec.time_out)}` : ''}</div>}
+      {(rec?.time_in || rec?.time_out) && <div className="small muted">{rec.time_in ? `In ${fmtClock(rec.time_in)}` : 'No log-in'}{rec.time_out && <> · <span className={ot ? `ot-out ${ot.state}` : ''}>Out {fmtClock(rec.time_out)}</span></>}</div>}
+      {trainee && <DayHours trainee={trainee} date={date} rec={rec || null} onExtend={() => { setExtend(true); shut(); }} onDone={shut} />}
       {from && <div className="small muted">From {from}</div>}
-      <div className="row mt" style={{ gap: 6 }}>
+      <div className="att-card-do">
         <button className="btn btn-sm" onClick={() => { setLookup(true); shut(); }}>Check the Sheet</button>
-        {trainee && <StatusPicker trainee={trainee} date={date} record={rec || null} compact />}
-        {clearable && <button className="btn btn-sm btn-danger" onClick={clear} title="Remove this mark: the day goes back to blank">Clear</button>}
+        <button className={`btn btn-sm ${cantClear ? 'off' : 'btn-danger'}`} aria-disabled={!!cantClear} onClick={clear} title={cantClear || 'Remove this mark: the day goes back to blank'}><Eraser size={13} /> Clear</button>
+        {trainee && <StatusPicker trainee={trainee} date={date} record={rec || null} wide />}
       </div>
       <div className="att-card-label">Reason</div>
       {draft === null ? (
@@ -115,12 +129,14 @@ export function AttCell({ traineeId, date, times: showTimes }: { traineeId: numb
     </div>
   ) : null;
   const look = lookup && trainee ? <SheetLookup name={trainee.full_name} date={date} onClose={() => setLookup(false)} /> : null;
-  if (!showTimes || !rec?.time_in) return <>{cell}{pop}{look}</>;
+  const batch = extend && trainee ? s.db.cohorts.find((c) => c.id === trainee.cohort_id) : undefined;
+  const more = batch ? <ExtensionModal c={batch} traineeId={traineeId} date={date} onClose={() => setExtend(false)} /> : null;
+  if (!showTimes || !(rec?.time_in || rec?.time_out)) return <>{cell}{pop}{look}{more}</>;
   return (
     <div className="att-times">
-      {cell}{pop}{look}
-      <span className="att-t" title="Log in (Discord)">{shortClock(rec.time_in)}</span>
-      <span className="att-t out" title="Log out (Discord)">{rec.time_out ? shortClock(rec.time_out) : '—'}</span>
+      {cell}{pop}{look}{more}
+      <span className="att-t" title="Log in (Discord)">{shortClock(rec.time_in) || '—'}</span>
+      <span className={`att-t out${ot ? ` ot-out ${ot.state}` : ''}`} title={`Log out (Discord)${ot ? `: ${fmtSpan(ot.over)} overtime, ${decisionOf(s.db, ot)}` : ''}`}>{shortClock(rec.time_out) || '—'}</span>
     </div>
   );
 }
@@ -141,8 +157,8 @@ function SheetLookup({ name, date, onClose }: { name: string; date: string; onCl
         {!res && !err && <p className="muted">{all ? 'Reading every tab of the sheet… this can take a few minutes, because Google slows down quick reads.' : 'Reading the attendance tabs of the sheet… usually under 30 seconds.'}</p>}
         {err && <p style={{ color: 'var(--bad)' }}>{err}</p>}
         {res?.refreshed && (res.refreshed.error
-          ? <p className="small" style={{ color: 'var(--warn)' }}>Today's time stamps could not be read again: {res.refreshed.error}</p>
-          : <p className="small" style={{ color: 'var(--good)' }}>Read today's "{res.refreshed.tab}" tab again and updated the Attendance Sheet.</p>)}
+          ? <p className="small" style={{ color: 'var(--warn)' }}>The time stamps could not be read again: {res.refreshed.error}</p>
+          : <p className="small" style={{ color: 'var(--good)' }}>Read the sheet again and updated the Attendance Sheet.</p>)}
         {res && !res.found.length && <p>Nothing in {res.unchecked?.length ? `the ${res.tabs - res.unchecked.length} attendance tabs checked` : `any of the sheet's ${res.tabs} tabs`} names {name} on this day.</p>}
         {res?.found.map((f: any) => (
           <div key={f.tab} className="mb">

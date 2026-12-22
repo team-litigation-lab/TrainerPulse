@@ -10,7 +10,7 @@ import { SharedCoaching, TrainerCoachingDesk } from '../components/TrainerCoachi
 import { Badge, Empty, Modal, Seg } from '../components/ui';
 import { byId, canOpenWorkspace, catOf, cohortName, eventsOn, matt, trainerName, workspaceAccess, type Row } from '../lib/metrics';
 import { addDays, fmtDate, fmtDow, fmtTime, initials, relTime, todayStr } from '../lib/util';
-import { offDaysOf, setOffDays, stageLabel } from '../lib/program';
+import { setRules, stageLabel } from '../lib/program';
 
 const greeting = () => { const h = new Date().getHours(); return h < 12 ? 'Good Morning' : h < 18 ? 'Good Afternoon' : 'Good Evening'; };
 
@@ -47,7 +47,7 @@ function WorkspaceLocked() {
 export default function Workspace({ trainerId }: { trainerId: number }) {
   const s = useStore();
   const { db } = s;
-  setOffDays(offDaysOf(db));
+  setRules(db);
   const t = byId(db.trainers, trainerId);
   const [date, setDate] = useState(todayStr());
   const [goal, setGoal] = useState('');

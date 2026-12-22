@@ -7,6 +7,7 @@ import {
   attendanceRate, byId, cohortName, competencyDelta, eventHours, inRange, planProgress, traineeName, trainerName,
   type DB, type Row,
 } from './metrics';
+import { decisionOf, fmtSpan, overtimeOf } from './overtime';
 
 /** A column's kind tells the Google script how to format it. */
 export type ColType = 'text' | 'date' | 'number' | 'percent' | 'money' | 'status';
@@ -25,8 +26,11 @@ function attendance(s: Scope): Section[] {
   const recs = db.attendance_records
     .filter((a) => inRange(a.date, s) && inCohort(s, cohortOfTrainee(s, a.trainee_id)))
     .sort((a, b) => a.date.localeCompare(b.date) || traineeName(db, a.trainee_id).localeCompare(traineeName(db, b.trainee_id)));
-  const daily = sec('Attendance Log', [['Date', 'date'], ['Trainee'], ['Cohort'], ['Status', 'status'], ['Attendance Sheet Status', 'status'], ['Time In'], ['Time Out'], ['Source'], ['Notes']],
-    recs.map((a) => [a.date, traineeName(db, a.trainee_id), cohortName(db, cohortOfTrainee(s, a.trainee_id)), a.status, a.org_status || '', a.time_in || '', a.time_out || '', a.source || '', a.notes || '']));
+  const daily = sec('Attendance Log', [['Date', 'date'], ['Trainee'], ['Cohort'], ['Status', 'status'], ['Attendance Sheet Status', 'status'], ['Time In'], ['Time Out'], ['Overtime'], ['Overtime Approval'], ['Source'], ['Notes']],
+    recs.map((a) => {
+      const ot = overtimeOf(db, a);
+      return [a.date, traineeName(db, a.trainee_id), cohortName(db, cohortOfTrainee(s, a.trainee_id)), a.status, a.org_status || '', a.time_in || '', a.time_out || '', ot ? fmtSpan(ot.over) : '', ot ? decisionOf(db, ot) : '', a.source || '', a.notes || ''];
+    }));
   const summary = sec('Attendance Summary', [['Trainee'], ['Cohort'], ['Present', 'number'], ['Late', 'number'], ['Absent', 'number'], ['Excused', 'number'], ['NCNS', 'number'], ['Attendance Rate', 'percent']],
     traineesOf(s).map((t) => {
       const mine = recs.filter((a) => a.trainee_id === t.id);

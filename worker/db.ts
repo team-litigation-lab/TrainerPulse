@@ -13,7 +13,7 @@ export interface Env {
 }
 export type Row = Record<string, any>;
 
-export const SCHEMA_VERSION = '15';
+export const SCHEMA_VERSION = '16';
 export const DDL = `
 CREATE TABLE IF NOT EXISTS trainers (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -77,6 +77,7 @@ CREATE TABLE IF NOT EXISTS attendance_records (
   org_status TEXT,
   time_in TEXT,
   time_out TEXT,
+  sessions TEXT,
   notes TEXT,
   logged_by_trainer_id INTEGER REFERENCES trainers(id) ON DELETE SET NULL,
   source TEXT DEFAULT 'manual',
@@ -317,6 +318,17 @@ CREATE TABLE IF NOT EXISTS trainee_screenshots (
   modified_at TEXT,
   UNIQUE (trainee_id, file_id)
 );
+CREATE TABLE IF NOT EXISTS shift_extensions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  trainee_id INTEGER NOT NULL REFERENCES trainees(id) ON DELETE CASCADE,
+  date TEXT NOT NULL,
+  approved_until TEXT,
+  reviewed_out TEXT,
+  note TEXT,
+  decided_by_trainer_id INTEGER REFERENCES trainers(id) ON DELETE SET NULL,
+  decided_at TEXT,
+  UNIQUE (trainee_id, date)
+);
 CREATE TABLE IF NOT EXISTS course_scores (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   trainee_id INTEGER NOT NULL REFERENCES trainees(id) ON DELETE CASCADE,
@@ -375,7 +387,7 @@ export const TABLES = [
   'trainee_action_plans', 'action_plan_milestones', 'competency_scores', 'dept_costs', 'feedback_logs',
   'tasks', 'schedule_events', 'personal_goals', 'personal_reminders', 'resources',
   'resource_acknowledgments', 'portal_sync_logs', 'trainee_flags', 'roadmap_entries',
-  'outcome_stats', 'report_items', 'excellence_ratings', 'trainer_coaching', 'attendance_reasons', 'course_scores', 'trainee_profiles', 'trainee_screenshots',
+  'outcome_stats', 'report_items', 'excellence_ratings', 'trainer_coaching', 'attendance_reasons', 'course_scores', 'trainee_profiles', 'trainee_screenshots', 'shift_extensions',
 ] as const;
 
 // Column whitelist, read from the DDL itself so there is one source of truth.
