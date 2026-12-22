@@ -63,7 +63,7 @@ export function StoreProvider({ children, toasts }: { children: ReactNode; toast
   // 'signin' when this device has not entered the team password
   const [gate, setGate] = useState('');
   const [toastList, setToasts] = useState<Toast[]>([]);
-  const [place] = useState(takePlace); // set when the page has just moved on to a new version by itself
+  const [place, setPlace] = useState(takePlace); // set when the page has just moved on to a new version by itself
   const [filters, setF] = useState<Filters>(place?.filters || { cohortId: 'all', range: 'YTD', year: new Date().getFullYear(), from: '', to: '' });
   const [me, setMeState] = useState<number>(Number(localStorage.getItem('tp_me')) || 0);
   const [theme, setTheme] = useState<'light' | 'dark'>((localStorage.getItem('tp_theme_v2') as any) || 'light'); // white by default
@@ -125,6 +125,7 @@ export function StoreProvider({ children, toasts }: { children: ReactNode; toast
     if (!db || !place) return;
     document.querySelector('.content')?.scrollTo(0, place.y || 0);
     toast('TrainerPulse was updated');
+    setPlace(null);
   }, [!db]);
   useEffect(() => {
     const on = () => setRoute(readRoute());

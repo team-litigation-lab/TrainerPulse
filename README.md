@@ -34,7 +34,7 @@ Open http://localhost:5173 (the Worker runs on 8787 with a local D1 database in 
 | **Coaching Logs** | Filterable check-in logs with *Convert to Action Plan*, personalized action plans with nested milestones, templates, portal publishing and a print summary |
 | **Trainee Flags** | Log and track trainee-side issues — Tech Issue, Tools & Access, Compliance, Other — with severity, owner, impact, status and resolution notes |
 | **Dept. Operations** | Task board (Kanban with drag-and-drop, or table) and trainer schedule calendar (Day / Week / Month, click to add, drag to move) |
-| **Personal Workspaces** | Per-trainer dashboard: urgent tasks from the manager, daily goals, pending tasks & plan check-ins, reminders. `+ Add Trainer` creates a new workspace and adds the trainer everywhere |
+| **Personal Workspaces** | Per-trainer dashboard: urgent tasks from the manager, today's agenda and the tasks and events coming up, daily goals, pending tasks & plan check-ins, reminders. `+ Add Trainer` creates a new workspace and adds the trainer everywhere |
 | **YTD Analytics & Reports** | KPI strip, four charts, four exportable report tables (CSV), cost entries, feedback logs, printable EOY report |
 | **Common Links** | Curriculum, SOPs & rubrics, management updates with per-trainer "Mark as Read" tracking |
 | **Portal Sync & Settings** | Connection settings, sync rule toggles, audit log with retry |

@@ -782,11 +782,13 @@ table.table { font-size: 17.5px; }
 .agenda li { display: flex; align-items: center; gap: 12px; padding: 11px 8px; border-radius: 10px; cursor: pointer; position: relative; }
 .agenda li:hover { background: var(--hover); }
 .agenda li + li { border-top: 1px dashed var(--border); }
-.ag-when { width: 74px; flex: none; font-weight: 800; font-size: 14.5px; color: var(--brand); }
+.ag-when { width: 92px; flex: none; font-weight: 800; font-size: 14.5px; color: var(--brand); }
 .agenda li.late .ag-when { color: var(--bad); }
 .ag-dot { width: 10px; height: 10px; border-radius: 50%; background: #e8b54a; box-shadow: 0 0 0 4px var(--gold-50); flex: none; }
 .agenda li.late .ag-dot { background: var(--bad); box-shadow: 0 0 0 4px var(--bad-bg); }
-.ag-kind { display: inline-block; font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); margin-right: 8px; }
+.agenda.next .ag-dot { background: var(--edge-strong); box-shadow: 0 0 0 4px var(--fill-3); }
+.ag-next { margin: 10px 0 2px; padding: 12px 8px 0; border-top: 1px solid var(--border); font-size: 13px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--text-2); }
+.ag-kind { display: inline-block; font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); margin-right: 4px; }
 
 .goal-add { display: flex; align-items: center; gap: 10px; border: 1.5px dashed var(--edge); border-radius: 12px; padding: 4px 12px; margin: 6px 0 8px; transition: border-color .15s; }
 .goal-add:focus-within { border-color: var(--brand); border-style: solid; background: var(--tint-1); }
