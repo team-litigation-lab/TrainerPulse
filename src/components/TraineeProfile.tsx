@@ -22,10 +22,23 @@ type Profile = { linked: boolean; found: boolean; sections: Record<string, { lab
 export function TraineeProfile({ trainee, onClose }: { trainee: Row; onClose: () => void }) {
   const st = useStore();
   const { db } = st;
-  const [p, setP] = useState<Profile | null>(null);
+  // The saved profile (taken at the last sheet sync) shows at once; the sheet is then read again quietly.
+  const saved = ((db as any).trainee_profiles || []).find((x: Row) => x.trainee_id === trainee.id);
+  const snapshot = (): Profile | null => {
+    if (!db.settings.profile_sheet_url) return { linked: false, found: false, sections: {} };
+    if (!saved) return null;
+    try { const sections = JSON.parse(saved.sections || '{}'); return { linked: true, found: Object.keys(sections).length > 0, sections, read_at: saved.updated_at }; } catch { return null; }
+  };
+  const [p, setP] = useState<Profile | null>(snapshot);
   const [err, setErr] = useState('');
   const [n, setN] = useState(0);
-  useEffect(() => { setP(null); setErr(''); http<Profile>('GET', `/api/profiles/${trainee.id}`).then((x) => { setP(x); st.refresh(); }, (e) => setErr(String(e?.message || e))); }, [trainee.id, n]);
+  const [reading, setReading] = useState(true);
+  useEffect(() => {
+    setErr(''); setReading(true);
+    http<Profile>('GET', `/api/profiles/${trainee.id}`)
+      .then((x) => { setP(x); st.refresh(); }, (e) => { if (!snapshot()) setErr(String(e?.message || e)); })
+      .finally(() => setReading(false));
+  }, [trainee.id, n]);
   const url = db.settings.profile_sheet_url;
   const other = p?.sections['Other Details'] || [];
   const resume = p?.sections._resume?.[0]?.value || '';
@@ -36,7 +49,7 @@ export function TraineeProfile({ trainee, onClose }: { trainee: Row; onClose: ()
   return (
     <Modal wide title={<span className="row"><Sparkles size={18} /> {trainee.full_name} — Trainee Profile</span>} onClose={onClose} footer={<>
       {url && <a className="btn" href={url} target="_blank" rel="noreferrer"><ExternalLink size={14} /> Open the Sheet</a>}
-      <button className="btn" onClick={() => setN((x) => x + 1)}><RefreshCw size={14} /> Read Again</button>
+      <button className="btn" disabled={reading} onClick={() => setN((x) => x + 1)}><RefreshCw size={14} className={reading ? 'spin' : ''} /> {reading ? 'Checking the sheet…' : 'Read Again'}</button>
       <button className="btn btn-primary" onClick={onClose}>Close</button>
     </>}>
       <div className="modal-body">
