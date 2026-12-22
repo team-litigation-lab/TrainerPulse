@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { ExternalLink, Link2, Sparkles } from 'lucide-react';
+import { ExternalLink, Link2, RefreshCw } from 'lucide-react';
 import { http, useStore } from '../store';
 import { Empty } from '../components/ui';
-import { TraineeProfile, PROFILE_SECTIONS } from '../components/TraineeProfile';
-import { traineeStatus } from '../lib/program';
+import { ProfileBody, TraineeProfile, PROFILE_SECTIONS } from '../components/TraineeProfile';
+import { isStyle } from '../lib/learningCurve';
+import { Avatar, lcTone } from './Trainees';
 import { ModuleHealth } from '../components/ModuleHealth';
 import type { Row } from '../lib/metrics';
 
@@ -24,7 +25,12 @@ export default function Profiles() {
     catch (e: any) { const m = String(e?.message || e); s.toast(m, 'error'); if (m.startsWith('Link saved')) setEditing(false); await s.refresh(); }
     finally { setBusy(false); }
   };
-  const batches = db.cohorts.filter((c) => db.trainees.some((t) => t.cohort_id === c.id)).sort((a, b) => String(b.start_date).localeCompare(String(a.start_date)));
+  // Only trainees still in training: one tagged as deployed or no longer active leaves this page at once, and the next
+  // sync deletes the saved profile.
+  const people = db.trainees.filter((t) => t.deployment_status === 'In Training');
+  const saved = new Map(((db.trainee_profiles || []) as Row[]).map((p) => [p.trainee_id, p]));
+  const sectionsOf = (t: Row) => { try { return JSON.parse(saved.get(t.id)?.sections || '{}'); } catch { return {}; } };
+  const batches = db.cohorts.filter((c) => people.some((t) => t.cohort_id === c.id)).sort((a, b) => String(b.start_date).localeCompare(String(a.start_date)));
   return (
     <>
       <div className="page-head">
@@ -61,24 +67,32 @@ export default function Profiles() {
         )}
       </div>
 
-      <ModuleHealth />
-
-      {!batches.length ? <Empty>No trainees yet.</Empty> : batches.map((c) => (
-        <div key={c.id} className="card flush mb">
-          <div style={{ padding: "12px 16px" }}><b>{c.name}</b></div>
-          <table className="table">
-            <tbody>
-              {db.trainees.filter((t) => t.cohort_id === c.id).sort((a, b) => a.full_name.localeCompare(b.full_name)).map((t) => (
-                <tr key={t.id}>
-                  <td><a style={{ cursor: 'pointer' }} onClick={() => s.openTrainee(t.id)}><b>{t.full_name}</b></a></td>
-                  <td className="muted">{traineeStatus(t)}</td>
-                  <td className="right"><button className="btn btn-sm" onClick={() => setOpen(t)}><Sparkles size={13} /> Trainee Profile</button></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+      {!batches.length ? <Empty>No trainees in training.</Empty> : batches.map((c) => (
+        <section key={c.id} className="mb">
+          <h2 className="mb">{c.name}</h2>
+          {people.filter((t) => t.cohort_id === c.id).sort((a, b) => a.full_name.localeCompare(b.full_name)).map((t) => {
+            const sections = sectionsOf(t);
+            const lc = String(saved.get(t.id)?.learning_curve || '');
+            const bird = (sections.Personality || []).find((x: Row) => x.label === 'DOPE Bird Type')?.value;
+            return (
+              <article key={t.id} className="card pad mb profile-card">
+                <div className="row between wrap mb">
+                  <div className="row wrap">
+                    <Avatar id={t.id} />
+                    <h3 style={{ margin: 0 }}><a style={{ cursor: 'pointer' }} onClick={() => s.openTrainee(t.id)}>{t.full_name}</a></h3>
+                    {bird && <span className="lc-pill neutral" style={{ cursor: 'default' }}>{bird}</span>}
+                    {lc && <span className={`lc-pill ${lcTone(lc)}`} style={{ cursor: 'default' }}>{isStyle(lc) ? 'Learning Style' : 'Learning Curve'} {lc}</span>}
+                  </div>
+                  <button className="btn btn-sm" onClick={() => setOpen(t)} title="Read this trainee's rows from the sheet again"><RefreshCw size={13} /> Read Again</button>
+                </div>
+                {Object.keys(sections).length ? <ProfileBody trainee={t} sections={sections} filledOnly /> : <p className="muted" style={{ margin: 0 }}>Nothing in the profile sheet for {t.full_name} yet.</p>}
+              </article>
+            );
+          })}
+        </section>
       ))}
+
+      <ModuleHealth />
       {open && <TraineeProfile trainee={open} onClose={() => setOpen(null)} />}
     </>
   );

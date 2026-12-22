@@ -1,4 +1,5 @@
 import { lit, type Store, type Row } from '../db.ts';
+import { learningCurveOf } from '../../src/lib/learningCurve.ts';
 import { accessToken, openSheet, parseSaKey } from './googleSheet.ts';
 
 /**
@@ -16,7 +17,7 @@ export const PROFILE_SECTIONS = [
 ] as const;
 const LINK_HEAD = /^(photo|picture|pic|resume|résumé|cv)\b/i;
 const NAME_HEAD = /^(trainee|name|full\s*name|trainee\s*name|candidate|employee)$/i;
-const SKIP_HEAD = /^(batch|cohort|batch\s*(no\.?|number|code)|#|no\.?)$/i; // already in TrainerPulse
+const SKIP_HEAD = /^(batch|cohort|batch\s*(no\.?|number|code)|#|no\.?|updated\s+as\s+of\b.*|last\s+updated\b.*)$/i; // already in TrainerPulse, or sheet notes
 
 const fold = (x: string) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 export const sheetIdOf = (url: string) => /\/d\/([a-zA-Z0-9_-]{20,})/.exec(url)?.[1] || (/^[a-zA-Z0-9_-]{20,}$/.test(url.trim()) ? url.trim() : '');
@@ -37,8 +38,10 @@ const looksLikeName = (x: string) => /^[A-Za-zÀ-ÿ'".-]+(\s+[A-Za-zÀ-ÿ'".()-]
  * the columns under it. The header runs from the first row with 2+ filled cells to the first row that names a person.
  */
 export function headerLabels(rows: string[][], h: number, nameCol: number): { labels: string[]; end: number } {
-  let end = h + 1;
-  while (end < rows.length && end < h + 5 && !(nameCol >= 0 && looksLikeName(rows[end][nameCol] || ''))) end++;
+  // A row naming the birds is always the last heading row, whatever its name column says ("VA Name" looks like a name).
+  const birdRow = rows.findIndex((r, i) => i >= h && i < h + 8 && r.filter((x) => BIRD.test(x || '')).length >= 3);
+  let end = birdRow >= 0 ? birdRow + 1 : h + 1;
+  if (birdRow < 0) while (end < rows.length && end < h + 5 && !(nameCol >= 0 && looksLikeName(rows[end][nameCol] || ''))) end++;
   const block = rows.slice(h, end).map((r) => [...r]);
   const width = Math.max(...rows.slice(h, Math.min(rows.length, end + 3)).map((r) => r.length), 0);
   const low = block[block.length - 1];
@@ -145,7 +148,6 @@ export function markedBirds(html: string): (fullName: string) => string | undefi
   let cols: [number, string][] = [];
   for (const r of text) { const c = r.map((x, j) => [j, x] as [number, string]).filter(([, x]) => BIRD.test(x || '')); if (c.length >= 3) { cols = c; break; } }
   return (fullName) => {
-    if (!cols.length) return undefined;
     const parts = fold(fullName).split(/[^a-z]+/).filter(Boolean);
     const first = parts[0], last = parts[parts.length - 1];
     const i = text.findIndex((r) => { const t = fold((r || []).join(' ')); return t.includes(first) && t.includes(last); });
@@ -160,7 +162,8 @@ async function birdMarks(settings: Record<string, string>, gid: number): Promise
     const headers: Record<string, string> = settings.google_sa_key ? { Authorization: `Bearer ${await accessToken(parseSaKey(settings.google_sa_key))}` } : {};
     const res = await fetch(`https://docs.google.com/spreadsheets/d/${id}/htmlview/sheet?headers=false&gid=${gid}`, { headers, redirect: 'follow' });
     if (!res.ok) return undefined;
-    return markedBirds(await res.text());
+    const html = await res.text();
+    return htmlGrid(html).text.some((r) => r.filter((x) => BIRD.test(x || '')).length >= 3) ? markedBirds(html) : undefined;
   } catch { return undefined; }
 }
 
@@ -180,29 +183,31 @@ const group = (items: Item[]) => {
   for (const it of items) (sections[it.section] ||= []).push({ label: it.label, value: it.value, tab: it.tab });
   return sections;
 };
-/** The Learning Curve figure for the tracker: a score/result cell first, else the first Learning Curve cell. */
-export function learningCurveOf(sections: Record<string, { label: string; value: string }[]>): string {
-  const lc = sections['Learning Curve Results'] || [];
-  return (lc.find((x) => /score|result|%|rating|grade|level/i.test(x.label)) || lc[0])?.value || '';
-}
+/** Only trainees still in training have a profile; one who leaves training loses it at the next sync. */
+export const ACTIVE = "deployment_status = 'In Training'";
 
 /** Reads every tab of the profile sheet once and saves each trainee's profile snapshot (one row per trainee). */
 export async function syncProfiles(store: Store, only?: number): Promise<Row> {
   const settings = await store.getSettings();
   if (!settings.profile_sheet_url) return { linked: false, saved: 0 };
+  // Trainees no longer in training (deployed, dropped, resigned…) lose their saved profile, even if the sheet can't be read.
+  await store.db.prepare(`DELETE FROM trainee_profiles WHERE trainee_id NOT IN (SELECT id FROM trainees WHERE ${ACTIVE})`).run();
   const { tabs, read } = await openProfileSheet(settings);
   const grids: { title: string; disp: any[][]; marks?: (n: string) => string | undefined }[] = [];
-  const errors: string[] = [];
+  const errors: string[] = [], notes: string[] = [];
   for (const tab of tabs.slice(0, 25)) {
     try {
       const disp = (await read(tab)).disp;
       // A DOPE tab marks each person's bird by color, which only the sheet's web view shows.
       const birds = disp.slice(0, 8).some((r: any[]) => (r || []).filter((x) => BIRD.test(String(x ?? '').trim())).length >= 3);
-      grids.push({ title: tab.title, disp, marks: birds ? await birdMarks(settings, tab.gid) : undefined });
+      const marks = birds ? await birdMarks(settings, tab.gid) : undefined;
+      if (birds && !marks) notes.push(`${tab.title}: the bird highlights could not be read; the highest percentage is used.`);
+      grids.push({ title: tab.title, disp, marks });
     }
     catch (e: any) { errors.push(`${tab.title}: ${String(e?.message || e).slice(0, 120)}`); }
   }
-  const trainees = (await store.db.prepare('SELECT id, full_name FROM trainees').all<Row>()).results.filter((t) => only === undefined || t.id === only);
+  const all = (await store.db.prepare(`SELECT id, full_name, ${ACTIVE} AS active FROM trainees`).all<Row>()).results;
+  const trainees = all.filter((t) => t.active && (only === undefined || t.id === only));
   const now = new Date().toISOString();
   const out: Record<number, Record<string, Row[]>> = {};
   const rows: string[] = [], gone: number[] = [];
@@ -216,10 +221,10 @@ export async function syncProfiles(store: Store, only?: number): Promise<Row> {
   for (let i = 0; i < rows.length; i += 50) stmts.push(store.db.prepare(`INSERT INTO trainee_profiles (trainee_id, learning_curve, sections, updated_at) VALUES ${rows.slice(i, i + 50).join(',')}
     ON CONFLICT(trainee_id) DO UPDATE SET learning_curve = excluded.learning_curve, sections = excluded.sections, updated_at = excluded.updated_at`));
   // a trainee no longer in the sheet loses the old snapshot
-  if (gone.length) stmts.push(store.db.prepare(`DELETE FROM trainee_profiles WHERE trainee_id IN (${gone.join(',')})`));
+  if (gone.length && !errors.length) stmts.push(store.db.prepare(`DELETE FROM trainee_profiles WHERE trainee_id IN (${gone.join(',')})`));
   if (stmts.length) await store.batch(stmts);
   await store.setSetting('profile_synced_at', now);
-  return { linked: true, saved: rows.length, tabs: tabs.length, errors, out, read_at: now };
+  return { linked: true, saved: rows.length, tabs: tabs.length, errors, notes, out, read_at: now };
 }
 
 /** One trainee's profile, read live (and saved as their snapshot). */

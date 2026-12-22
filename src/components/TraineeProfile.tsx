@@ -5,6 +5,7 @@ import { Modal } from './ui';
 import { cohortName } from '../lib/metrics';
 import { coachingTips } from '../lib/coachingTips';
 import { lcTone } from '../pages/Trainees';
+import { isStyle, learningCurveOf } from '../lib/learningCurve';
 import type { Row } from '../lib/metrics';
 
 export const PROFILE_SECTIONS: [string, typeof Brain, string][] = [
@@ -17,6 +18,45 @@ export const PROFILE_SECTIONS: [string, typeof Brain, string][] = [
 ];
 
 type Profile = { linked: boolean; found: boolean; sections: Record<string, { label: string; value: string; tab: string }[]>; errors?: string[]; read_at?: string };
+
+/** Coaching Approach, the six sections and other details. filledOnly leaves out sections with nothing in them. */
+export function ProfileBody({ trainee, sections, filledOnly = false }: { trainee: Row; sections: Profile['sections']; filledOnly?: boolean }) {
+  const lc = learningCurveOf(sections);
+  const own = sections['Coaching Approach'] || [];
+  const other = sections['Other Details'] || [];
+  const tips = coachingTips(sections, lc, lc ? lcTone(lc) : '');
+  return (
+    <>
+      {(own.length > 0 || tips.length > 0) && (
+        <section className="profile-sec tone-coach mb">
+          <h3><MessageSquareHeart size={16} /> Coaching Approach</h3>
+          {own.length > 0 && <dl className="mb">{own.map((it, i) => <div key={i}><dt>{it.label} (from the sheet)</dt><dd>{it.value}</dd></div>)}</dl>}
+          {tips.length > 0 && <ul className="coach-tips">{tips.map((t, i) => <li key={i}><b>{t.from}:</b> {t.text}</li>)}</ul>}
+          {!filledOnly && <p className="small muted" style={{ marginBottom: 0 }}>Suggestions come from this profile; use them as a starting point for how you coach {trainee.full_name.split(' ')[0]}.</p>}
+        </section>
+      )}
+      <div className="profile-grid">
+        {PROFILE_SECTIONS.filter(([name]) => !filledOnly || sections[name]?.length).map(([name, Icon, tone]) => {
+          const items = sections[name] || [];
+          return (
+            <section key={name} className={`profile-sec tone-${tone}`}>
+              <h3><Icon size={16} /> {name}</h3>
+              {items.length ? (
+                <dl>{items.map((it, i) => <div key={i}><dt>{it.label}</dt><dd>{it.value}</dd></div>)}</dl>
+              ) : <p className="muted small">Nothing in the sheet yet.</p>}
+            </section>
+          );
+        })}
+      </div>
+      {other.length > 0 && (
+        <section className="profile-sec mt">
+          <h3>Other Details</h3>
+          <dl>{other.map((it, i) => <div key={i}><dt>{it.label}</dt><dd>{it.value}</dd></div>)}</dl>
+        </section>
+      )}
+    </>
+  );
+}
 
 /** One trainee's profile, read live from the sheet the Lead linked, in six sections. */
 export function TraineeProfile({ trainee, onClose }: { trainee: Row; onClose: () => void }) {
@@ -40,12 +80,9 @@ export function TraineeProfile({ trainee, onClose }: { trainee: Row; onClose: ()
       .finally(() => setReading(false));
   }, [trainee.id, n]);
   const url = db.settings.profile_sheet_url;
-  const other = p?.sections['Other Details'] || [];
   const resume = p?.sections._resume?.[0]?.value || '';
   const [photo, setPhoto] = useState(true);
-  const lc = (p?.sections['Learning Curve Results'] || []).find((x) => /score|result|%|rating|grade|level/i.test(x.label))?.value || p?.sections['Learning Curve Results']?.[0]?.value || '';
-  const own = p?.sections['Coaching Approach'] || [];
-  const tips = p ? coachingTips(p.sections, lc, lc ? lcTone(lc) : '') : [];
+  const lc = p ? learningCurveOf(p.sections) : '';
   return (
     <Modal wide title={<span className="row"><Sparkles size={18} /> {trainee.full_name} — Trainee Profile</span>} onClose={onClose} footer={<>
       {url && <a className="btn" href={url} target="_blank" rel="noreferrer"><ExternalLink size={14} /> Open the Sheet</a>}
@@ -57,7 +94,7 @@ export function TraineeProfile({ trainee, onClose }: { trainee: Row; onClose: ()
           {photo ? <img className="profile-photo" src={`/api/profiles/${trainee.id}/photo${n ? `?r=${n}` : ''}`} alt={`${trainee.full_name}`} onError={() => setPhoto(false)} /> : <span className="profile-photo empty"><User size={34} /></span>}
           <div>
             <div className="muted">{cohortName(db, trainee.cohort_id)}{trainee.email ? ` · ${trainee.email}` : ''}</div>
-            {lc && <div className="mt"><span className={`lc-pill ${lcTone(lc)}`}>Learning Curve {lc}</span></div>}
+            {lc && <div className="mt"><span className={`lc-pill ${lcTone(lc)}`}>{isStyle(lc) ? 'Learning Style' : 'Learning Curve'} {lc}</span></div>}
             {resume && <a className="small" href={resume} target="_blank" rel="noreferrer"><FileText size={12} /> Open Resume</a>}
           </div>
         </div>
@@ -67,33 +104,7 @@ export function TraineeProfile({ trainee, onClose }: { trainee: Row; onClose: ()
           : (
             <>
               {!p.found && <div className="notice warn mb">The sheet has no row with {trainee.full_name}'s first and last name yet.</div>}
-              {(own.length > 0 || tips.length > 0) && (
-                <section className="profile-sec tone-coach mb">
-                  <h3><MessageSquareHeart size={16} /> Coaching Approach</h3>
-                  {own.length > 0 && <dl className="mb">{own.map((it, i) => <div key={i}><dt>{it.label} (from the sheet)</dt><dd>{it.value}</dd></div>)}</dl>}
-                  {tips.length > 0 && <ul className="coach-tips">{tips.map((t, i) => <li key={i}><b>{t.from}:</b> {t.text}</li>)}</ul>}
-                  <p className="small muted" style={{ marginBottom: 0 }}>Suggestions come from this profile; use them as a starting point for how you coach {trainee.full_name.split(' ')[0]}.</p>
-                </section>
-              )}
-              <div className="profile-grid">
-                {PROFILE_SECTIONS.map(([name, Icon, tone]) => {
-                  const items = p.sections[name] || [];
-                  return (
-                    <section key={name} className={`profile-sec tone-${tone}`}>
-                      <h3><Icon size={16} /> {name}</h3>
-                      {items.length ? (
-                        <dl>{items.map((it, i) => <div key={i}><dt>{it.label}</dt><dd>{it.value}</dd></div>)}</dl>
-                      ) : <p className="muted small">Nothing in the sheet yet.</p>}
-                    </section>
-                  );
-                })}
-              </div>
-              {other.length > 0 && (
-                <section className="profile-sec mt">
-                  <h3>Other Details</h3>
-                  <dl>{other.map((it, i) => <div key={i}><dt>{it.label}</dt><dd>{it.value}</dd></div>)}</dl>
-                </section>
-              )}
+              <ProfileBody trainee={trainee} sections={p.sections} />
               {!!p.errors?.length && <p className="small muted">Tabs that couldn't be read: {p.errors.join(' · ')}</p>}
             </>
           )}

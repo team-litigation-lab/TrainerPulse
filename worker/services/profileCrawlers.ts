@@ -8,6 +8,7 @@
  *     window in them; each trainee's profile and photo can be built (the photo lookup must answer, a photo is optional).
  * Each finding is "fail" (the module is broken for someone) or "warn" (it works, but data is missing or odd).
  */
+import { isStyle } from '../../src/lib/learningCurve.ts';
 import type { Env, Row, Store } from '../db.ts';
 import { openProfileSheet, PROFILE_SECTIONS, profileFromGrid, sectionOf } from './profileSheet.ts';
 import { traineePhoto } from './resumePhoto.ts';
@@ -39,17 +40,21 @@ export function sheetCrawler(store: Store) {
     const all = (await store.db.prepare('SELECT full_name FROM trainees').all<Row>()).results.map((t) => fold(String(t.full_name)));
     const seen = new Map<string, number>();
     const unknown: string[] = [];
+    const grids: { title: string; disp: any[][] }[] = [];
     for (const tab of tabs.slice(0, 25)) {
       let disp: any[][];
       tick(); try { disp = (await read(tab)).disp; } catch (e: any) { f.push({ level: 'fail', text: `Tab "${tab.title}" can't be read: ${String(e?.message || e).slice(0, 120)}` }); continue; }
+      grids.push({ title: tab.title, disp });
       const rows = disp.map((r) => (r || []).map((x: any) => String(x ?? '').trim()));
       const h = rows.findIndex((r) => r.filter(Boolean).length >= 2);
-      tick(); if (h < 0) { f.push({ level: 'warn', text: `Tab "${tab.title}" has no heading row.` }); continue; }
+      const namesTrainee = rows.some((r) => { const t = r.join(' ').toLowerCase(); return people.some((a) => { const p = String(a.full_name).toLowerCase().split(/\s+/); return t.includes(p[0]) && t.includes(p[p.length - 1]); }); });
+      tick(); if (h < 0) { if (namesTrainee) f.push({ level: 'warn', text: `Tab "${tab.title}" has no heading row.` }); continue; }
+      if (!namesTrainee) continue; // a tab with no trainee in it (applicants, notes) is not checked
       const head = rows[h];
       const nameCol = head.findIndex((x) => /^(trainee|name|full\s*name|trainee\s*name|candidate|employee)$/i.test(x));
       for (const label of head.filter(Boolean)) {
         tick();
-        if (/^(trainee|name|full\s*name|trainee\s*name|candidate|employee|batch|last\s*updated.*|photo|picture|pic|resume|résumé|cv)$/i.test(label)) continue;
+        if (/^(trainee|name|full\s*name|trainee\s*name|candidate|employee|batch|last\s*updated.*|updated\s+as\s+of.*|photo|picture|pic|resume|résumé|cv)$/i.test(label)) continue;
         if (sectionOf(label, tab.title) === 'Other Details') f.push({ level: 'warn', text: `Column "${label}" (tab "${tab.title}") doesn't match a section; it shows under Other Details.` });
       }
       if (nameCol >= 0) for (const r of rows.slice(h + 1)) {
@@ -62,8 +67,6 @@ export function sheetCrawler(store: Store) {
     for (const [n, c] of seen) if (c > 1) f.push({ level: 'warn', text: `"${n}" has ${c} rows; their cells are all merged into one profile.` });
     if (unknown.length) f.push({ level: 'warn', text: `${unknown.length} row(s) name someone TrainerPulse doesn't have: ${unknown.slice(0, 5).join(', ')}${unknown.length > 5 ? '…' : ''}` });
     // every trainee in training has a row (checked with the same matching the profiles use)
-    const grids: { title: string; disp: any[][] }[] = [];
-    for (const tab of tabs.slice(0, 25)) { try { grids.push({ title: tab.title, disp: (await read(tab)).disp }); } catch { /* reported above */ } }
     const missing = people.filter((t) => { tick(); return !grids.some((g) => profileFromGrid(g.disp, g.title, String(t.full_name)).length || g.disp.some((r) => fold((r || []).join(' ')).includes(fold(String(t.full_name)).split(' ')[0]) && fold((r || []).join(' ')).includes(fold(String(t.full_name)).split(' ').pop()!))); });
     if (missing.length) f.push({ level: 'warn', text: `No row yet for ${missing.length} trainee(s) in training: ${missing.map((t) => t.full_name).join(', ')}` });
   });
@@ -88,7 +91,7 @@ export function profileCrawler(store: Store) {
       tick(); if (!filled) empty.push(t.full_name);
       const lc = String(s.learning_curve || '');
       tick(); if (!lc) noLc.push(t.full_name);
-      else if (!/\d/.test(lc) && !/high|fast|excellent|strong|quick|advanced|above|average|moderate|medium|steady|fair|on track|low|slow|poor|weak|below|struggl/i.test(lc)) odd.push(`${t.full_name} ("${lc}")`);
+      else if (!isStyle(lc) && !/\d/.test(lc) && !/high|fast|excellent|strong|quick|advanced|above|average|moderate|medium|steady|fair|on track|low|slow|poor|weak|below|struggl/i.test(lc)) odd.push(`${t.full_name} ("${lc}")`);
     }
     if (empty.length) f.push({ level: 'warn', text: `Profile is still empty for: ${empty.join(', ')}` });
     if (noLc.length && noLc.length < people.length) f.push({ level: 'warn', text: `No Learning Curve yet for: ${noLc.join(', ')}` });

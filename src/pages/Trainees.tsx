@@ -170,7 +170,7 @@ export function lcTone(v: string): string {
   return 'neutral';
 }
 /** The trainee's photo from their resume, small; hidden when there is none. */
-function Avatar({ id }: { id: number }) {
+export function Avatar({ id }: { id: number }) {
   const [ok, setOk] = useState(true);
   return ok ? <img className="tp-avatar" src={`/api/profiles/${id}/photo`} alt="" loading="lazy" onError={() => setOk(false)} /> : null;
 }
