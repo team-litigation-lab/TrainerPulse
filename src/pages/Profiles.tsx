@@ -1,9 +1,10 @@
 import { useState, type ReactNode } from 'react';
-import { Copy, ExternalLink, FolderOpen, Link2, RefreshCw } from 'lucide-react';
+import { ChevronRight, ChevronsDownUp, ChevronsUpDown, Copy, ExternalLink, FolderOpen, Link2, RefreshCw } from 'lucide-react';
 import { http, useStore } from '../store';
 import { Empty } from '../components/ui';
-import { ProfileBody, TraineeProfile, PROFILE_SECTIONS } from '../components/TraineeProfile';
+import { ProfileBody, TraineeProfile } from '../components/TraineeProfile';
 import { isStyle } from '../lib/learningCurve';
+import { useFolds } from '../lib/useFolds';
 import { relTime } from '../lib/util';
 import { Avatar, lcTone } from './Trainees';
 import { ModuleHealth } from '../components/ModuleHealth';
@@ -13,7 +14,8 @@ import type { Row } from '../lib/metrics';
 export default function Profiles() {
   const s = useStore();
   const { db } = s;
-  const [open, setOpen] = useState<Row | null>(null);
+  const [reading, setReading] = useState<Row | null>(null);
+  const [folds, setFolds] = useFolds('tp_profile_folds'); // by trainee; a profile is open until someone folds it
   // Only trainees still in training: one tagged as deployed or no longer active leaves this page at once, and the next
   // sync deletes the saved profile.
   const people = db.trainees.filter((t) => t.deployment_status === 'In Training');
@@ -21,45 +23,52 @@ export default function Profiles() {
   const sectionsOf = (t: Row) => { try { return JSON.parse(saved.get(t.id)?.sections || '{}'); } catch { return {}; } };
   const shotsOf = (t: Row) => ((db.trainee_screenshots || []) as Row[]).filter((x) => x.trainee_id === t.id && x.section !== '_resume');
   const batches = db.cohorts.filter((c) => people.some((t) => t.cohort_id === c.id)).sort((a, b) => String(b.start_date).localeCompare(String(a.start_date)));
+  const isOpen = (t: Row) => folds[t.id] ?? true;
+  const setAll = (open: boolean) => setFolds((f) => ({ ...f, ...Object.fromEntries(people.map((t) => [t.id, open])) }));
   return (
     <>
       <div className="page-head">
-        <div>
-          <div className="eyebrow">Trainees</div>
-          <h1>Trainee Profiles</h1>
-          <p className="muted">{PROFILE_SECTIONS.map(([n]) => n).join(' · ')}</p>
-        </div>
+        <h1>Trainee Profiles</h1>
+        {batches.length > 0 && (
+          <div className="row wrap no-print">
+            <button className="btn btn-sm" onClick={() => setAll(true)}><ChevronsUpDown size={14} /> Expand All</button>
+            <button className="btn btn-sm" onClick={() => setAll(false)}><ChevronsDownUp size={14} /> Collapse All</button>
+          </div>
+        )}
       </div>
 
       {!db.settings.profile_sheet_url && <div className="notice warn mb">No profile sheet is linked yet. Link it under <b>Sources</b> at the bottom of this page.</div>}
-      {!batches.length ? <Empty>No trainees in training.</Empty> : batches.map((c) => (
-        <section key={c.id} className="mb">
-          <h2 className="mb">{c.name}</h2>
-          {people.filter((t) => t.cohort_id === c.id).sort((a, b) => a.full_name.localeCompare(b.full_name)).map((t) => {
-            const sections = sectionsOf(t), shots = shotsOf(t);
-            const lc = String(saved.get(t.id)?.learning_curve || '');
-            const bird = (sections.Personality || []).find((x: Row) => x.label === 'DOPE Bird Type')?.value;
-            return (
-              <article key={t.id} className="card pad mb profile-card">
-                <div className="row between wrap mb">
-                  <div className="row wrap">
-                    <Avatar id={t.id} />
-                    <h3 style={{ margin: 0 }}><a style={{ cursor: 'pointer' }} onClick={() => s.openTrainee(t.id)}>{t.full_name}</a></h3>
-                    {bird && <span className="lc-pill neutral" style={{ cursor: 'default' }}>{bird}</span>}
-                    {lc && <span className={`lc-pill ${lcTone(lc)}`} style={{ cursor: 'default' }}>{isStyle(lc) ? 'Learning Style' : 'Learning Curve'} {lc}</span>}
+      {!batches.length ? <Empty>No trainees in training.</Empty> : batches.map((c) => {
+        const mine = people.filter((t) => t.cohort_id === c.id).sort((a, b) => a.full_name.localeCompare(b.full_name));
+        return (
+          <section key={c.id} className="mb">
+            <h2 className="pf-batch">{c.name} <small>{mine.length} trainee{mine.length === 1 ? '' : 's'}</small></h2>
+            {mine.map((t) => {
+              const open = isOpen(t), sections = sectionsOf(t), shots = shotsOf(t);
+              const lc = String(saved.get(t.id)?.learning_curve || '');
+              const bird = (sections.Personality || []).find((x: Row) => x.label === 'DOPE Bird Type')?.value;
+              return (
+                <article key={t.id} className={`card mb profile-card fold ${open ? 'open' : ''}`}>
+                  <div className="pf-band">
+                    <h3><button aria-expanded={open} title={open ? 'Fold this profile' : 'Open this profile'} onClick={() => setFolds((f) => ({ ...f, [t.id]: !open }))}><ChevronRight size={20} className="fold-chev" /><Avatar id={t.id} />{t.full_name}</button></h3>
+                    {bird && <span className="lc-pill neutral">{bird}</span>}
+                    {lc && <span className={`lc-pill ${lcTone(lc)}`}>{isStyle(lc) ? 'Learning Style' : 'Learning Curve'} {lc}</span>}
+                    <span className="row no-print">
+                      <button className="btn btn-sm" onClick={() => s.openTrainee(t.id)} title="Attendance, scores, action plans, coaching and red flags">Open Record</button>
+                      <button className="btn btn-sm" onClick={() => setReading(t)} title="Read this trainee's rows and Requirements folder again"><RefreshCw size={13} /> Read Again</button>
+                    </span>
                   </div>
-                  <button className="btn btn-sm" onClick={() => setOpen(t)} title="Read this trainee's rows and Requirements folder again"><RefreshCw size={13} /> Read Again</button>
-                </div>
-                {Object.keys(sections).length || shots.length ? <ProfileBody trainee={t} sections={sections} shots={shots} filledOnly /> : <p className="muted" style={{ margin: 0 }}>Nothing in the profile sheet for {t.full_name} yet.</p>}
-              </article>
-            );
-          })}
-        </section>
-      ))}
+                  {open && <div className="pad">{Object.keys(sections).length || shots.length ? <ProfileBody trainee={t} sections={sections} shots={shots} filledOnly /> : <p className="muted">Nothing in the profile sheet for {t.full_name} yet.</p>}</div>}
+                </article>
+              );
+            })}
+          </section>
+        );
+      })}
 
       <Sources />
       <ModuleHealth />
-      {open && <TraineeProfile trainee={open} onClose={() => setOpen(null)} />}
+      {reading && <TraineeProfile trainee={reading} onClose={() => setReading(null)} />}
     </>
   );
 }

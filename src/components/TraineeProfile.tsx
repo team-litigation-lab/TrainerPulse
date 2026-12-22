@@ -8,7 +8,7 @@ import { lcTone } from '../pages/Trainees';
 import { isStyle, learningCurveOf } from '../lib/learningCurve';
 import type { Row } from '../lib/metrics';
 
-export const PROFILE_SECTIONS: [string, typeof Brain, string][] = [
+const PROFILE_SECTIONS: [string, typeof Brain, string][] = [
   ['Learning Curve Results', TrendingUp, 'info'],
   ['Personality', Brain, 'info'],
   ['Recent Work Experiences', Briefcase, 'info'],

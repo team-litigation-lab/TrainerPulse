@@ -1,0 +1,156 @@
+/* =====================================================================================
+   Colors, light and dark.
+   styles.css uses these names for every color that is not the same in both modes, so a new
+   color needs a value in BOTH lists: one missing from the dark list keeps its light value on
+   a dark page. The menu, the hero, the sign-in page and gold chips are the same in both.
+   - Dark is for the screen only: printing and saved PDFs always use the light list.
+   - An element with data-theme="light" shows the light list inside a dark page (a chart
+     while it is saved as a picture).
+   ===================================================================================== */
+:root, [data-theme='light'] {
+  color-scheme: light; color: var(--text);
+
+  /* page and surfaces */
+  --canvas: #ffffff; --surface: #ffffff; --wash: #f6f8fb; --surface-2: var(--wash); --surface-3: #e8ebf0; --bg: var(--canvas);
+  --bar: rgba(255, 255, 255, .88);                                      /* top bar */
+  --field: #ffffff;                                                     /* boxes to type in */
+  --raised: #ffffff; --raised-hover: #f6f8fb; --raised-edge: #b9c3d8;   /* buttons and choices */
+  --well: #f4f7fc;                                                      /* sunken: board columns, number tiles, folded days */
+  --scrim: rgba(15, 18, 25, .45); --scrim-side: rgba(15, 18, 25, .35);  /* behind a window, behind the side panel */
+
+  /* quiet fills, palest first, then the navy-tinted ones */
+  --fill-1: #fafbfd; --fill-2: #f7f9fc; --fill-3: #eef2f8; --fill-4: #e6ebf4;
+  --hover: #f3f6fc; --tint-1: #f8faff; --tint-2: #eef2fa;
+  --weave: rgba(255, 255, 255, .35);
+
+  /* lines, faintest first */
+  --line-2: #eef1f6; --line: #e4e8f0; --edge-soft: #dde3ec; --border-strong: #d5dbe7; --edge: #c3ccda; --edge-strong: #9fb0cc;
+  --border: var(--line); --head-line: #0f2148; --grid: #e6e8ec;
+
+  /* text */
+  --ink: #0b1733; --ink-2: #33405c; --ink-3: #6a7591; --text-off: #a3acc0; --eyebrow: #b7791f;
+  --text: var(--ink); --text-2: var(--ink-2); --text-3: var(--ink-3);
+
+  /* brand: as text and icons, then as a fill under white text */
+  --brand: #1d3f86; --brand-strong: #0f2148; --accent-text: #16306a; --accent-soft: #e8eefb;
+  --accent: #1d3f86; --head: #0f2148; --band: #0f2148; --primary: #0f2148; --primary-hover: #16306a;
+  --focus: rgba(29, 63, 134, .12);
+
+  /* gold and amber */
+  --gold-50: #fdf4e0; --gold-100: #fbf1dc; --gold-edge: #f1d394; --gold-ink: #7a4d00;
+  --amber-bg: #fff4e5; --amber-edge: #f5c26b; --amber-ink: #8a4b00; --amber-strong: #6b3a00;
+
+  /* status: text on its pale fill; "solid" goes under white text */
+  --good: #0a7d33; --good-bg: #e4f5ea; --good-solid: #0a7d33;
+  --warn: #9a6300; --warn-bg: #fdf1d3;
+  --bad: #c22b2b; --bad-bg: #fde7e7; --bad-solid: #c22b2b;
+  --info: #1b64be; --info-bg: #e3effd;
+  --purple: #6a3fd0; --purple-bg: #efe9fd;
+  --neutral: #515966; --neutral-bg: #eceef2;
+
+  /* one color per trainee status and kind of absence (StatusColors.tsx) */
+  --c-training: #1b64be; --c-training-bg: #e3effd;
+  --c-client: #0a7d33; --c-client-bg: #e4f5ea;
+  --c-vlf: #0b7a75; --c-vlf-bg: #ddf4f2;
+  --c-eop: #b4480b; --c-eop-bg: #fde9da;
+  --c-rl: #4b5563; --c-rl-bg: #e8eaee;
+  --c-ncns: #c22b2b; --c-ncns-bg: #fde7e7;
+  --c-sl: #7a3fc2; --c-sl-bg: #efe5fb;
+  --c-an: #b3246f; --c-an-bg: #fbe4f0;
+
+  /* chart series (validated categorical order), schedule categories, roadmap sessions */
+  --series-1: #257de0; --series-2: #f47230; --series-3: #00b894; --series-4: #f2a600;
+  --cat-training: #257de0; --cat-training-bg: #e3effd;
+  --cat-admin: #64748b; --cat-admin-bg: #eceff3;
+  --cat-team: #0a8f3c; --cat-team-bg: #e2f5e8;
+  --cat-mgmt: #7c4ddb; --cat-mgmt-bg: #efe9fd;
+  --k-training: #1d3f86; --k-training-bg: #ebf0fa;
+  --k-checkin: #0e7c86; --k-checkin-bg: #e4f4f5;
+  --k-coaching: #6a3fd0; --k-coaching-bg: #f0ebfd;
+  --k-assessment: #c2410c; --k-assessment-bg: #fdeee4;
+  --k-orientation: #b7791f; --k-orientation-bg: #fbf2df;
+  --k-meeting: #475569; --k-meeting-bg: #eef1f5;
+  --k-other: #64748b; --k-other-bg: #f1f3f6;
+
+  /* Pulse Update font colors (ROYGBIV) */
+  --tc-red: #c62828; --tc-orange: #c2410c; --tc-yellow: #a16207; --tc-green: #2e7d32; --tc-blue: #1565c0; --tc-indigo: #3949ab; --tc-violet: #8e24aa;
+
+  --shadow: 0 1px 2px rgba(16, 24, 40, .05), 0 1px 3px rgba(16, 24, 40, .06);
+  --shadow-lg: 0 12px 32px rgba(16, 24, 40, .16);
+}
+
+@media screen {
+  :root[data-theme='dark'] {
+    color-scheme: dark;
+
+    --canvas: #0c1220; --surface: #141c2d; --wash: #1a2438; --surface-3: #26324a;
+    --bar: rgba(12, 18, 32, .86);
+    --field: #0f1625;
+    --raised: #1d2840; --raised-hover: #283553; --raised-edge: #5a6b90;
+    --well: #0f1626;
+    --scrim: rgba(3, 6, 14, .68); --scrim-side: rgba(3, 6, 14, .55);
+
+    --fill-1: #172033; --fill-2: #192338; --fill-3: #232f49; --fill-4: #2c3956;
+    --hover: #202b45; --tint-1: #182239; --tint-2: #1f2d4f;
+    --weave: rgba(255, 255, 255, .07);
+
+    --line-2: #212c43; --line: #29354e; --edge-soft: #2a3650; --border-strong: #3d4b69; --edge: #36435f; --edge-strong: #64759a;
+    --head-line: #3d5891; --grid: #2a3650;
+
+    --ink: #e9eef8; --ink-2: #b8c2d6; --ink-3: #94a0ba; --text-off: #8290ad; --eyebrow: #e8b54a;
+
+    --brand: #93b6fb; --brand-strong: #dce7fd; --accent-text: #a9c4fb; --accent-soft: #1d2b4e;
+    --accent: #4271d6; --head: #1f3566; --band: #2e5dc0; --primary: #2a57b8; --primary-hover: #3060c4;
+    --focus: rgba(147, 182, 251, .28);
+
+    --gold-50: #2b2718; --gold-100: #33290f; --gold-edge: #6b5423; --gold-ink: #f5d48c;
+    --amber-bg: #33270f; --amber-edge: #8a6420; --amber-ink: #f7cd7f; --amber-strong: #ffe3ae;
+
+    --good: #5fd08a; --good-bg: #15301f; --good-solid: #178043;
+    --warn: #f0c060; --warn-bg: #3a2e10;
+    --bad: #f58a8a; --bad-bg: #3d1a1a; --bad-solid: #c22b2b;
+    --info: #7db6f5; --info-bg: #14283f;
+    --purple: #b9a2f7; --purple-bg: #2a2147;
+    --neutral: #b0b7c2; --neutral-bg: #2a3142;
+
+    --c-training: #7db6f5; --c-training-bg: #14283f;
+    --c-client: #5fd08a; --c-client-bg: #15301f;
+    --c-vlf: #5fd3cb; --c-vlf-bg: #10302e;
+    --c-eop: #f5a66b; --c-eop-bg: #3a2312;
+    --c-rl: #b8bfca; --c-rl-bg: #2a3142;
+    --c-ncns: #f58a8a; --c-ncns-bg: #3d1a1a;
+    --c-sl: #c3a0f5; --c-sl-bg: #2b1d40;
+    --c-an: #f59ac7; --c-an-bg: #3d1a2d;
+
+    --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05;
+    --cat-training: #6aabf1; --cat-training-bg: #14283f;
+    --cat-admin: #a3adba; --cat-admin-bg: #2a3142;
+    --cat-team: #5fd08a; --cat-team-bg: #15301f;
+    --cat-mgmt: #b9a2f7; --cat-mgmt-bg: #2a2147;
+    --k-training: #8fb4fb; --k-training-bg: #1a2a4d;
+    --k-checkin: #5fd0d9; --k-checkin-bg: #10313a;
+    --k-coaching: #bba5f9; --k-coaching-bg: #2a2147;
+    --k-assessment: #f7a977; --k-assessment-bg: #3b2313;
+    --k-orientation: #f0c060; --k-orientation-bg: #392d10;
+    --k-meeting: #b3bfd2; --k-meeting-bg: #262f42;
+    --k-other: #a9b5ca; --k-other-bg: #222b3d;
+
+    --tc-red: #ff7b7b; --tc-orange: #ffa45c; --tc-yellow: #ffd84d; --tc-green: #6fd17a; --tc-blue: #6cb6ff; --tc-indigo: #a5b0ff; --tc-violet: #d79bf0;
+
+    --shadow: 0 1px 2px rgba(0, 0, 0, .4);
+    --shadow-lg: 0 12px 32px rgba(0, 0, 0, .55);
+  }
+
+  /* Single details whose light color has no name above */
+  [data-theme='dark'] ::placeholder { color: var(--text-3); opacity: 1; }
+  [data-theme='dark'] :where(input:not([type='checkbox'], [type='radio'], [type='file']), select, textarea) { background-color: var(--field); color: var(--text); border: 1px solid var(--border-strong); border-radius: 6px; } /* boxes without a class of their own */
+  [data-theme='dark'] .sidebar .nav-item .count { background: var(--orange-deep); }
+  [data-theme='dark'] .sidebar .nav-label { color: #9aa8ca; }
+  [data-theme='dark'] .stage-n { opacity: .85; }
+  [data-theme='dark'] .stage-chip { background: var(--gold-100); border-color: var(--gold-edge); color: var(--gold-ink); }
+  [data-theme='dark'] .pulse-panel.new .ws-ico { color: var(--gold-ink); }
+  [data-theme='dark'] .pulse-panel.tomorrow .ws-ico { background: var(--good-bg); color: var(--good); }
+  [data-theme='dark'] .booking { box-shadow: 0 40px 80px -30px rgba(0, 0, 0, .8), 0 0 0 1px var(--edge); }
+  [data-theme='dark'] .bk-side { background: var(--well); }
+  [data-theme='dark'] .bk-err { color: var(--bad); }
+}
