@@ -7,6 +7,7 @@ import { hasLshPortal, syncLshPortal } from './services/lshPortal.ts';
 import { lookupSheet, parseSaKey, pullDiscordSheet } from './services/googleSheet.ts';
 import { traineePhoto } from './services/resumePhoto.ts';
 import { runProfileCrawlers } from './services/profileCrawlers.ts';
+import { runAttendanceCrawlers } from './services/attendanceCrawlers.ts';
 import { openProfileSheet, sheetIdOf, syncProfiles, traineeProfile } from './services/profileSheet.ts';
 import { HttpError, Store, TABLES, type Env, type Row } from './db.ts';
 import { ensureSchema, resetAll } from './seed.ts';
@@ -236,6 +237,7 @@ async function api(req: Request, env: Env, store: Store, path: string): Promise<
     await store.db.prepare('DELETE FROM trainee_profiles').run();
     return json({ ok: true });
   }
+  if (path === '/api/attendance/crawl' && m === 'POST') { await store.setSetting('att_crawl_at', new Date().toISOString()); return json({ results: await runAttendanceCrawlers(store, env) }); }
   if (path === '/api/profiles/crawl' && m === 'POST') {
     await store.setSetting('crawl_at', new Date().toISOString());
     return json({ results: await runProfileCrawlers(store, env) });
@@ -368,6 +370,8 @@ export default {
       // the module's crawlers, once an hour (the cron runs every 15 minutes)
       const last = Date.parse((await store.getSettings()).crawl_at || '') || 0;
       if (Date.now() - last > 55 * 60_000) { await store.setSetting('crawl_at', new Date().toISOString()); await runProfileCrawlers(store, env).catch(() => {}); }
+      const lastAtt = Date.parse((await store.getSettings()).att_crawl_at || '') || 0;
+      if (Date.now() - lastAtt > 55 * 60_000) { await store.setSetting('att_crawl_at', new Date().toISOString()); await runAttendanceCrawlers(store, env).catch(() => {}); }
       await syncAllCalendars(store, env.APP_TZ || 'Asia/Manila');
     })());
   },

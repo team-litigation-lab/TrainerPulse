@@ -12,6 +12,7 @@ import {
 } from '../lib/program';
 import { AttCell } from './Trainees';
 import { BatchReport } from '../components/BatchReport';
+import { ATTENDANCE_CRAWLERS, ModuleHealth } from '../components/ModuleHealth';
 import { DayLegend, SHEET_DAY_LIST, SHEET_STATUS_LIST, StatusMenu } from '../components/StatusColors';
 import { AddTrainees } from '../components/AddTrainees';
 import { AutoSyncBar, DiscordImport, NeedsStatusPanel, TodayWatch } from './AttendanceDiscord';
@@ -128,6 +129,8 @@ export default function Attendance() {
           setFold={(k, v) => setFolds((f) => ({ ...f, [k]: v }))}
           onSchedule={() => setEditing(c)} onAdd={() => setAdding(c.id)} />
       ))}
+
+      <div className="mt"><ModuleHealth cfg={ATTENDANCE_CRAWLERS} /></div>
 
       {editing && <ScheduleEditor c={editing} onClose={() => setEditing(null)} />}
       {adding !== null && <AddTrainees cohortId={adding === 'any' ? undefined : adding} onClose={() => setAdding(null)} />}
