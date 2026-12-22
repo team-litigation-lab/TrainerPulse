@@ -29,13 +29,16 @@ const VARK: Record<string, string> = {
 
 export function coachingTips(sections: Record<string, Item[]>, learningCurve: string, tone: string): Tip[] {
   const tips: Tip[] = [];
-  const bird = /\b(Eagle|Owl|Peacock|Dove)\b/i.exec((sections.Personality || []).find((x) => /bird\s*type/i.test(x.label))?.value || '')?.[1];
-  if (bird) { const b = bird[0].toUpperCase() + bird.slice(1).toLowerCase(); DOPE[b].forEach((t) => tips.push({ from: `DOPE (${b})`, text: t })); }
+  const birdType = (sections.Personality || []).find((x) => /bird\s*type$/i.test(x.label))?.value || '';
+  for (const m of birdType.matchAll(/\b(Eagle|Owl|Peacock|Dove)\b/gi)) { // a tie names two birds: tips for both
+    const b = m[1][0].toUpperCase() + m[1].slice(1).toLowerCase();
+    DOPE[b].forEach((t) => tips.push({ from: `DOPE (${b})`, text: t }));
+  }
   const style = (Object.values(sections).flat().find((x) => /vark|learning\s*style/i.test(x.label) && /^[VARK]{1,4}\b|vark|multi/i.test(x.value))?.value || '').trim();
   if (style) {
     const letters = /^([VARK]{1,3})\b/.exec(style.toUpperCase())?.[1];
     if (letters) for (const l of letters) tips.push({ from: `VARK (${style})`, text: VARK[l] });
-    else tips.push({ from: `VARK (${style})`, text: 'Multimodal: mix it up: show it, explain it, give the written steps, then practice hands-on.' });
+    else tips.push({ from: `VARK (${style.replace(/\(?\bVARK\b\)?/i, '').trim() || style})`, text: 'Learns in more than one way: show it, explain it, give the written steps, then practice hands-on.' });
   }
   const persona = (sections.Personality || []).filter((x) => !/bird|dope|eagle|owl|peacock|dove/i.test(x.label)).map((x) => x.value).join(' ');
   const disc = /\b([DISC])\b(?:\s*[-–(:]|\s*$|\/)/.exec(persona.toUpperCase())?.[1]

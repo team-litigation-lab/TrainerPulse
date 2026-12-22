@@ -29,6 +29,7 @@ Open http://localhost:5173 (the Worker runs on 8787 with a local D1 database in 
 | --- | --- |
 | **Home** | Daily Pulse Board (What's New / What's Up / What's for Tomorrow, with auto-pulled items), attendance snapshot, At-Risk / Spotlight VAs, urgent directives |
 | **Trainee Tracker** | Master table by cohort, one-click attendance matrix, performance metrics, Portal ID links, slide-over profile drawer (trends, action plans, coaching & feedback, flags) |
+| **Trainee Profiles** | One card per trainee in training, from the linked profile sheet (DOPE bird type, VARK style, experience, red flags) with coaching tips, plus the pictures in the trainee's Drive *Requirements* folder (DOPE, VARK, PC Specs, HS Running, MS License). Share both as a **Viewer** with the robot account; they are read every 15 minutes. IDs and other papers in the folder are never listed or shown |
 | **Attendance** | Attendance sheet by cohort (two weeks or a month): exact Time In / Out from the Discord sheet, the org sheet's statuses (NCNS, Sick Leave, RL, EOP, Absent with Notif, Late with Notif, …), **Needs a status** list for trainees with no Discord time stamp, Discord sheet import, CSV export |
 | **Coaching Logs** | Filterable check-in logs with *Convert to Action Plan*, personalized action plans with nested milestones, templates, portal publishing and a print summary |
 | **Trainee Flags** | Log and track trainee-side issues — Tech Issue, Tools & Access, Compliance, Other — with severity, owner, impact, status and resolution notes |

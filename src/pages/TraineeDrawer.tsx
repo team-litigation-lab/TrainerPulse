@@ -51,7 +51,7 @@ export default function TraineeDrawer({ id }: { id: number }) {
             </div>
             <div className="row">
               {t.external_portal_id && <a className="btn btn-sm" href={portalUrl(db.settings.portal_base_url, t)} target="_blank" rel="noreferrer"><ExternalLink size={13} /> Open in Portal</a>}
-              <button className="btn btn-sm btn-primary" onClick={() => setProfile(true)}><Sparkles size={13} /> Trainee Profile</button>
+              {t.deployment_status === 'In Training' && <button className="btn btn-sm btn-primary" onClick={() => setProfile(true)}><Sparkles size={13} /> Trainee Profile</button>}
               <button className="btn btn-sm" onClick={() => s.openForm('trainee', t)}><Pencil size={13} /> Edit</button>
               <button className="btn btn-sm" onClick={close}>Close</button>
             </div>

@@ -1,30 +1,26 @@
-import { useState } from 'react';
-import { ExternalLink, Link2, Sparkles } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
+import { Copy, ExternalLink, FolderOpen, Link2, RefreshCw } from 'lucide-react';
 import { http, useStore } from '../store';
 import { Empty } from '../components/ui';
-import { TraineeProfile, PROFILE_SECTIONS } from '../components/TraineeProfile';
-import { traineeStatus } from '../lib/program';
+import { ProfileBody, TraineeProfile, PROFILE_SECTIONS } from '../components/TraineeProfile';
+import { isStyle } from '../lib/learningCurve';
+import { relTime } from '../lib/util';
+import { Avatar, lcTone } from './Trainees';
 import { ModuleHealth } from '../components/ModuleHealth';
 import type { Row } from '../lib/metrics';
 
-/** Trainee Profiles: the Lead links one sheet; every trainee's profile is read from it. */
+/** Trainee Profiles: every trainee in training, read from the profile sheet and their Requirements folder. */
 export default function Profiles() {
   const s = useStore();
   const { db } = s;
-  const lead = !!(db as any).is_lead;
-  const url = db.settings.profile_sheet_url || '';
   const [open, setOpen] = useState<Row | null>(null);
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(url);
-  const [pin, setPin] = useState('');
-  const [busy, setBusy] = useState(false);
-  const save = async (value: string) => {
-    setBusy(true);
-    try { await http('POST', '/api/profiles/sheet', { url: value, pin }); await s.refresh(); setEditing(false); setPin(''); s.toast(value ? 'Profile sheet linked' : 'Profile sheet unlinked'); }
-    catch (e: any) { const m = String(e?.message || e); s.toast(m, 'error'); if (m.startsWith('Link saved')) setEditing(false); await s.refresh(); }
-    finally { setBusy(false); }
-  };
-  const batches = db.cohorts.filter((c) => db.trainees.some((t) => t.cohort_id === c.id)).sort((a, b) => String(b.start_date).localeCompare(String(a.start_date)));
+  // Only trainees still in training: one tagged as deployed or no longer active leaves this page at once, and the next
+  // sync deletes the saved profile.
+  const people = db.trainees.filter((t) => t.deployment_status === 'In Training');
+  const saved = new Map(((db.trainee_profiles || []) as Row[]).map((p) => [p.trainee_id, p]));
+  const sectionsOf = (t: Row) => { try { return JSON.parse(saved.get(t.id)?.sections || '{}'); } catch { return {}; } };
+  const shotsOf = (t: Row) => ((db.trainee_screenshots || []) as Row[]).filter((x) => x.trainee_id === t.id && x.section !== '_resume');
+  const batches = db.cohorts.filter((c) => people.some((t) => t.cohort_id === c.id)).sort((a, b) => String(b.start_date).localeCompare(String(a.start_date)));
   return (
     <>
       <div className="page-head">
@@ -35,51 +31,114 @@ export default function Profiles() {
         </div>
       </div>
 
-      <div className="card pad mb">
-        <div className="row between wrap">
-          <div>
-            <b><Link2 size={15} /> Profile Sheet</b>
-            <div className="small muted">{url ? <>Linked{db.settings.profile_sheet_linked_by ? ` by ${db.settings.profile_sheet_linked_by}` : ''}. Each profile is read from it when opened.</> : 'Not linked yet.'} Only Matt (the Lead) can change it.</div>
-          </div>
-          <div className="row">
-            {url && <a className="btn btn-sm" href={url} target="_blank" rel="noreferrer"><ExternalLink size={13} /> Open the Sheet</a>}
-            <button className="btn btn-sm" onClick={() => { setDraft(url); setEditing((x) => !x); }}>{url ? 'Change Link' : 'Link the Sheet'}</button>
-          </div>
-        </div>
-        {editing && (
-          <div className="mt">
-            <label className="small muted">Google Sheet link</label>
-            <input className="input" placeholder="https://docs.google.com/spreadsheets/d/…" value={draft} onChange={(e) => setDraft(e.target.value)} />
-            {!lead && <><label className="small muted mt">Lead PIN</label><input className="input" type="password" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value)} style={{ maxWidth: 200 }} /></>}
-            <p className="small muted">Share the sheet as a <b>Viewer</b> with the robot account <b>lsh-training-drive@lsh-cm-training.iam.gserviceaccount.com</b> (not “Anyone with the link”: it holds red flags). One row per trainee with their full name; columns named after the sections (for example "Learning Curve Score", "Personality Type", "Previous Job", "Competencies", "Red Flags", "Needs Improvement"), or one tab per section.</p>
-            <div className="row">
-              <button className="btn btn-primary btn-sm" disabled={busy || !draft.trim()} onClick={() => save(draft.trim())}>Save Link</button>
-              {url && <button className="btn btn-sm" disabled={busy} onClick={() => save('')}>Unlink</button>}
-              <button className="btn btn-sm" onClick={() => setEditing(false)}>Cancel</button>
-            </div>
-          </div>
-        )}
-      </div>
-
-      <ModuleHealth />
-
-      {!batches.length ? <Empty>No trainees yet.</Empty> : batches.map((c) => (
-        <div key={c.id} className="card flush mb">
-          <div style={{ padding: "12px 16px" }}><b>{c.name}</b></div>
-          <table className="table">
-            <tbody>
-              {db.trainees.filter((t) => t.cohort_id === c.id).sort((a, b) => a.full_name.localeCompare(b.full_name)).map((t) => (
-                <tr key={t.id}>
-                  <td><a style={{ cursor: 'pointer' }} onClick={() => s.openTrainee(t.id)}><b>{t.full_name}</b></a></td>
-                  <td className="muted">{traineeStatus(t)}</td>
-                  <td className="right"><button className="btn btn-sm" onClick={() => setOpen(t)}><Sparkles size={13} /> Trainee Profile</button></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+      {!db.settings.profile_sheet_url && <div className="notice warn mb">No profile sheet is linked yet. Link it under <b>Sources</b> at the bottom of this page.</div>}
+      {!batches.length ? <Empty>No trainees in training.</Empty> : batches.map((c) => (
+        <section key={c.id} className="mb">
+          <h2 className="mb">{c.name}</h2>
+          {people.filter((t) => t.cohort_id === c.id).sort((a, b) => a.full_name.localeCompare(b.full_name)).map((t) => {
+            const sections = sectionsOf(t), shots = shotsOf(t);
+            const lc = String(saved.get(t.id)?.learning_curve || '');
+            const bird = (sections.Personality || []).find((x: Row) => x.label === 'DOPE Bird Type')?.value;
+            return (
+              <article key={t.id} className="card pad mb profile-card">
+                <div className="row between wrap mb">
+                  <div className="row wrap">
+                    <Avatar id={t.id} />
+                    <h3 style={{ margin: 0 }}><a style={{ cursor: 'pointer' }} onClick={() => s.openTrainee(t.id)}>{t.full_name}</a></h3>
+                    {bird && <span className="lc-pill neutral" style={{ cursor: 'default' }}>{bird}</span>}
+                    {lc && <span className={`lc-pill ${lcTone(lc)}`} style={{ cursor: 'default' }}>{isStyle(lc) ? 'Learning Style' : 'Learning Curve'} {lc}</span>}
+                  </div>
+                  <button className="btn btn-sm" onClick={() => setOpen(t)} title="Read this trainee's rows and Requirements folder again"><RefreshCw size={13} /> Read Again</button>
+                </div>
+                {Object.keys(sections).length || shots.length ? <ProfileBody trainee={t} sections={sections} shots={shots} filledOnly /> : <p className="muted" style={{ margin: 0 }}>Nothing in the profile sheet for {t.full_name} yet.</p>}
+              </article>
+            );
+          })}
+        </section>
       ))}
+
+      <Sources />
+      <ModuleHealth />
       {open && <TraineeProfile trainee={open} onClose={() => setOpen(null)} />}
     </>
+  );
+}
+
+/** Where profiles come from: the profile sheet, the folder with the trainees' Requirements, and who to share them with. */
+function Sources() {
+  const s = useStore();
+  const set = s.db.settings;
+  const robot = set.google_sa_email || '';
+  const [busy, setBusy] = useState(false);
+  let read: Row | null = null;
+  try { read = JSON.parse(set.req_status || 'null'); } catch { /* not read yet */ }
+  const checkNow = async () => {
+    setBusy(true);
+    try { const r = await http<Row>('POST', '/api/profiles/screenshots'); await s.refresh(); s.toast(r.error || 'Requirements folders read', r.error ? 'error' : undefined); }
+    catch (e: any) { s.toast(String(e?.message || e), 'error'); }
+    finally { setBusy(false); }
+  };
+  const copy = () => navigator.clipboard.writeText(robot).then(() => s.toast('Robot address copied'), () => s.toast('Select the address and copy it', 'error'));
+  return (
+    <div className="card pad mb">
+      <b>Sources</b>
+      <div className="small muted row wrap" style={{ gap: 6 }}>
+        {robot ? <>Share both as a <b>Viewer</b> with the robot account <b style={{ userSelect: 'all' }}>{robot}</b> <button className="btn btn-sm" onClick={copy}><Copy size={12} /> Copy</button></> : 'Save the robot account key first, under Attendance → How To Connect.'}
+      </div>
+      <Source icon={<Link2 size={15} />} title="Profile Sheet" url={set.profile_sheet_url || ''} endpoint="/api/profiles/sheet" placeholder="https://docs.google.com/spreadsheets/d/…"
+        state={<>Linked{set.profile_sheet_linked_by ? ` by ${set.profile_sheet_linked_by}` : ''}{set.profile_synced_at ? ` · read ${relTime(set.profile_synced_at)}` : ''}. It is read every 15 minutes.</>}
+        help={<>One row per trainee with their full name; columns named after the sections (for example "Learning Curve Score", "Personality Type", "Previous Job", "Competencies", "Red Flags", "Needs Improvement"), or one tab per section.</>} />
+      <Source icon={<FolderOpen size={15} />} title="Requirements Folder" url={set.req_folder_url || ''} endpoint="/api/profiles/folder" placeholder="https://drive.google.com/drive/folders/…"
+        state={read?.error ? <span className="bad-text">{read.error}</span> : read ? <>Pictures for {read.shown || 0} of {read.people} trainees{read.folder ? ` in "${read.folder}"` : ''} · read {relTime(read.at)}. It is read every 15 minutes.</> : 'Linked. Not read yet.'}
+        help={<>The Drive folder that holds the trainee folders, or the batch folders with them. Each trainee's <b>Requirements</b> folder is read for DOPE, VARK, PC Specs, HS Running and MS License pictures and other test results; the file name should say which it is. IDs and other papers are never shown.</>}
+        more={<button className="btn btn-sm" disabled={busy} onClick={checkNow}><RefreshCw size={13} className={busy ? 'spin' : ''} /> {busy ? 'Reading…' : 'Check Now'}</button>} />
+    </div>
+  );
+}
+
+/** One linked source: its state, a link to open it, and the form the Lead changes it with. */
+function Source({ icon, title, url, endpoint, placeholder, state, help, more }: { icon: ReactNode; title: string; url: string; endpoint: string; placeholder: string; state: ReactNode; help: ReactNode; more?: ReactNode }) {
+  const s = useStore();
+  const lead = !!(s.db as any).is_lead;
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(url);
+  const [pin, setPin] = useState('');
+  const [busy, setBusy] = useState(false);
+  const save = async (value: string) => {
+    setBusy(true);
+    try {
+      const r = await http<Row>('POST', endpoint, { url: value, pin });
+      await s.refresh(); setEditing(false); setPin('');
+      if (value && r.error) s.toast(r.error, 'error'); else s.toast(`${title} ${value ? 'linked' : 'unlinked'}`);
+    } catch (e: any) { const m = String(e?.message || e); s.toast(m, 'error'); if (m.startsWith('Link saved')) setEditing(false); await s.refresh(); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div className="mt">
+      <div className="row between wrap">
+        <div>
+          <b>{icon} {title}</b>
+          <div className="small muted">{url ? state : 'Not linked yet.'}</div>
+        </div>
+        <div className="row wrap">
+          {url && more}
+          {url && <a className="btn btn-sm" href={url} target="_blank" rel="noreferrer"><ExternalLink size={13} /> Open</a>}
+          <button className="btn btn-sm" onClick={() => { setDraft(url); setEditing((x) => !x); }}>{url ? 'Change Link' : 'Add Link'}</button>
+        </div>
+      </div>
+      {editing && (
+        <div className="mt">
+          <label className="small muted">{title} link</label>
+          <input className="input" placeholder={placeholder} value={draft} onChange={(e) => setDraft(e.target.value)} />
+          {!lead && <><label className="small muted mt">Lead PIN</label><input className="input" type="password" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value)} style={{ maxWidth: 200 }} /></>}
+          <p className="small muted">{help}</p>
+          <div className="row">
+            <button className="btn btn-primary btn-sm" disabled={busy || !draft.trim()} onClick={() => save(draft.trim())}>{busy ? 'Saving…' : 'Save Link'}</button>
+            {url && <button className="btn btn-sm" disabled={busy} onClick={() => save('')}>Unlink</button>}
+            <button className="btn btn-sm" onClick={() => setEditing(false)}>Cancel</button>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }

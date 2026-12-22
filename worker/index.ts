@@ -9,6 +9,7 @@ import { traineePhoto } from './services/resumePhoto.ts';
 import { runProfileCrawlers } from './services/profileCrawlers.ts';
 import { runAttendanceCrawlers } from './services/attendanceCrawlers.ts';
 import { openProfileSheet, sheetIdOf, syncProfiles, traineeProfile } from './services/profileSheet.ts';
+import { folderIdOf, photoLinks, screenshotImage, syncScreenshots } from './services/requirements.ts';
 import { HttpError, Store, TABLES, type Env, type Row } from './db.ts';
 import { ensureSchema, resetAll } from './seed.ts';
 import { getPortalApi, getPortalConfig, getPortalMode } from './services/portalApi.ts';
@@ -24,6 +25,8 @@ const json = (data: unknown, status = 200, headers: Record<string, string> = {})
   new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers } });
 const authOff = (env: Env) => env.AUTH_DISABLED === '1';
 const PRIVATE_TABLES = ['personal_goals', 'personal_reminders'] as const;
+/** Filled in by TrainerPulse only: these rows decide which Drive files the picture routes may open. */
+const SYNCED_TABLES = ['trainee_profiles', 'trainee_screenshots'];
 
 // ---- API -----------------------------------------------------------------------
 const mask = (v: string) => (v ? `${'•'.repeat(10)}${v.slice(-4)}` : '');
@@ -194,7 +197,7 @@ async function api(req: Request, env: Env, store: Store, path: string): Promise<
   if (path === '/api/settings' && m === 'PUT') {
     const stmts: D1PreparedStatement[] = [];
     for (const [k, v] of Object.entries(await body(req))) {
-      if (!/^[a-z0-9_]+$/.test(k) || k.endsWith('_masked') || k === 'portal_api_mode' || k === 'schema_version' || k === 'team_password_hash' || k === 'lead_pin_hash' || k.startsWith('training_rate') || k === 'training_break_min' || k.startsWith('profile_sheet')) continue;
+      if (!/^[a-z0-9_]+$/.test(k) || k.endsWith('_masked') || k === 'portal_api_mode' || k === 'schema_version' || k === 'team_password_hash' || k === 'lead_pin_hash' || k.startsWith('training_rate') || k === 'training_break_min' || k.startsWith('profile_sheet') || k.startsWith('req_')) continue;
       if (SECRET_KEYS.includes(k) && !v) continue; // blank secret = keep the stored one
       if (k === 'google_sa_key') {
         let sa;
@@ -243,8 +246,20 @@ async function api(req: Request, env: Env, store: Store, path: string): Promise<
     return json({ results: await runProfileCrawlers(store, env) });
   }
   if (path === '/api/profiles/sync' && m === 'POST') {
-    try { const r = await syncProfiles(store); return json({ saved: r.saved, tabs: r.tabs, errors: r.errors }); } catch (e: any) { throw new HttpError(400, e.message); }
+    try { const r = await syncProfiles(store); return json({ saved: r.saved, tabs: r.tabs, errors: r.errors, notes: r.notes }); } catch (e: any) { throw new HttpError(400, e.message); }
   }
+  // The folder whose trainee folders hold the Requirements (DOPE, VARK, PC Specs…); the Lead links it, like the profile sheet.
+  if (path === '/api/profiles/folder' && m === 'POST') {
+    const b = await body(req);
+    if (!isLead) await verifyLeadPin(req, store, b.pin);
+    const link = String(b.url || '').trim();
+    if (link && !folderIdOf(link)) throw new HttpError(400, 'Paste the Google Drive folder link (it has /folders/ in it).');
+    await store.setSetting('req_folder_url', link);
+    return json(await syncScreenshots(store));
+  }
+  if (path === '/api/profiles/screenshots' && m === 'POST') return json(await syncScreenshots(store));
+  { const sm = /^\/api\/profiles\/screenshots\/(\d+)$/.exec(path);
+    if (sm && m === 'GET') return await screenshotImage(store, Number(sm[1]), new URL(req.url).searchParams.get('full') === '1'); }
   { const ph = /^\/api\/profiles\/(\d+)\/photo$/.exec(path);
     if (ph && m === 'GET') {
       // The photo from the trainee's resume: kept a day in the edge cache (a miss for 6 hours), keyed by the resume links.
@@ -253,7 +268,7 @@ async function api(req: Request, env: Env, store: Store, path: string): Promise<
       if (!t) throw new HttpError(404, 'No such trainee.');
       const snap = await store.db.prepare('SELECT sections FROM trainee_profiles WHERE trainee_id = ?').bind(id).first<Row>();
       let secs: Row = {}; try { secs = JSON.parse(String(snap?.sections || '{}')); } catch { /* none */ }
-      const links = { photo: secs._photo?.[0]?.value || '', resume: secs._resume?.[0]?.value || '' };
+      const links = await photoLinks(store, id, secs);
       const key = new Request(`https://photo.trainerpulse/v2/${id}/${encodeURIComponent(links.photo + '|' + links.resume + '|' + t.full_name)}${new URL(req.url).searchParams.get('r') ? `?r=${new URL(req.url).searchParams.get('r')}` : ''}`);
       const cache = (caches as any).default as Cache;
       const hit = await cache.match(key);
@@ -264,7 +279,7 @@ async function api(req: Request, env: Env, store: Store, path: string): Promise<
       return res;
     } }
   { const pm = /^\/api\/profiles\/(\d+)$/.exec(path);
-    if (pm && m === 'GET') { try { return json(await traineeProfile(store, Number(pm[1]))); } catch (e: any) { throw new HttpError(400, e.message); } } }
+    if (pm && m === 'GET') { try { const [p] = await Promise.all([traineeProfile(store, Number(pm[1])), syncScreenshots(store)]); return json(p); } catch (e: any) { throw new HttpError(400, e.message); } } }
   if (path === '/api/discord/lookup' && m === 'POST') {
     const b = await body(req);
     try { return json(await lookupSheet(store, String(b.name || ''), String(b.date || ''), b.all === true)); } catch (e: any) { throw new HttpError(400, e.message); }
@@ -312,6 +327,7 @@ async function api(req: Request, env: Env, store: Store, path: string): Promise<
   const crud = path.match(/^\/api\/([a-z_]+)(?:\/(\d+))?$/);
   if (crud && (TABLES as readonly string[]).includes(crud[1])) {
     const table = crud[1], id = crud[2] ? Number(crud[2]) : null;
+    if (SYNCED_TABLES.includes(table) && m !== 'GET') throw new HttpError(403, 'TrainerPulse fills this in from Google; change it there.');
     if (table === 'trainer_coaching' && !isLead) {
       if (m === 'GET' && id === null) return json((await store.all(table)).filter(seesCoaching));
       const row = id !== null ? await store.get(table, id) : null;
@@ -367,11 +383,13 @@ export default {
       if (hasLshPortal(env)) await lshSyncLogged(store, env); // who is in training first
       await pullDiscordSheet(store).then(() => store.setSetting('discord_error', ''), (e) => store.setSetting('discord_error', String(e?.message || e).slice(0, 300)));
       await syncProfiles(store).then(() => store.setSetting('profile_error', ''), (e) => store.setSetting('profile_error', String(e?.message || e).slice(0, 300)));
-      // the module's crawlers, once an hour (the cron runs every 15 minutes)
-      const last = Date.parse((await store.getSettings()).crawl_at || '') || 0;
-      if (Date.now() - last > 55 * 60_000) { await store.setSetting('crawl_at', new Date().toISOString()); await runProfileCrawlers(store, env).catch(() => {}); }
-      const lastAtt = Date.parse((await store.getSettings()).att_crawl_at || '') || 0;
-      if (Date.now() - lastAtt > 55 * 60_000) { await store.setSetting('att_crawl_at', new Date().toISOString()); await runAttendanceCrawlers(store, env).catch(() => {}); }
+      await syncScreenshots(store).catch(() => {});
+      // The crawlers, each once an hour. This runs every 15 minutes and does one of them, the one that has waited longest,
+      // so that a run stays within the 50 calls to outside services that Cloudflare's free plan allows.
+      const set = await store.getSettings();
+      const jobs: [string, () => Promise<unknown>][] = [['crawl_at', () => runProfileCrawlers(store, env, 0)], ['crawl_at_1', () => runProfileCrawlers(store, env, 1)], ['crawl_at_2', () => runProfileCrawlers(store, env, 2)], ['att_crawl_at', () => runAttendanceCrawlers(store, env)]];
+      const [next] = jobs.map(([key, crawl]) => ({ key, crawl, last: Date.parse(set[key] || '') || 0 })).sort((a, b) => a.last - b.last);
+      if (Date.now() - next.last > 55 * 60_000) { await store.setSetting(next.key, new Date().toISOString()); await next.crawl().catch(() => {}); }
       await syncAllCalendars(store, env.APP_TZ || 'Asia/Manila');
     })());
   },

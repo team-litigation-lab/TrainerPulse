@@ -170,7 +170,7 @@ export function lcTone(v: string): string {
   return 'neutral';
 }
 /** The trainee's photo from their resume, small; hidden when there is none. */
-function Avatar({ id }: { id: number }) {
+export function Avatar({ id }: { id: number }) {
   const [ok, setOk] = useState(true);
   return ok ? <img className="tp-avatar" src={`/api/profiles/${id}/photo`} alt="" loading="lazy" onError={() => setOk(false)} /> : null;
 }
@@ -291,8 +291,8 @@ export default function Trainees() {
                         {name}
                         <td>{t.deployment_status === 'In Training' ? <AttCell traineeId={t.id} date={today} /> : <span className="faint">—</span>}</td>
                         {rateCell}
-                        <td onClick={(e) => { e.stopPropagation(); setProfileOf(t); }} title={lcNotes(profiles.get(t.id)) || 'Open the Trainee Profile'}>
-                          {profiles.get(t.id)?.learning_curve ? <span className={`lc-pill ${lcTone(String(profiles.get(t.id)!.learning_curve))}`}>{profiles.get(t.id)!.learning_curve}</span> : <span className="faint">—</span>}
+                        <td onClick={(e) => { if (t.deployment_status === 'In Training') { e.stopPropagation(); setProfileOf(t); } }} title={t.deployment_status === 'In Training' ? lcNotes(profiles.get(t.id)) || 'Open the Trainee Profile' : 'Only trainees in training have a profile'}>
+                          {t.deployment_status === 'In Training' && profiles.get(t.id)?.learning_curve ? <span className={`lc-pill ${lcTone(String(profiles.get(t.id)!.learning_curve))}`}>{profiles.get(t.id)!.learning_curve}</span> : <span className="faint">—</span>}
                         </td>
                         {courses.map((c) => { const x = scoreOf(t.id, c.id); return (
                           <td key={c.id} className="num" title={x ? `${c.name}: ${[['Knowledge Checks', x.kc], ['Practice', x.practice], ['Surprise Tasks', x.task], ['Role-plays', x.roleplay]].filter(([, v]) => v !== null && v !== undefined).map(([k, v]) => `${k} ${v}%`).join(' · ') || 'no scores yet'} · ${x.done}/${x.total} done` : `${c.name}: not started`}>
