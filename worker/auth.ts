@@ -1,12 +1,12 @@
 /**
  * TrainerPulse is internal. Each trainer registers once (their name + the team password, then their own password)
- * and then signs in with their name and own password (hash in trainer_logins). The Lead PIN resets a trainer's
+ * and then signs in with their name and own password (hash in trainer_logins). A Lead resets a trainer's
  * password. The shared team password alone is kept for admins (system management).
  * - The team password is stored only as a PBKDF2-SHA256 hash (settings key team_password_hash).
  * - A device that enters it stays signed in until someone signs it out in Settings (or the password changes).
  *   The cookie is renewed on every visit, so it never runs out on its own.
- * - Signing devices out and changing the team password need the Lead PIN (settings key lead_pin_hash),
- *   which only the Leads hold. The Lead PIN can be changed with the current Lead PIN.
+ * - Lead-only actions (signing devices out, the team password, salary rate, profile sheet) are confirmed with a
+ *   password: a Lead signed in as themselves types their own password; an admin device types the team password.
  * - 10 wrong passwords from one network address lock that address out for 15 minutes.
  */
 import { HttpError, type Env, type Row, type Store } from './db.ts';
@@ -62,8 +62,8 @@ function deviceLabel(req: Request) {
   return `${browser} on ${os}`;
 }
 
-type Secret = 'team_password_hash' | 'lead_pin_hash';
-const NAME: Record<Secret, string> = { team_password_hash: 'team password', lead_pin_hash: 'Lead PIN' };
+type Secret = 'team_password_hash';
+const NAME: Record<Secret, string> = { team_password_hash: 'team password' };
 const storedHash = async (store: Store, key: Secret) =>
   String((await store.db.prepare('SELECT value FROM system_settings WHERE key = ?').bind(key).first<Row>())?.value || '');
 const saveHash = async (store: Store, key: Secret, value: string) =>
@@ -165,9 +165,9 @@ export async function trainerSignIn(req: Request, store: Store, body: Row): Prom
   return setCookie(token);
 }
 
-/** Lead PIN: clear a trainer's password (they register again) and sign out their devices. */
-export async function resetTrainerPassword(req: Request, store: Store, body: Row) {
-  await verify(req, store, body.pin, 'lead_pin_hash');
+/** A Lead clears a trainer's password (they register again) and signs out their devices. */
+export async function resetTrainerPassword(req: Request, store: Store, session: string, body: Row) {
+  await verifyLead(req, store, session, body.pin);
   const t = await activeTrainer(store, body.trainer_id);
   await store.db.batch([
     store.db.prepare('DELETE FROM trainer_logins WHERE trainer_id = ?').bind(t.id),
@@ -188,8 +188,21 @@ export async function changeMyPassword(req: Request, store: Store, session: stri
   await store.db.prepare('UPDATE trainer_logins SET password_hash = ?, updated_at = ? WHERE trainer_id = ?').bind(await hashPassword(String(body.password)), isoNow(), me).run();
 }
 
-/** Checks the Lead PIN (with the same lockout as every password). */
-export const verifyLeadPin = (req: Request, store: Store, pin: unknown) => verify(req, store, pin, 'lead_pin_hash');
+/**
+ * Confirms a Lead-only action with a password (same lockout as every sign-in): a Lead signed in as themselves gives
+ * their own password; an admin device (team password sign-in) gives the team password; other trainers can't.
+ */
+export async function verifyLead(req: Request, store: Store, session: string, password: unknown) {
+  if (session === 'dev') return;
+  const me = await sessionTrainer(store, session);
+  if (!me) return verify(req, store, password);
+  const t = await store.db.prepare('SELECT name, role FROM trainers WHERE id = ?').bind(me).first<Row>();
+  if (!/lead/i.test(String(t?.role || ''))) throw new HttpError(403, 'Only a Lead can do this.');
+  const guard = await lockout(req, store);
+  const login = await loginOf(store, me);
+  if (!login || !(await checkPassword(String(password ?? ''), login.password_hash))) { await guard.fail(); throw new HttpError(403, 'That is not your password.'); }
+  await guard.ok();
+}
 
 async function verify(req: Request, store: Store, password: unknown, key: Secret = 'team_password_hash') {
   const stored = await storedHash(store, key);
@@ -220,18 +233,18 @@ export async function listDevices(store: Store, current: string) {
   return rows.map((r) => ({ id: String(r.token_hash).slice(0, 16), device: r.device, who: r.who || 'Admin (team password)', created_at: r.created_at, last_seen: r.last_seen, current: r.token_hash === current }));
 }
 
-/** Signs out one device (id from listDevices) or every other device ('others'); needs the Lead PIN. */
+/** Signs out one device (id from listDevices) or every other device ('others'); a Lead confirms with a password. */
 export async function revoke(req: Request, store: Store, current: string, body: Row) {
-  await verify(req, store, body.pin, 'lead_pin_hash');
+  await verifyLead(req, store, current, body.pin);
   const which = String(body.device || '');
   if (which === 'others') await store.db.prepare('DELETE FROM team_sessions WHERE token_hash <> ?').bind(current).run();
   else if (/^[0-9a-f]{16}$/.test(which)) await store.db.prepare('DELETE FROM team_sessions WHERE substr(token_hash, 1, 16) = ?').bind(which).run();
   else throw new HttpError(400, 'Choose a device to sign out.');
 }
 
-/** New team password (needs the Lead PIN): every device is signed out except this one. */
-export async function changeTeamPassword(req: Request, store: Store, body: Row): Promise<string> {
-  await verify(req, store, body.pin, 'lead_pin_hash');
+/** New team password (a Lead confirms): every admin device is signed out except this one. */
+export async function changeTeamPassword(req: Request, store: Store, session: string, body: Row): Promise<string> {
+  await verifyLead(req, store, session, body.pin);
   const bad = passwordProblem(body.password);
   if (bad) throw new HttpError(400, bad);
   const { token, stmt } = await newSession(req, store);
@@ -244,17 +257,9 @@ export async function changeTeamPassword(req: Request, store: Store, body: Row):
   return setCookie(token);
 }
 
-/** New Lead PIN (needs the current one). */
-export async function changeLeadPin(req: Request, store: Store, body: Row) {
-  await verify(req, store, body.current, 'lead_pin_hash');
-  const pin = String(body.pin ?? '');
-  if (!/^\d{8,12}$/.test(pin)) throw new HttpError(400, 'The Lead PIN must be 8 to 12 digits.');
-  await (await saveHash(store, 'lead_pin_hash', pin)).run();
-}
-
-/** The training hourly rate and unpaid break (minutes): only with the Lead PIN. */
-export async function setTrainingRate(req: Request, store: Store, body: Row) {
-  await verify(req, store, body.pin, 'lead_pin_hash');
+/** The training hourly rate and unpaid break (minutes): a Lead confirms with a password. */
+export async function setTrainingRate(req: Request, store: Store, session: string, body: Row) {
+  await verifyLead(req, store, session, body.pin);
   const rate = Number(body.rate), brk = Number(body.break_min ?? 0);
   if (!Number.isFinite(rate) || rate < 0 || rate > 10000) throw new HttpError(400, 'Enter the hourly rate as a number, for example 5 or 5.50.');
   if (!Number.isFinite(brk) || brk < 0 || brk > 180) throw new HttpError(400, 'The unpaid break must be 0 to 180 minutes.');

@@ -97,6 +97,8 @@ export function recordsCrawler(store: Store) {
         tick(); if (should && should !== r.status) wrongStatus.push(`${name(r.trainee_id)} on ${r.date} (${r.status}, in at ${String(r.time_in).slice(0, 5)}${sh?.from ? `, shift ${sh.from}` : ''})`);
       }
     }
+    const ahead = recs.filter((r) => r.date > now.date).map((r) => `${name(r.trainee_id)} on ${r.date} (${r.org_status || r.status})`);
+    tick(); if (ahead.length) f.push({ level: 'warn', text: `Marked ahead of time (probably an accidental click; open the day and click Clear): ${list(ahead)}` });
     if (offAuto.length) f.push({ level: 'fail', text: `Automatic NCNS on a day off: ${list(offAuto)}` });
     if (backwards.length) f.push({ level: 'warn', text: `Time Out before Time In: ${list(backwards)}` });
     if (wrongStatus.length) f.push({ level: 'warn', text: `Present/Late doesn't match the shift start: ${list(wrongStatus)}` });

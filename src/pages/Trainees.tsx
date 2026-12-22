@@ -44,7 +44,17 @@ export function AttCell({ traineeId, date, times: showTimes }: { traineeId: numb
   const reason = why?.reason as string | undefined;
   const code = rec ? (rec.status === 'Absent' && rec.org_status ? ABSENCE_CODE[rec.org_status] || 'A' : rec.status[0]) : '·';
   const what = rec ? (rec.org_status && rec.org_status !== rec.status ? `${rec.status} — ${rec.org_status}` : rec.status) : 'Not marked';
-  const from = rec?.source === 'discord' ? 'Discord sheet' : rec?.source === 'auto' ? 'no Discord time stamp' : rec?.source === 'portal' ? 'portal check-in' : rec ? 'set by a trainer' : '';
+  const from = rec?.source === 'discord' ? 'Discord sheet' : rec?.source === 'auto' ? 'no Discord time stamp' : rec?.source === 'portal' ? 'portal check-in' : rec ? 'a trainer (set by hand)' : '';
+  // A mark set by hand (or a portal check-in) can be cleared: the day goes back to blank, and the Discord sheet
+  // fills it again if it has a stamp for that day. Discord and automatic NCNS marks come back on the next sync.
+  const clearable = !!rec && rec.source !== 'discord' && rec.source !== 'auto';
+  const clear = async () => {
+    if (!rec) return;
+    const future = date > todayStr();
+    if (!window.confirm(`Clear ${trainee?.full_name || 'this trainee'}'s ${what} mark on ${fmtDate(date, { weekday: 'short', month: 'short', day: 'numeric' })}?${future ? ' This day has not happened yet.' : ' If the Discord sheet has a stamp for this day, it fills the day again on the next sync.'}`)) return;
+    try { await http('DELETE', `/api/attendance_records/${rec.id}`); await s.refresh(); shut(); s.toast('Mark cleared'); }
+    catch (e: any) { s.toast(String(e?.message || e), 'error'); }
+  };
   // The card opens on hover (or focus) for a marked day, stays open while the pointer is on it, and edits the day's reason.
   const open = (e: { currentTarget: Element }) => {
     window.clearTimeout(timer.current);
@@ -85,6 +95,7 @@ export function AttCell({ traineeId, date, times: showTimes }: { traineeId: numb
       <div className="row mt" style={{ gap: 6 }}>
         <button className="btn btn-sm" onClick={() => { setLookup(true); shut(); }}>Check the Sheet</button>
         {trainee && <StatusPicker trainee={trainee} date={date} record={rec || null} compact />}
+        {clearable && <button className="btn btn-sm btn-danger" onClick={clear} title="Remove this mark: the day goes back to blank">Clear</button>}
       </div>
       <div className="att-card-label">Reason</div>
       {draft === null ? (
@@ -116,15 +127,23 @@ export function AttCell({ traineeId, date, times: showTimes }: { traineeId: numb
 
 /** What the Discord sheet says about a trainee on a day: every matching row in any tab (read-only). */
 function SheetLookup({ name, date, onClose }: { name: string; date: string; onClose: () => void }) {
+  const s = useStore();
   const [res, setRes] = useState<any>(null);
   const [err, setErr] = useState('');
-  useEffect(() => { http<any>('POST', '/api/discord/lookup', { name, date }).then(setRes, (e) => setErr(e.message)); }, [name, date]);
+  const [all, setAll] = useState(false);
+  useEffect(() => {
+    setRes(null); setErr('');
+    http<any>('POST', '/api/discord/lookup', { name, date, all }).then((r) => { setRes(r); if (r.refreshed?.saved != null) s.refresh(); }, (e) => setErr(e.message));
+  }, [name, date, all]);
   return (
     <Modal title={`${name} · ${fmtDate(date, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })} in the Discord sheet`} onClose={onClose} wide footer={<button className="btn btn-primary" onClick={onClose}>Close</button>}>
       <div className="modal-body">
-        {!res && !err && <p className="muted">Reading every tab of the sheet… this can take up to a minute.</p>}
+        {!res && !err && <p className="muted">{all ? 'Reading every tab of the sheet… this can take a few minutes, because Google slows down quick reads.' : 'Reading the attendance tabs of the sheet… usually under 30 seconds.'}</p>}
         {err && <p style={{ color: 'var(--bad)' }}>{err}</p>}
-        {res && !res.found.length && <p>Nothing in any of the sheet's {res.tabs} tabs names {name} on this day.</p>}
+        {res?.refreshed && (res.refreshed.error
+          ? <p className="small" style={{ color: 'var(--warn)' }}>Today's time stamps could not be read again: {res.refreshed.error}</p>
+          : <p className="small" style={{ color: 'var(--good)' }}>Read today's "{res.refreshed.tab}" tab again and updated the Attendance Sheet.</p>)}
+        {res && !res.found.length && <p>Nothing in {res.unchecked?.length ? `the ${res.tabs - res.unchecked.length} attendance tabs checked` : `any of the sheet's ${res.tabs} tabs`} names {name} on this day.</p>}
         {res?.found.map((f: any) => (
           <div key={f.tab} className="mb">
             <b>{f.tab}</b>{f.headers && <div className="small muted">{f.headers}</div>}
@@ -132,6 +151,10 @@ function SheetLookup({ name, date, onClose }: { name: string; date: string; onCl
               : <ul className="small" style={{ margin: '4px 0 0', paddingLeft: 18 }}>{f.rows.map((r: string, i: number) => <li key={i}>{r}</li>)}</ul>}
           </div>
         ))}
+        {res?.unchecked?.length > 0 && (
+          <p className="small muted">Not checked yet: {res.unchecked.join(', ')}.{' '}
+            <button className="btn btn-sm" onClick={() => setAll(true)}>Check every tab</button></p>
+        )}
       </div>
     </Modal>
   );

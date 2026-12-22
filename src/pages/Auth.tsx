@@ -100,22 +100,22 @@ export const SignOutButton = () => (
   <button className="icon-btn" onClick={signOut} title="Sign this device out" aria-label="Sign this device out"><LogOut size={16} /></button>
 );
 
-/** Portal Sync & Settings: who is signed in, plus two buttons to change the password or the Lead PIN. */
+/** Portal Sync & Settings: who is signed in, plus buttons to change passwords. Lead-only actions are confirmed with a password. */
 export function TeamAccess() {
   const s = useStore();
   const [devices, setDevices] = useState<Row[] | null>(null);
-  const [dialog, setDialog] = useState<'' | 'password' | 'pin' | 'mine'>('');
+  const [dialog, setDialog] = useState<'' | 'password' | 'mine'>('');
   const [logins, setLogins] = useState<SignInTrainer[]>([]);
   useEffect(() => { http<Row[]>('GET', '/api/auth/devices').then(setDevices).catch(() => setDevices([])); }, []);
   useEffect(() => { http<SignInTrainer[]>('GET', '/api/auth/trainers').then(setLogins).catch(() => setLogins([])); }, []);
   const resetLogin = async (t: SignInTrainer) => {
-    const pin = window.prompt(`Reset ${t.name}'s password?\n\n${t.name} will be signed out everywhere and registers a new password at the sign-in screen.\n\nEnter the Lead PIN to confirm:`);
+    const pin = window.prompt(`Reset ${t.name}'s password?\n\n${t.name} will be signed out everywhere and registers a new password at the sign-in screen.\n\n${s.db.signed_in_as ? 'Enter your password' : 'Enter the team password'} to confirm:`);
     if (!pin) return;
     try { setLogins(await http<SignInTrainer[]>('POST', '/api/auth/reset-trainer', { trainer_id: t.id, pin })); s.toast(`${t.name}'s password was reset`); setDevices(await http<Row[]>('GET', '/api/auth/devices').catch(() => [])); } catch (x: any) { s.toast(x.message, 'error'); }
   };
 
   const signOutDevice = async (device: string, label: string) => {
-    const pin = window.prompt(`Sign out ${label}?\n\nEnter the Lead PIN to confirm:`);
+    const pin = window.prompt(`Sign out ${label}?\n\n${s.db.signed_in_as ? 'Enter your password' : 'Enter the team password'} to confirm:`);
     if (!pin) return;
     try { setDevices(await http<Row[]>('POST', '/api/auth/revoke', { device, pin })); s.toast('Signed out'); } catch (x: any) { s.toast(x.message, 'error'); }
   };
@@ -128,7 +128,6 @@ export function TeamAccess() {
         <span className="row">
           {s.db.signed_in_as ? <button className="btn btn-sm" onClick={() => setDialog('mine')}><KeyRound size={14} /> Change My Password</button> : null}
           <button className="btn btn-sm" onClick={() => setDialog('password')}><KeyRound size={14} /> Change Team Password</button>
-          <button className="btn btn-sm" onClick={() => setDialog('pin')}><KeyRound size={14} /> Change Lead PIN</button>
         </span>
       </div>
       <div className="card-body">
@@ -156,15 +155,15 @@ export function TeamAccess() {
             </div>
           ))}
         </div>
-        <p className="small muted">Each trainer registers once at the sign-in screen (“First time? Register”) with the team password, then signs in with their own password. Forgot it? Reset it here with the Lead PIN.</p>
+        <p className="small muted">Each trainer registers once at the sign-in screen (“First time? Register”) with the team password, then signs in with their own password. Forgot it? A Lead resets it here. Lead-only actions ask for your own password (on an admin device, the team password).</p>
       </div>
       {dialog && <ChangeSecret kind={dialog} onClose={() => setDialog('')} onDone={async () => { setDialog(''); setDevices(await http<Row[]>('GET', '/api/auth/devices').catch(() => [])); }} />}
     </div>
   );
 }
 
-/** One small dialog for either secret: the Lead PIN to approve, then the new value (with a show toggle instead of typing it twice). */
-function ChangeSecret({ kind, onClose, onDone }: { kind: 'password' | 'pin' | 'mine'; onClose: () => void; onDone: () => void }) {
+/** One small dialog: a password to approve, then the new value (with a show toggle instead of typing it twice). */
+function ChangeSecret({ kind, onClose, onDone }: { kind: 'password' | 'mine'; onClose: () => void; onDone: () => void }) {
   const s = useStore();
   const [pin, setPin] = useState('');
   const [next, setNext] = useState('');
@@ -176,20 +175,19 @@ function ChangeSecret({ kind, onClose, onDone }: { kind: 'password' | 'pin' | 'm
     setErr('');
     try {
       if (mine) await http('POST', '/api/auth/my-password', { current: pin, password: next });
-      else if (isPw) await http('POST', '/api/auth/team-password', { pin, password: next });
-      else await http('POST', '/api/auth/lead-pin', { current: pin, pin: next });
-      s.toast(mine ? 'Your password was changed' : isPw ? 'Team password changed. Admin devices must sign in again.' : 'Lead PIN changed');
+      else await http('POST', '/api/auth/team-password', { pin, password: next });
+      s.toast(mine ? 'Your password was changed' : 'Team password changed. Admin devices must sign in again.');
       onDone();
     } catch (x: any) { setErr(x.message); }
   };
   return (
-    <Modal title={mine ? 'Change My Password' : isPw ? 'Change Team Password' : 'Change Lead PIN'} onClose={onClose}>
+    <Modal title={mine ? 'Change My Password' : 'Change Team Password'} onClose={onClose}>
       <form className="modal-body" onSubmit={submit}>
-        <label className="field mb"><span>{mine ? 'Current password' : 'Current Lead PIN'}</span><input className="input" type="password" inputMode={mine ? undefined : 'numeric'} value={pin} onChange={(e) => setPin(e.target.value)} autoComplete="off" autoFocus required /></label>
+        <label className="field mb"><span>{mine ? 'Current password' : s.db.signed_in_as ? 'Your password (Leads only)' : 'Current team password'}</span><input className="input" type="password"  value={pin} onChange={(e) => setPin(e.target.value)} autoComplete="off" autoFocus required /></label>
         <label className="field mb">
-          <span>{mine ? 'New password (8+ characters)' : isPw ? 'New team password (10+ characters)' : 'New Lead PIN (8–12 digits)'}</span>
+          <span>{mine ? 'New password (8+ characters)' : 'New team password (10+ characters)'}</span>
           <span className="row" style={{ flexWrap: 'nowrap' }}>
-            <input className="input" type={show ? 'text' : 'password'} inputMode={isPw || mine ? undefined : 'numeric'} value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" required />
+            <input className="input" type={show ? 'text' : 'password'} value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" required />
             <button type="button" className="btn" onClick={() => setShow(!show)}>{show ? 'Hide' : 'Show'}</button>
           </span>
         </label>
@@ -197,7 +195,7 @@ function ChangeSecret({ kind, onClose, onDone }: { kind: 'password' | 'pin' | 'm
         <Err msg={err} />
         <div className="row" style={{ justifyContent: 'flex-end' }}>
           <button type="button" className="btn" onClick={onClose}>Cancel</button>
-          <button className="btn btn-primary">{isPw || mine ? 'Save Password' : 'Save PIN'}</button>
+          <button className="btn btn-primary">Save Password</button>
         </div>
       </form>
     </Modal>
