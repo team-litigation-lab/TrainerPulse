@@ -12,7 +12,7 @@ import type { Env, Row, Store } from '../db.ts';
 import { openProfileSheet, PROFILE_SECTIONS, profileFromGrid, sectionOf } from './profileSheet.ts';
 import { traineePhoto } from './resumePhoto.ts';
 
-type Finding = { level: 'fail' | 'warn'; text: string };
+export type Finding = { level: 'fail' | 'warn'; text: string };
 export type CrawlResult = { name: string; checks: number; findings: Finding[]; ran_at: string; ms: number };
 
 const fold = (x: string) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]+/g, ' ').trim();
@@ -21,7 +21,7 @@ async function active(store: Store): Promise<Row[]> {
   return (await store.db.prepare("SELECT id, full_name, cohort_id FROM trainees WHERE deployment_status = 'In Training'").all<Row>()).results;
 }
 
-async function run(name: string, fn: (f: Finding[], tick: () => void) => Promise<void>): Promise<CrawlResult> {
+export async function run(name: string, fn: (f: Finding[], tick: () => void) => Promise<void>): Promise<CrawlResult> {
   const t0 = Date.now(), findings: Finding[] = [];
   let checks = 0;
   try { await fn(findings, () => { checks++; }); }

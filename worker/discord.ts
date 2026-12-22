@@ -117,7 +117,7 @@ export async function autoNcns(store: Store): Promise<number> {
 }
 
 /** The date and HH:MM now in a time zone. */
-function nowIn(tz: string): { date: string; hm: string } {
+export function nowIn(tz: string): { date: string; hm: string } {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
     .formatToParts(new Date()).map((x) => [x.type, x.value]));
   return { date: `${p.year}-${p.month}-${p.day}`, hm: `${p.hour}:${p.minute}` };
