@@ -37,6 +37,17 @@ export async function markRefreshers(store: Store, today: string): Promise<void>
   if (stmts.length) await store.batch(stmts);
 }
 
+/** Upgrading from 18: it counted the Portal's days in another time zone, so an afternoon in a course was the next day's. The next sync puts them right. */
+export async function checkDays(store: Store): Promise<void> {
+  const stmts: D1PreparedStatement[] = [];
+  for (const t of (await store.all('trainees')).filter((x) => x.refresher)) {
+    const plan = planOf(t);
+    for (const x of Object.values(plan.taken)) if (x.last) x.check = true;
+    stmts.push(store.updateStmt('trainees', t.id, { refresher: planText(plan) })!);
+  }
+  if (stmts.length) await store.batch(stmts);
+}
+
 /**
  * What is saved when a trainee is added or changed, however that is done. A refresher starts with nothing followed, and
  * absences that were only assumed since their last log-in go. How their first training ended stays when the refresher
@@ -81,8 +92,8 @@ export async function setTrainings(store: Store, id: number, sent: Row, today: s
     if (!start) { if (was) plan.taken[x.id] = { start: '', by: 'hand' }; continue; }
     if (!DATE.test(start) || [from, to].some((v) => v && !TIME.test(v)) || (days && !(Number(days) >= 1 && Number(days) <= 60))) throw new HttpError(400, `Check the dates and hours of ${x.name}.`);
     // Another first day keeps what the Portal showed since; for a course they had finished before it, that says nothing.
-    const { last, done, again } = (was?.start && !(was.last && was.last < start) ? was : { again: finished.has(x.id) || undefined }) as Taken;
-    plan.taken[x.id] = { start, by: was?.start === start ? was.by : 'hand', days: Number(days) || undefined, from: from || undefined, to: to || undefined, last, done, again };
+    const { last, done, again, check } = (was?.start && !(was.last && was.last < start) ? was : { again: finished.has(x.id) || undefined }) as Taken;
+    plan.taken[x.id] = { start, by: was?.start === start ? was.by : 'hand', days: Number(days) || undefined, from: from || undefined, to: to || undefined, last, done, again, check };
   }
   const starts = Object.values(plan.taken).map((x) => x.start).filter(Boolean).sort();
   if (starts[0] && starts[0] < (plan.since || today)) plan.since = starts[0];
@@ -98,7 +109,7 @@ export async function setTrainings(store: Store, id: number, sent: Row, today: s
 export async function followRefreshers(store: Store, seen: Seen, today: string): Promise<string[]> {
   const notes: string[] = [], began: string[] = [], present: string[] = [], stmts: D1PreparedStatement[] = [];
   for (const t of (await store.all('trainees')).filter(isRefresher)) {
-    const plan = planOf(t), before = planText(plan), worked = new Map<string, string[]>();
+    const plan = planOf(t), before = planText(plan), worked = new Map<string, string[]>(), checked = new Set<string>();
     plan.since ||= today;
     for (const x of TRAININGS) {
       const at = seen.get(`${t.id}|${x.id}`), on = plan.taken[x.id];
@@ -110,6 +121,14 @@ export async function followRefreshers(store: Store, seen: Seen, today: string):
         worked.set(x.id, [start, at.last]);
         began.push(start);
         notes.push(`${t.full_name} started ${x.name} on ${start} (refresher).`);
+      } else if (on.start && on.check) {
+        const was = on.start;
+        if (on.by === 'portal') on.start = at.first >= plan.since ? at.first : [was, at.last].sort()[0];
+        on.last = at.last >= on.start ? at.last : undefined;
+        on.check = undefined;
+        checked.add(x.id);
+        worked.set(x.id, on.by === 'portal' ? [on.start, at.last] : [at.last]);
+        if (on.start !== was) { began.push(on.start); notes.push(`${t.full_name} started ${x.name} on ${on.start}, not on ${was} (refresher).`); }
       } else if (on.start && at.last >= on.start) { on.last = at.last; worked.set(x.id, [at.last]); }
       const now = plan.taken[x.id];
       if (at.done && now.last && !now.done && !now.again) { now.done = true; notes.push(`${t.full_name} finished ${x.name} on ${now.last} (refresher).`); }
@@ -117,8 +136,11 @@ export async function followRefreshers(store: Store, seen: Seen, today: string):
     const after = planText(plan);
     if (after === before) { for (const [k, ds] of worked) worked.set(k, ds.filter((d) => d === today)); }
     else stmts.push(store.updateStmt('trainees', t.id, { refresher: after })!);
-    for (const x of ownTrainings({ ...t, refresher: after })) for (const d of new Set(worked.get(x.course))) {
-      if (x.days.includes(d)) present.push(`(${[t.id, d, 'Present', 'Present', 'portal', `Worked in the ${x.name} course on the Portal`].map(lit).join(',')})`);
+    for (const x of ownTrainings({ ...t, refresher: after })) {
+      const note = `Worked in the ${x.name} course on the Portal`;
+      // Days marked that were none: after the last one they worked, or none of the training.
+      if (checked.has(x.course)) stmts.push(store.db.prepare(`DELETE FROM attendance_records WHERE trainee_id = ? AND source = 'portal' AND notes = ? AND (date > ? OR date NOT IN (${x.days.map(lit).join(',')}))`).bind(t.id, note, plan.taken[x.course].last || ''));
+      for (const d of new Set(worked.get(x.course))) if (x.days.includes(d)) present.push(`(${[t.id, d, 'Present', 'Present', 'portal', note].map(lit).join(',')})`);
     }
   }
   if (present.length) stmts.push(store.db.prepare(`INSERT INTO attendance_records (trainee_id, date, status, org_status, source, notes) VALUES ${present.join(',')} ON CONFLICT(trainee_id, date) DO NOTHING`));

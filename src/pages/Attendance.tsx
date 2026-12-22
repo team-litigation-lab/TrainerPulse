@@ -4,7 +4,7 @@ import { useStore } from '../store';
 import { Badge, Empty, Kpi, Modal, Seg } from '../components/ui';
 import { attendanceRate, consecutiveAbsences, trainerName, type Row } from '../lib/metrics';
 import { cellRange, downloadXlsx, type Dropdown, type Note } from '../lib/xlsx';
-import { fmtDate, fmtFull, pct, todayStr } from '../lib/util';
+import { fmtDate, fmtFull, pct, thisYear, todayStr } from '../lib/util';
 import { fmtClock } from '../lib/attendance';
 import { useFolds } from '../lib/useFolds';
 import { decisionOf, extensionOf, fmtSpan, overtimeOf, toMinutes } from '../lib/overtime';
@@ -329,7 +329,7 @@ function OffDaysEditor({ onClose }: { onClose: () => void }) {
   const [add, setAdd] = useState(rules.add);
   const [date, setDate] = useState('');
   const [name, setName] = useState('');
-  const y = new Date().getFullYear();
+  const y = thisYear();
   const [year, setYear] = useState(y);
   const save = async () => {
     await s.saveSettings({ off_days: JSON.stringify({ work, add: [...add].sort((a, b) => a.date.localeCompare(b.date)) }) }, 'Holidays & off days saved');

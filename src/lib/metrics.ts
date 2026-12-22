@@ -1,6 +1,6 @@
 import { whoIsExpected } from './attendance';
 import { setRules } from './program';
-import { addDays, avg, todayStr } from './util';
+import { addDays, avg, nowIn, thisYear, todayStr } from './util';
 
 export type Row = Record<string, any>;
 export type DB = Record<string, Row[]> & { settings: any };
@@ -25,7 +25,7 @@ export const threshold = (db: DB) => Number(db.settings.passing_threshold) || 80
 export function rangeBounds(f: Filters): { from: string; to: string } {
   const y = f.year;
   if (f.range === 'Custom') return { from: f.from || `${y}-01-01`, to: f.to || `${y}-12-31` };
-  if (f.range === 'YTD') return { from: `${y}-01-01`, to: y === new Date().getFullYear() ? todayStr() : `${y}-12-31` };
+  if (f.range === 'YTD') return { from: `${y}-01-01`, to: y === thisYear() ? todayStr() : `${y}-12-31` };
   const q = Number(f.range[1]);
   const end = new Date(y, q * 3, 0).getDate();
   return { from: `${y}-${String(q * 3 - 2).padStart(2, '0')}-01`, to: `${y}-${String(q * 3).padStart(2, '0')}-${end}` };
@@ -95,9 +95,8 @@ export const eventsOn = (db: DB, date: string, trainerId?: number) =>
   db.schedule_events.filter((e) => e.start_datetime.slice(0, 10) === date && (!trainerId || e.trainer_id === trainerId)).sort((a, b) => a.start_datetime.localeCompare(b.start_datetime));
 export const eventHours = (e: Row) => Math.max(0, (new Date(e.end_datetime).getTime() - new Date(e.start_datetime).getTime()) / 3600000);
 export function currentStatus(db: DB, trainerId: number): { label: string; cls: string; event?: Row } {
-  const now = new Date();
-  const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-  const evs = eventsOn(db, todayStr(), trainerId);
+  const { date, hm: hhmm } = nowIn();
+  const evs = eventsOn(db, date, trainerId);
   const cur = evs.find((e) => e.start_datetime.slice(11, 16) <= hhmm && e.end_datetime.slice(11, 16) > hhmm) || evs.find((e) => e.start_datetime.slice(11, 16) > hhmm);
   if (!cur) return { label: evs.length ? 'Done for today' : 'Unscheduled', cls: 'cat-admin' };
   const c = catOf(cur.category);
@@ -106,12 +105,6 @@ export function currentStatus(db: DB, trainerId: number): { label: string; cls: 
 export const nextWorkdayHint = (d: string) => addDays(d, 1);
 
 // ---- Discord time stamps -----------------------------------------------------------------------
-/** Date and HH:MM now in a time zone. */
-export function nowIn(tz: string): { date: string; hm: string } {
-  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date()).map((x) => [x.type, x.value]));
-  return { date: `${p.year}-${p.month}-${p.day}`, hm: `${p.hour}:${p.minute}` };
-}
-
 /**
  * Training days of the last two weeks with no Discord time stamp and no status, for those who should have one
  * (whoIsExpected, the same rule as the server's). Today counts once it is past "No time stamp by" in the sheet's time zone.

@@ -13,7 +13,7 @@ export interface Env {
 }
 export type Row = Record<string, any>;
 
-export const SCHEMA_VERSION = '18';
+export const SCHEMA_VERSION = '19';
 export const DDL = `
 CREATE TABLE IF NOT EXISTS trainers (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -478,6 +478,8 @@ export class Store {
 }
 
 /** Today's date (YYYY-MM-DD) in the team's time zone — Workers run in UTC. */
-export function todayIn(tz = 'Asia/Manila'): string {
+export function todayIn(tz = 'America/New_York'): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 }
+/** The time zone training days go by, the attendance sheet's: whatever is about a day of training is counted in it. */
+export const trainingZone = (settings: Row): string => settings.attendance_tz || 'America/New_York';

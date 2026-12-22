@@ -5,7 +5,7 @@ import { http, useStore } from '../store';
 import { Badge, Empty, Kpi, Tabs } from '../components/ui';
 import { ChartTip, DownloadAllCharts, DownloadChart, SERIES } from '../components/charts';
 import { trainerName } from '../lib/metrics';
-import { downloadCsv } from '../lib/util';
+import { downloadCsv, todayStr } from '../lib/util';
 import {
   conclusion, feedbackExcellence, itemsOf, METRICS, quarterStats, ratingRows, retention, SECTIONS, turnover, yearEndSections, yearStats,
   type SectionKey, type Stats,
@@ -28,7 +28,7 @@ function ChartPanel({ title, legend, children }: { title: string; legend?: React
 export default function YearEnd() {
   const s = useStore();
   const { db } = s;
-  const thisYear = new Date().getFullYear();
+  const [thisYear, thisMonth] = todayStr().split('-').map(Number);
   const [year, setYear] = useState(() => {
     const has = (y: number) => (db.outcome_stats || []).some((r) => Number(r.year) === y) || (db.report_items || []).some((r) => Number(r.year) === y) || db.cohorts.some((c) => c.start_date?.startsWith(String(y)));
     const latest = Math.max(0, ...(db.outcome_stats || []).map((r) => Number(r.year)), ...(db.report_items || []).map((r) => Number(r.year)));
@@ -238,7 +238,7 @@ export default function YearEnd() {
                           <td key={p} className="num">
                             {q.source === 'records' && <span className="small" style={{ color: 'var(--good)', fontWeight: 800 }}>Auto</span>}
                             {q.source === 'entered' && <button className="btn btn-sm" title="Typed in from a past report" onClick={() => editQuarter(y, i + 1)}>Typed · Edit</button>}
-                            {q.source === 'none' && (y < thisYear || (y === thisYear && i + 1 < Math.ceil((new Date().getMonth() + 1) / 3)) ? <button className="btn btn-sm" title="No trainee records for this quarter: type the figures from a past report" onClick={() => editQuarter(y, i + 1)}>Type In</button> : <span className="small faint">Auto</span>)}
+                            {q.source === 'none' && (y < thisYear || (y === thisYear && i + 1 < Math.ceil(thisMonth / 3)) ? <button className="btn btn-sm" title="No trainee records for this quarter: type the figures from a past report" onClick={() => editQuarter(y, i + 1)}>Type In</button> : <span className="small faint">Auto</span>)}
                           </td>
                         );
                       })}</tr>

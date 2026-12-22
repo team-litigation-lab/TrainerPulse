@@ -5,7 +5,7 @@ import { Badge } from '../components/ui';
 import {
   byId, cohortName, isOverdueLog, missingStamps, planNeedsReview, spotlight, teamTasks, traineeName, trainerName, type Row,
 } from '../lib/metrics';
-import { addDays, fmtDate, todayStr } from '../lib/util';
+import { addDays, fmtDate, thisYear, todayStr } from '../lib/util';
 
 type Item = { level: 0 | 1 | 2; area: string; item: string; detail: string; owner: string; date: string; open: () => void };
 const LEVEL = [['bad', 'High'], ['warn', 'Medium'], ['info', 'Watch']] as const;
@@ -15,7 +15,7 @@ export function LeadDesk() {
   const s = useStore();
   const { db } = s;
   const today = todayStr();
-  const year = s.filters.year || new Date().getFullYear();
+  const year = s.filters.year || thisYear();
 
   // ---- Needs monitoring ----
   const items: Item[] = [];

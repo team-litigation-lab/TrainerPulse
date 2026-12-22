@@ -19,9 +19,10 @@ export const isRefresher = (t?: Row | null) => t?.deployment_status === REFRESHE
 /**
  * start: blank when a trainer said it is not to be followed. days, from, to: set by a trainer; without hours nobody is
  * late, and no log-out is overtime. last: the day they last worked in it on the Portal; done: they finished it there;
- * again: they had already finished it before this refresher, so that says nothing about where they are.
+ * again: they had already finished it before this refresher, so that says nothing about where they are. check: noted by
+ * version 18, which could put a day's work on the day after; the next sync looks at it once more.
  */
-export type Taken = { start: string; by: 'portal' | 'hand'; days?: number; from?: string; to?: string; last?: string; done?: boolean; again?: boolean };
+export type Taken = { start: string; by: 'portal' | 'hand'; days?: number; from?: string; to?: string; last?: string; done?: boolean; again?: boolean; check?: boolean };
 export type Plan = { since?: string; until?: string; taken: Record<string, Taken> };
 export function planOf(t?: Row | null): Plan {
   try { const { since, until, ...taken } = JSON.parse(t?.refresher || '{}') || {}; return { since, until, taken }; } catch { return { taken: {} }; }
