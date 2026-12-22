@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import { useStore } from '../store';
 import { activeTrainers, ALL_TRAINERS, canOpenWorkspace, type DB, type Row } from '../lib/metrics';
-import { addDays, todayStr } from '../lib/util';
+import { addDays, thisYear, todayStr } from '../lib/util';
 import { Modal } from './ui';
 import { ORG_STATUSES, statusOfOrg } from '../lib/attendance';
 import { METRICS, OUTCOMES, RATING_AREAS, SECTIONS, TURNOVER_REASONS, type SectionKey } from '../lib/yearEnd';
@@ -371,7 +371,7 @@ export const FORMS: Record<string, FormDef> = {
       { name: 'status', label: 'Status', type: 'select', options: (_db, row) => [none('—'), ...(SECTIONS[row.section as SectionKey]?.statuses || [])] },
       { name: 'owner_id', label: 'Owner', type: 'select', options: (db) => [none('— Department —'), ...trainers(db)] },
     ],
-    defaults: () => ({ year: new Date().getFullYear(), section: 'Challenge', status: 'Open' }),
+    defaults: () => ({ year: thisYear(), section: 'Challenge', status: 'Open' }),
     onChange: (row, name) => (name === 'section' ? { ...row, status: SECTIONS[row.section as SectionKey]?.statuses[0] || '' } : row),
   },
   rating: {
@@ -382,7 +382,7 @@ export const FORMS: Record<string, FormDef> = {
       { name: 'metric', label: 'Metric', required: true, placeholder: 'e.g. Knowledgeable' },
       { name: 'pct', label: '% Excellent', type: 'number', required: true, min: 0, max: 100, step: 0.1 },
     ],
-    defaults: () => ({ year: new Date().getFullYear(), area: 'Trainer Effectiveness' }),
+    defaults: () => ({ year: thisYear(), area: 'Trainer Effectiveness' }),
   },
   competency: {
     table: 'competency_scores', noun: 'Competency Score',

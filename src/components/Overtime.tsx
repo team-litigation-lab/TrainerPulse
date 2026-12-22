@@ -2,16 +2,15 @@ import { useEffect, useMemo, useState } from 'react';
 import { BellRing, Check } from 'lucide-react';
 import { http, useStore } from '../store';
 import { Modal } from './ui';
-import { cohortName, nowIn, type DB, type Row } from '../lib/metrics';
+import { cohortName, type DB, type Row } from '../lib/metrics';
 import { hourRulesOf, overridesOf, ROUTE, stageOn, type StageKey } from '../lib/program';
 import { isRefresher } from '../lib/refreshers';
 import { decidedBy, decisionOf, expectedOn, extensionOf, fmtSpan, hhmm, leadName, otAllowance, overtimeOf, pendingOvertime, stretches, toMinutes, type Overtime } from '../lib/overtime';
 import { fmtClock } from '../lib/attendance';
-import { fmtDate } from '../lib/util';
+import { fmtDate, todayStr } from '../lib/util';
 
 export const isLead = (db: DB) => !!(db as any).is_lead;
 const day = (d: string) => fmtDate(d, { weekday: 'short', month: 'short', day: 'numeric' });
-const todayOf = (db: DB) => nowIn(db.settings.attendance_tz || 'America/New_York').date;
 const spans = (rec: Row) => stretches(rec).map(([a, b]) => `${fmtClock(hhmm(a))} – ${fmtClock(hhmm(b))}`).join(', then ');
 const recordOn = (db: DB, traineeId: number, date: string): Row | null => db.attendance_records.find((a) => a.trainee_id === traineeId && a.date === date) || null;
 
@@ -134,7 +133,7 @@ export function OvertimePrompt() {
 export function ExtensionModal({ c, traineeId, date: first, onClose }: { c: Row; traineeId?: number; date?: string; onClose: () => void }) {
   const { db } = useStore();
   const { busy, decide } = useDecide();
-  const [date, setDate] = useState(first || todayOf(db));
+  const [date, setDate] = useState(first || todayStr());
   const who = db.trainees.find((t) => t.id === traineeId), alone = isRefresher(who); // a refresher has hours of their own
   const people = db.trainees.filter((t) => t.id === traineeId || (!alone && t.cohort_id === c.id && t.deployment_status === 'In Training'));
   const [picked, setPicked] = useState<number[]>(traineeId ? [traineeId] : people.map((t) => t.id));
@@ -214,7 +213,7 @@ export function ExpectedHours({ onClose }: { onClose: () => void }) {
   const [allow, setAllow] = useState(String(otAllowance(db)));
   type Pair = { from?: string; to?: string };
   const [own, setOwn] = useState<Record<string, Pair>>({}); // changed hours, per batch
-  const today = todayOf(db);
+  const today = todayStr();
   const std = (k: StageKey) => { const r = ROUTE.find((x) => x.key === k)!; return { from: rules[k]?.from || r.from, to: rules[k]?.to || r.to }; };
   const batches = db.cohorts.filter((c) => c.status === 'Active').flatMap((c) => {
     const st = stageOn(c, today)?.stage;

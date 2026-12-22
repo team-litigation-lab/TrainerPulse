@@ -8,7 +8,7 @@ import { pendingOvertime } from './lib/overtime';
 import { SignOutButton, signOut } from './pages/Auth';
 import { activeTrainers, canOpenWorkspace, missingStamps, workspaceAccess, traineeName, type Row } from './lib/metrics';
 import { useContact } from './lib/fresh';
-import { fmtDate, relTime } from './lib/util';
+import { fmtDate, relTime, thisYear, todayStr } from './lib/util';
 import Home from './pages/Home';
 import TraineesHub from './pages/TraineesHub';
 import Attendance from './pages/Attendance';
@@ -163,7 +163,7 @@ function TopBar({ onMenu }: { onMenu: () => void }) {
   const contact = useContact(db);
   const lost = contact.missed > 1; // one unanswered question can be the computer waking up
   const years = useMemo(() => {
-    const ys = new Set<number>([new Date().getFullYear()]);
+    const ys = new Set<number>([thisYear()]);
     db.cohorts.forEach((c) => c.start_date && ys.add(Number(c.start_date.slice(0, 4))));
     return [...ys].sort((a, b) => b - a);
   }, [db.cohorts]);
@@ -171,7 +171,7 @@ function TopBar({ onMenu }: { onMenu: () => void }) {
   return (
     <header className="topbar">
       <button className="icon-btn menu-btn" onClick={onMenu} aria-label="Open navigation"><Menu size={18} /></button>
-      <span className="date"><CalendarDays size={14} style={{ verticalAlign: -2, marginRight: 6 }} />{new Date().toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}</span>
+      <span className="date"><CalendarDays size={14} style={{ verticalAlign: -2, marginRight: 6 }} />{fmtDate(todayStr(), { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}</span>
       <select className="input sm" value={filters.cohortId} onChange={(e) => s.setFilters({ cohortId: e.target.value === 'all' ? 'all' : Number(e.target.value) })} aria-label="Batch filter">
         <option value="all">All Batches</option>
         {db.cohorts.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}

@@ -24,6 +24,7 @@
   "vars": {
     // "mock" simulates the trainee portal; "live" calls the REST API configured in Portal Sync & Settings.
     "PORTAL_API_MODE": "mock",
-    "APP_TZ": "Asia/Manila"
+    // The team works US hours: trainers' own Google calendars show in this time zone, next to the training hours.
+    "APP_TZ": "America/New_York"
   }
 }

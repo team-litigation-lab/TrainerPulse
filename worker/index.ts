@@ -10,7 +10,7 @@ import { runProfileCrawlers } from './services/profileCrawlers.ts';
 import { runAttendanceCrawlers } from './services/attendanceCrawlers.ts';
 import { openProfileSheet, sheetIdOf, syncProfiles, traineeProfile } from './services/profileSheet.ts';
 import { folderIdOf, photoLinks, screenshotImage, syncScreenshots } from './services/requirements.ts';
-import { HttpError, lit, Store, TABLES, todayIn, type Env, type Row } from './db.ts';
+import { HttpError, lit, Store, TABLES, todayIn, trainingZone, type Env, type Row } from './db.ts';
 import { ensureSchema, resetAll } from './seed.ts';
 import { ALL_TRAINERS } from '../src/lib/metrics.ts';
 import { LITIGATION } from '../src/lib/program.ts';
@@ -178,7 +178,7 @@ async function api(req: Request, env: Env, store: Store, path: string, ctx: Exec
     const b = m === 'GET' ? {} : await body(req);
     const who = viewer === 'all' ? Number(b.trainer_id) : viewer;
     if (!who) throw new HttpError(403, 'Sign in with your name and password to connect your calendar.');
-    const tz = env.APP_TZ || 'Asia/Manila';
+    const tz = env.APP_TZ || 'America/New_York';
     if (path === '/api/calendar' && m === 'POST') {
       await store.db.prepare(`INSERT INTO trainer_calendars (trainer_id, ics_url) VALUES (?, ?)
         ON CONFLICT(trainer_id) DO UPDATE SET ics_url = excluded.ics_url, last_error = NULL`).bind(who, checkIcsUrl(b.ics_url)).run();
@@ -294,7 +294,7 @@ async function api(req: Request, env: Env, store: Store, path: string, ctx: Exec
     return json({ ok: true });
   }
   { const rm = /^\/api\/refreshers\/(\d+)$/.exec(path);
-    if (rm && m === 'POST') return json(await setTrainings(store, Number(rm[1]), (await body(req)).trainings, todayIn(env.APP_TZ))); }
+    if (rm && m === 'POST') return json(await setTrainings(store, Number(rm[1]), (await body(req)).trainings, todayIn(trainingZone(await store.getSettings())))); }
   if (path === '/api/attendance/crawl' && m === 'POST') { await store.setSetting('att_crawl_at', new Date().toISOString()); return json({ results: await runAttendanceCrawlers(store, env) }); }
   if (path === '/api/profiles/crawl' && m === 'POST') {
     await store.setSetting('crawl_at', new Date().toISOString());
@@ -424,7 +424,7 @@ async function api(req: Request, env: Env, store: Store, path: string, ctx: Exec
     const sent = async () => {
       const b = await body(req);
       if (table === 'cohorts') delete b.tracks;
-      return table === 'trainees' ? await withRefresher(store, id === null ? null : await store.get(table, id), b, todayIn(env.APP_TZ)) : b;
+      return table === 'trainees' ? await withRefresher(store, id === null ? null : await store.get(table, id), b, todayIn(trainingZone(await store.getSettings()))) : b;
     };
     if (m === 'POST' && id === null) return json(await store.insert(table, await sent()), 201);
     if (m === 'PATCH' && id !== null) return json(await store.update(table, id, await sent()));
@@ -443,15 +443,15 @@ async function api(req: Request, env: Env, store: Store, path: string, ctx: Exec
 async function lshSyncLogged(store: Store, env: Env, look = false): Promise<Row> {
   const synced_at = new Date().toISOString();
   try {
-    const last = Date.parse((await store.getSettings()).portal_looked_at || '');
-    const today = todayIn(env.APP_TZ);
+    const settings = await store.getSettings(), last = Date.parse(settings.portal_looked_at || '');
+    const tz = trainingZone(settings), today = todayIn(tz); // not another zone's: in Manila an afternoon in training is already the next day
     const r = await syncLshPortal(store, env, look || !(Date.now() - last < 55 * 60_000), today);
     await store.setSetting('portal_connected', '1');
     let found = r.looked;
     // Each trainee's scores from every course (read-only), for the Total Scorecard, and which course each batch is on, for its calendar.
     if (env.COURSE_KV) {
       try {
-        const sc = await syncCourseScores(store, env.COURSE_KV, env.APP_TZ, r.looked);
+        const sc = await syncCourseScores(store, env.COURSE_KV, tz, r.looked);
         r.message += ` Scores: ${sc.saved} course score(s).`;
         if (sc.problem) { found = false; r.message += ` New course records could not be looked for: ${sc.problem}`; }
         for (const moved of [...await followTracks(store, sc.seen, today), ...await followRefreshers(store, sc.seen, today)]) r.message += ` ${moved}`;
@@ -498,7 +498,7 @@ async function syncJob(env: Env, short = false): Promise<void> {
   const jobs: [string, () => Promise<unknown>][] = [['crawl_at', () => runProfileCrawlers(store, env, 0)], ['crawl_at_1', () => runProfileCrawlers(store, env, 1)], ['crawl_at_2', () => runProfileCrawlers(store, env, 2)], ['att_crawl_at', () => runAttendanceCrawlers(store, env)]];
   const [next] = jobs.map(([key, crawl]) => ({ key, crawl, last: Date.parse(set[key] || '') || 0 })).sort((a, b) => a.last - b.last);
   if (Date.now() - next.last > 55 * 60_000) { await store.setSetting(next.key, new Date().toISOString()); await next.crawl().catch(() => {}); }
-  await syncAllCalendars(store, env.APP_TZ || 'Asia/Manila');
+  await syncAllCalendars(store, env.APP_TZ || 'America/New_York');
   await changed(store);
 }
 

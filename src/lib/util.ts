@@ -1,6 +1,18 @@
 const pad = (n: number) => String(n).padStart(2, '0');
 export const isoDate = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-export const todayStr = () => isoDate(new Date());
+const EASTERN = 'America/New_York', clocks = new Map<string, Intl.DateTimeFormat>();
+let zone = EASTERN;
+/** Date and HH:MM now in a time zone; without one, in the one training days go by. */
+export function nowIn(tz = zone): { date: string; hm: string } {
+  let f = clocks.get(tz);
+  if (!f) clocks.set(tz, (f = new Intl.DateTimeFormat('en-US', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })));
+  const p = Object.fromEntries(f.formatToParts(new Date()).map((x) => [x.type, x.value]));
+  return { date: `${p.year}-${p.month}-${p.day}`, hm: `${p.hour}:${p.minute}` };
+}
+/** Training days go by the attendance sheet's time zone (settings.attendance_tz), so that every computer is on the same day: one in Manila is already on the next at noon Eastern. */
+export const setZone = (tz?: string) => { if (tz === zone) return; zone = tz || EASTERN; try { nowIn(); } catch { zone = EASTERN; } };
+export const todayStr = () => nowIn().date;
+export const thisYear = () => Number(todayStr().slice(0, 4));
 export const parseDate = (s: string) => {
   const [y, m, d] = s.slice(0, 10).split('-').map(Number);
   return new Date(y, m - 1, d, 12);

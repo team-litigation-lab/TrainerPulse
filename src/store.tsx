@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { answered, keepSame, takePlace, useFresh, type Answer } from './lib/fresh';
 import type { DB, Filters, Row } from './lib/metrics';
+import { setZone, thisYear } from './lib/util';
 import { TeamPassword } from './pages/Auth';
 
 class ApiError extends Error {
@@ -59,12 +60,13 @@ const readRoute = () => window.location.hash.replace(/^#/, '') || '/home';
 
 export function StoreProvider({ children, toasts }: { children: ReactNode; toasts: (t: Toast[]) => ReactNode }) {
   const [db, setDb] = useState<DB | null>(null);
+  setZone(db?.settings.attendance_tz); // before any page asks which day it is
   const [error, setError] = useState('');
   // 'signin' when this device has not entered the team password
   const [gate, setGate] = useState('');
   const [toastList, setToasts] = useState<Toast[]>([]);
   const [place, setPlace] = useState(takePlace); // set when the page has just moved on to a new version by itself
-  const [filters, setF] = useState<Filters>(place?.filters || { cohortId: 'all', range: 'YTD', year: new Date().getFullYear(), from: '', to: '' });
+  const [filters, setF] = useState<Filters>(place?.filters || { cohortId: 'all', range: 'YTD', year: thisYear(), from: '', to: '' });
   const [me, setMeState] = useState<number>(Number(localStorage.getItem('tp_me')) || 0);
   const [theme, setTheme] = useState<'light' | 'dark'>((localStorage.getItem('tp_theme_v2') as any) || 'light'); // white by default
   const [route, setRoute] = useState(readRoute());
