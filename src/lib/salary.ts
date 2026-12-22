@@ -1,6 +1,6 @@
 /**
  * Trainee salary to date: hours between Time In and Time Out each day (from the Discord sheet) × the training
- * hourly rate, which only a Lead or an admin sets. An unpaid break is taken off days longer than 5 hours.
+ * hourly rate, which only an admin (Lead PIN) sets. An unpaid break is taken off days longer than 5 hours.
  */
 import type { DB, Row } from './metrics';
 
