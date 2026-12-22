@@ -16,20 +16,23 @@ export function comesBack(c: Row | undefined, today: string): boolean {
   const end = routeEnd(c);
   return !!c && (c.status === 'Completed' || (!!end && end < today));
 }
+/** Someone in such a batch who was never in its training here: no time stamp from before it was over. `first`: their first one. */
+const onlyBack = (c: Row | undefined, first: string | undefined, today: string) => comesBack(c, today) && (!first || (!!routeEnd(c) && first > routeEnd(c)));
 /** Someone TrainerPulse never had in training: what they did on the Portal in the last two weeks is already the refresher. */
 export const newRefresher = (today: string) => ({ deployment_status: REFRESHER, refresher: planText({ since: addDays(today, -14), taken: {} }) });
 const dropAssumed = (store: Store, id: number, since: string) => store.db.prepare("DELETE FROM attendance_records WHERE trainee_id = ? AND source = 'auto' AND date >= ?").bind(id, since);
+/** For them, the log-ins the sheet gave are of their client work. Those of a training are read again once it is followed; what a trainer marked stays. */
+const dropRead = (store: Store, id: number) => store.db.prepare("DELETE FROM attendance_records WHERE trainee_id = ? AND source IN ('auto', 'discord')").bind(id);
 
-/** Upgrading: those who came in from an old batch as In Training, and never logged in for its training, are on a refresher. */
+/** Upgrading: those who came in from an old batch as In Training, and never logged in for its training, are on a refresher; nothing was theirs to track. */
 export async function markRefreshers(store: Store, today: string): Promise<void> {
   const [trainees, cohorts, settings] = await Promise.all([store.all('trainees'), store.all('cohorts'), store.getSettings()]);
   setRules({ settings } as any);
   const first = new Map((await store.db.prepare('SELECT trainee_id, MIN(date) AS first FROM attendance_records WHERE time_in IS NOT NULL GROUP BY trainee_id').all<Row>()).results.map((r) => [r.trainee_id, String(r.first)]));
   const stmts: D1PreparedStatement[] = [];
   for (const t of trainees) {
-    const c = cohorts.find((x) => x.id === t.cohort_id), came = first.get(t.id), end = routeEnd(c);
-    if (t.deployment_status !== 'In Training' || !comesBack(c, today) || (came && (!end || came <= end))) continue;
-    stmts.push(store.updateStmt('trainees', t.id, newRefresher(today))!, dropAssumed(store, t.id, ''));
+    if (t.deployment_status !== 'In Training' || !onlyBack(cohorts.find((c) => c.id === t.cohort_id), first.get(t.id), today)) continue;
+    stmts.push(store.updateStmt('trainees', t.id, newRefresher(today))!, dropRead(store, t.id));
   }
   if (stmts.length) await store.batch(stmts);
 }
@@ -44,7 +47,14 @@ export async function withRefresher(store: Store, before: Row | null, { refreshe
   if (!to || to === before?.deployment_status) return data;
   if (to === REFRESHER) {
     if (!before) return { ...data, ...newRefresher(today) };
-    const last = (await store.db.prepare('SELECT MAX(date) AS last FROM attendance_records WHERE trainee_id = ? AND time_in IS NOT NULL').bind(before.id).first<Row>())?.last;
+    // It ended by a wrong click, or they are back within two weeks: it goes on as it was.
+    const was = planOf(before);
+    if (was.until && was.until >= addDays(today, -14)) return { ...data, refresher: planText({ ...was, until: undefined }) };
+    const [cohorts, settings, stamps] = await Promise.all([store.all('cohorts'), store.getSettings(),
+      store.db.prepare('SELECT MIN(date) AS first, MAX(date) AS last FROM attendance_records WHERE trainee_id = ? AND time_in IS NOT NULL').bind(before.id).first<Row>()]);
+    setRules({ settings } as any);
+    if (onlyBack(cohorts.find((c) => c.id === (data.cohort_id || before.cohort_id)), stamps?.first, today)) { await dropRead(store, before.id).run(); return { ...data, ...newRefresher(today) }; }
+    const last = stamps?.last;
     const since = [today, [addDays(today, -14), last ? addDays(last, 1) : ''].sort()[1]].sort()[0];
     await dropAssumed(store, before.id, since).run();
     return { ...data, refresher: planText({ since, taken: {} }) };
