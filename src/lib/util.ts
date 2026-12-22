@@ -21,9 +21,13 @@ export const fmtTime = (dt: string) => {
   return `${((h + 11) % 12) + 1}:${pad(m)} ${h < 12 ? 'AM' : 'PM'}`;
 };
 export const fmtMonth = (ym: string) => new Date(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)) - 1, 1).toLocaleDateString('en-US', { month: 'short', year: '2-digit' });
+let ahead = 0;
+/** Sets the page to the server's clock. By a computer's own clock, when that is wrong, a sync would look hours old. */
+export const setServerTime = (iso?: string) => { const t = Date.parse(iso || ''); if (t) ahead = t - Date.now(); };
+export const serverNow = () => Date.now() + ahead;
 export function relTime(isoStr?: string | null) {
   if (!isoStr) return 'never';
-  const mins = Math.max(0, Math.round((Date.now() - new Date(isoStr).getTime()) / 60000));
+  const mins = Math.max(0, Math.round((serverNow() - new Date(isoStr).getTime()) / 60000));
   if (mins < 1) return 'just now';
   if (mins < 60) return `${mins}m ago`;
   if (mins < 1440) return `${Math.round(mins / 60)}h ago`;

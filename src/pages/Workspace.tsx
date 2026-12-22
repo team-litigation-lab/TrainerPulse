@@ -81,9 +81,9 @@ export default function Workspace({ trainerId }: { trainerId: number }) {
   const resetDay = async () => {
     if (!goals.length) return s.toast('No goals to clear for this day', 'error');
     if (!window.confirm(`Clear all ${goals.length} goal(s) for ${fmtDate(date)}?`)) return;
-    await Promise.all(goals.map((g) => fetch(`/api/personal_goals/${g.id}`, { method: 'DELETE' })));
+    const failed = await Promise.all(goals.map((g) => http('DELETE', `/api/personal_goals/${g.id}`))).then(() => '', (e) => e.message);
     await s.refresh();
-    s.toast('Goals cleared for a new day');
+    s.toast(failed || 'Goals cleared for a new day', failed ? 'error' : 'ok');
   };
 
   // Today's agenda: calendar + everything that falls due today or earlier

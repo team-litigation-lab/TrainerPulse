@@ -56,6 +56,8 @@ Two ways in, both needing only **view** access to the sheet:
 
 **Expected hours and overtime.** Litigation runs 8:00 AM–12:00 PM and every other training 8:00 AM–5:00 PM (Eastern). *Expected Hours* on the Attendance page changes them for every batch or for one batch; *Training Days* changes any training of one batch. A log-out more than 5 minutes past the end (the minutes are set in *Expected Hours*) is overtime. It is red until the Lead, signed in, approves it, then green. The Lead decides in the window that comes up when there is something new, in the list on the Attendance page, or in the day's pop-up; *Approve Extension* on a batch approves a later end ahead of time. Overtime that is not approved is left out of the salary hours. Decisions are rows of `shift_extensions`, saved only through `POST /api/attendance/extensions`; the rules are in [`src/lib/overtime.ts`](src/lib/overtime.ts).
 
+**The sync repairs itself, and pages stay current.** Should the sheet not have been read for 20 minutes, the next open page starts the reading again (at most once in 5 minutes). *Discord Sheet Sync Has Stopped* shows only when that has not helped for 40 minutes, with the reason. A page left open asks the server every two minutes, and at once when someone comes back to it, whether anything has changed (`GET /api/fresh`, a very small request), and loads the data again only then: never while a window is open or someone is typing. After an update, a page nobody has touched for 5 minutes moves on to the new version by itself. Nothing is asked while the page is out of sight, so this stays well inside the free plan.
+
 ## Portal integration
 
 All portal traffic goes through one abstraction: [`worker/services/portalApi.ts`](worker/services/portalApi.ts).
@@ -89,6 +91,7 @@ worker/
   services/sync.ts      Two-way sync jobs and audit logging
 src/
   store.tsx             Single client store — every widget reads the same state
+  lib/fresh.ts          Keeps an open page current: asks for changes, loads them, moves on to a new version
   lib/attendance.ts     Org attendance statuses, time stamp parsing, trainee matching (shared with the Worker)
   components/forms.tsx  Schema-driven create/edit forms with validation
   theme.css             Every color, light and dark; styles.css uses the names. Dark is for the screen only: prints and saved charts are light

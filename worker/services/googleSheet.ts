@@ -329,7 +329,10 @@ async function readSheet(store: Store, fastOnly = false, open?: Opened): Promise
   if (settings.timesheet_tab) await store.setSetting('timesheet_tab', '');
   const log = tabs.find((t) => t.gid === logGid) || { gid: logGid, title: '' };
   let g: Grid;
-  try { g = await read(log); } catch (e: any) { throw new Error(`No tab with Name / Time In / Time Out columns was found, and the Discord log tab could not be read (${e?.message || e}).${found}`); }
+  try { g = await read(log); } catch (e: any) {
+    const why = String(e?.message || e);
+    throw new Error(why.startsWith(NOT_SHARED) ? why : `No tab with Name / Time In / Time Out columns was found, and the Discord log tab could not be read (${why}).${found}`);
+  }
   const out = await importTable(store, g.vals, g.disp, tz, sheetTz(settings, g.disp, 0));
   await store.setSetting('history_done', '1');
   return { ...out, looked };

@@ -109,7 +109,7 @@ async function sendToSheets(req: Request, store: Store, b: Row): Promise<Row> {
   return out;
 }
 
-async function api(req: Request, env: Env, store: Store, path: string): Promise<Response> {
+async function api(req: Request, env: Env, store: Store, path: string, ctx: ExecutionContext): Promise<Response> {
   const m = req.method;
   if (path === '/api/health') return json({ ok: true, portal_api_mode: getPortalMode(env) });
   if (path === '/api/webhooks/portal' && m === 'POST') return webhook(req, env, store);
@@ -139,6 +139,12 @@ async function api(req: Request, env: Env, store: Store, path: string): Promise<
   // Everything else needs a device that has entered the team password.
   const session = await sessionOf(req, env, store);
   if (!session) throw new HttpError(401, 'Sign in to TrainerPulse.', { code: 'signin' });
+  // What an open page asks every two minutes (src/lib/fresh.ts): has anything changed, the time here, and the version that is live.
+  if (path === '/api/fresh' && m === 'GET') {
+    const got = await store.db.prepare("SELECT key, value FROM system_settings WHERE key IN ('data_rev', 'discord_last_sync', 'job_at')").all<Row>();
+    const set = Object.fromEntries(got.results.map((r) => [r.key, r.value ?? '']));
+    return json({ rev: revOf(set), now: new Date().toISOString(), app: await liveApp(env, req), catching_up: await catchUp(env, store, ctx, set) });
+  }
   // Personal workspaces are private: a trainer signed in with their own password sees and edits only their own
   // goals and reminders. A team-password device sees none; local dev (auth off) sees all.
   const viewer: number | null | 'all' = session === 'dev' ? 'all' : await sessionTrainer(store, session);
@@ -146,11 +152,12 @@ async function api(req: Request, env: Env, store: Store, path: string): Promise<
   const isLead = viewer === 'all' || (viewer !== null && /lead/i.test(String((await store.get('trainers', viewer))?.role || '')));
   const seesCoaching = (r: Row) => isLead || r.visibility === 'Team' || (r.visibility === 'Trainer' && viewer !== null && Number(r.trainer_id) === viewer);
   const boot = async () => {
+    const now = new Date().toISOString();
     const d: Row = await bootstrap(env, store);
     if (viewer !== 'all') for (const t of PRIVATE_TABLES) d[t] = (d[t] || []).filter((r: Row) => viewer !== null && Number(r.trainer_id) === viewer);
     d.trainer_coaching = (d.trainer_coaching || []).filter(seesCoaching);
     d.calendars = await calendarStatus(store);
-    return { ...d, signed_in_as: viewer === 'all' ? null : viewer, workspace_access: viewer === 'all' ? 'all' : viewer ? 'own' : 'none', is_lead: isLead };
+    return { ...d, now, rev: revOf(d.settings), signed_in_as: viewer === 'all' ? null : viewer, workspace_access: viewer === 'all' ? 'all' : viewer ? 'own' : 'none', is_lead: isLead };
   };
   if (path === '/api/auth/logout' && m === 'POST') {
     await store.db.prepare('DELETE FROM team_sessions WHERE token_hash = ?').bind(session).run();
@@ -193,7 +200,8 @@ async function api(req: Request, env: Env, store: Store, path: string): Promise<
   if (path === '/api/bootstrap' && m === 'GET') {
     // Renew the cookie on every visit so a signed-in device never runs out on its own.
     const token = cookieOf(req);
-    return json(await boot(), 200, session !== 'dev' && token ? { 'Set-Cookie': setCookie(token) } : {});
+    const data: Row = await boot();
+    return json({ ...data, catching_up: await catchUp(env, store, ctx, data.settings) }, 200, session !== 'dev' && token ? { 'Set-Cookie': setCookie(token) } : {});
   }
 
   if (path === '/api/settings' && m === 'PUT') {
@@ -403,31 +411,71 @@ async function lshSyncLogged(store: Store, env: Env): Promise<Row> {
   }
 }
 
+/** Notes that the data changed: every open page loads it again the next time it asks. */
+const changed = (store: Store) => store.setSetting('data_rev', crypto.randomUUID());
+/** Which state of the data the server has. A new reading of the Discord sheet makes it another one from its first moment. */
+const revOf = (set: Row) => `${set.data_rev || ''}|${set.discord_last_sync || ''}`;
+
+let appFile = '';
+/** The app file that belongs to this version, as index.html names it. A page that runs another one is out of date. */
+async function liveApp(env: Env, req: Request): Promise<string> {
+  if (!appFile) {
+    try { appFile = /\/assets\/index-[\w-]+\.js/.exec(await (await env.ASSETS.fetch(new Request(new URL('/', req.url)))).text())?.[0] || ''; }
+    catch { /* looked up again the next time */ }
+  }
+  return appFile;
+}
+
+/** The 15-minute job. `short` is only its first half, who is in training and the Discord sheet: see catchUp. */
+async function syncJob(env: Env, short = false): Promise<void> {
+  const store = new Store(env.DB);
+  await ensureSchema(store, env.APP_TZ);
+  await store.setSetting('job_at', new Date().toISOString());
+  if (hasLshPortal(env)) await lshSyncLogged(store, env).catch(() => {}); // who is in training first
+  await pullDiscordSheet(store).then(() => store.setSetting('discord_error', ''), (e) => store.setSetting('discord_error', String(e?.message || e).slice(0, 300)));
+  await changed(store);
+  if (short) return;
+  await syncProfiles(store).then(() => store.setSetting('profile_error', ''), (e) => store.setSetting('profile_error', String(e?.message || e).slice(0, 300)));
+  await syncScreenshots(store).catch(() => {});
+  // The crawlers, each once an hour. This runs every 15 minutes and does one of them, the one that has waited longest,
+  // so that a run stays within the 50 calls to outside services that Cloudflare's free plan allows.
+  const set = await store.getSettings();
+  const jobs: [string, () => Promise<unknown>][] = [['crawl_at', () => runProfileCrawlers(store, env, 0)], ['crawl_at_1', () => runProfileCrawlers(store, env, 1)], ['crawl_at_2', () => runProfileCrawlers(store, env, 2)], ['att_crawl_at', () => runAttendanceCrawlers(store, env)]];
+  const [next] = jobs.map(([key, crawl]) => ({ key, crawl, last: Date.parse(set[key] || '') || 0 })).sort((a, b) => a.last - b.last);
+  if (Date.now() - next.last > 55 * 60_000) { await store.setSetting(next.key, new Date().toISOString()); await next.crawl().catch(() => {}); }
+  await syncAllCalendars(store, env.APP_TZ || 'Asia/Manila');
+  await changed(store);
+}
+
+/**
+ * The job repairs itself: when the Discord sheet has not been read for 20 minutes, the next page that asks starts the
+ * reading, at most once in 5 minutes however many pages are open. True while such a reading has just begun.
+ */
+async function catchUp(env: Env, store: Store, ctx: ExecutionContext, set: Row): Promise<boolean> {
+  const age = (key: string) => (Date.now() - Date.parse(set[key] || '')) / 60_000; // minutes; NaN = never, which is not late
+  if (!(age('discord_last_sync') > 20)) return false;
+  if (age('job_at') < 5) return age('job_at') < 1;
+  // Only one of the pages that ask at the same moment gets to write the new time, and with it the job.
+  const won = await store.db.prepare(`INSERT INTO system_settings (key, value) VALUES ('job_at', ?)
+    ON CONFLICT(key) DO UPDATE SET value = excluded.value WHERE value < ?`).bind(new Date().toISOString(), new Date(Date.now() - 5 * 60_000).toISOString()).run();
+  if (won.meta.changes) ctx.waitUntil(syncJob(env, true));
+  return true;
+}
+
 export default {
   async scheduled(_c: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
-    ctx.waitUntil((async () => {
-      const store = new Store(env.DB);
-      await ensureSchema(store, env.APP_TZ);
-      if (hasLshPortal(env)) await lshSyncLogged(store, env); // who is in training first
-      await pullDiscordSheet(store).then(() => store.setSetting('discord_error', ''), (e) => store.setSetting('discord_error', String(e?.message || e).slice(0, 300)));
-      await syncProfiles(store).then(() => store.setSetting('profile_error', ''), (e) => store.setSetting('profile_error', String(e?.message || e).slice(0, 300)));
-      await syncScreenshots(store).catch(() => {});
-      // The crawlers, each once an hour. This runs every 15 minutes and does one of them, the one that has waited longest,
-      // so that a run stays within the 50 calls to outside services that Cloudflare's free plan allows.
-      const set = await store.getSettings();
-      const jobs: [string, () => Promise<unknown>][] = [['crawl_at', () => runProfileCrawlers(store, env, 0)], ['crawl_at_1', () => runProfileCrawlers(store, env, 1)], ['crawl_at_2', () => runProfileCrawlers(store, env, 2)], ['att_crawl_at', () => runAttendanceCrawlers(store, env)]];
-      const [next] = jobs.map(([key, crawl]) => ({ key, crawl, last: Date.parse(set[key] || '') || 0 })).sort((a, b) => a.last - b.last);
-      if (Date.now() - next.last > 55 * 60_000) { await store.setSetting(next.key, new Date().toISOString()); await next.crawl().catch(() => {}); }
-      await syncAllCalendars(store, env.APP_TZ || 'Asia/Manila');
-    })());
+    ctx.waitUntil(syncJob(env));
   },
-  async fetch(req: Request, env: Env): Promise<Response> {
+  async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(req.url);
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(req);
     try {
       const store = new Store(env.DB);
       await ensureSchema(store, env.APP_TZ);
-      return await api(req, env, store, url.pathname.replace(/\/+$/, ''));
+      const path = url.pathname.replace(/\/+$/, '');
+      const res = await api(req, env, store, path, ctx);
+      if (req.method !== 'GET' && res.ok && !path.startsWith('/api/auth/')) ctx.waitUntil(changed(store));
+      return res;
     } catch (e: any) {
       const status = e instanceof HttpError ? e.status : /constraint/i.test(e?.message || '') ? 400 : 500;
       if (status === 500) console.error(e);

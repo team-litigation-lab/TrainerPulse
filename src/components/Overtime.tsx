@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { BellRing, Check } from 'lucide-react';
 import { http, useStore } from '../store';
 import { Modal } from './ui';
@@ -100,7 +100,7 @@ const LATER = 'tp_ot_later';
  */
 export function OvertimePrompt() {
   const s = useStore();
-  const { db, refresh } = s;
+  const { db } = s;
   const lead = isLead(db) && !!(db as any).signed_in_as;
   const act = useDecide();
   const [open, setOpen] = useState(false);
@@ -117,17 +117,6 @@ export function OvertimePrompt() {
     const id = window.setInterval(show, 2000);
     return () => window.clearInterval(id);
   }, [open, fresh, items.length]);
-  // The data loads when the page opens; for the Lead it loads again every 10 minutes and on coming back to the tab, so
-  // today's log-outs come up today.
-  const loaded = useRef(Date.now());
-  useEffect(() => { loaded.current = Date.now(); }, [db]);
-  useEffect(() => {
-    if (!lead) return;
-    const load = () => { if (document.visibilityState === 'visible' && Date.now() - loaded.current > 5 * 60_000) { loaded.current = Date.now(); refresh(); } };
-    const id = window.setInterval(load, 10 * 60_000);
-    document.addEventListener('visibilitychange', load);
-    return () => { window.clearInterval(id); document.removeEventListener('visibilitychange', load); };
-  }, [lead, refresh]);
   if (!open || !items.length) return null;
   const close = () => { const keys = items.map(key); setLater(keys); sessionStorage.setItem(LATER, JSON.stringify(keys)); setOpen(false); };
   return (

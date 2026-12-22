@@ -7,6 +7,7 @@ import { isLead, OvertimePrompt } from './components/Overtime';
 import { pendingOvertime } from './lib/overtime';
 import { SignOutButton, signOut } from './pages/Auth';
 import { activeTrainers, canOpenWorkspace, missingStamps, workspaceAccess, traineeName, type Row } from './lib/metrics';
+import { useContact } from './lib/fresh';
 import { fmtDate, relTime } from './lib/util';
 import Home from './pages/Home';
 import TraineesHub from './pages/TraineesHub';
@@ -159,6 +160,8 @@ function TopBar({ onMenu }: { onMenu: () => void }) {
   }, []);
   const lastSync = useMemo(() => db.portal_sync_logs.reduce((m, l) => (l.synced_at > m ? l.synced_at : m), ''), [db.portal_sync_logs]);
   const connected = db.settings.portal_connected === '1';
+  const contact = useContact(db);
+  const lost = contact.missed > 1; // one unanswered question can be the computer waking up
   const years = useMemo(() => {
     const ys = new Set<number>([new Date().getFullYear()]);
     db.cohorts.forEach((c) => c.start_date && ys.add(Number(c.start_date.slice(0, 4))));
@@ -191,9 +194,9 @@ function TopBar({ onMenu }: { onMenu: () => void }) {
       <GlobalSearch />
       <span style={{ marginLeft: 'auto' }} />
       <span className="sync-pill" title={`Portal API mode: ${db.settings.portal_api_mode}`}>
-        <span className={`dot ${connected ? 'ok' : 'off'}`} />
+        <span className={`dot ${connected && !lost ? 'ok' : 'off'}`} />
         <a onClick={() => s.navigate('/portal')} style={{ color: 'inherit', cursor: 'pointer' }}>
-          {connected ? 'Portal Connected' : 'Portal Disconnected'} · Last synced {relTime(lastSync)}
+          {lost ? `No Connection · Data from ${relTime(new Date(contact.at).toISOString())}` : `${connected ? 'Portal Connected' : 'Portal Disconnected'} · Last synced ${relTime(lastSync)}`}
         </a>
         <button className="btn btn-sm" onClick={() => s.syncNow()} disabled={s.syncing}>
           <RefreshCw size={12} className={s.syncing ? 'spin' : ''} /> {s.syncing ? 'Syncing…' : 'Sync Portal'}

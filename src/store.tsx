@@ -1,17 +1,23 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { answered, keepSame, takePlace, useFresh, type Answer } from './lib/fresh';
 import type { DB, Filters, Row } from './lib/metrics';
 import { TeamPassword } from './pages/Auth';
 
 class ApiError extends Error {
   constructor(message: string, public status: number, public data: Row = {}) { super(message); }
 }
+let changes = 0; // counts each change sent from this page twice: when it starts and when it ends
 export async function http<T = any>(method: string, url: string, body?: unknown): Promise<T> {
-  const res = await fetch(url, { method, headers: body ? { 'Content-Type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined });
-  const isJson = (res.headers.get('Content-Type') || '').includes('application/json');
-  const data: any = isJson ? await res.json().catch(() => null) : null;
-  if (!res.ok) throw new ApiError(data?.error || `Request failed (${res.status})`, res.status, data || {});
-  if (data === null) throw new ApiError('The server sent something other than data. The TrainerPulse API may not be running.', res.status);
-  return data as T;
+  const change = method === 'GET' ? 0 : 1;
+  changes += change;
+  try {
+    const res = await fetch(url, { method, headers: body ? { 'Content-Type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined });
+    const isJson = (res.headers.get('Content-Type') || '').includes('application/json');
+    const data: any = isJson ? await res.json().catch(() => null) : null;
+    if (!res.ok) throw new ApiError(data?.error || `Request failed (${res.status})`, res.status, data || {});
+    if (data === null) throw new ApiError('The server sent something other than data. The TrainerPulse API may not be running.', res.status);
+    return data as T;
+  } finally { changes += change; }
 }
 
 export type Toast = { id: number; msg: string; kind: 'ok' | 'error' };
@@ -22,7 +28,8 @@ type Store = {
   create: (table: string, row: Row, opts?: { silent?: boolean; toast?: string }) => Promise<Row | null>;
   update: (table: string, id: number, patch: Row, opts?: { silent?: boolean; toast?: string }) => Promise<Row | null>;
   remove: (table: string, id: number, opts?: { toast?: string; confirm?: string }) => Promise<boolean>;
-  refresh: () => Promise<void>;
+  /** Loads everything again. False when that failed, or when a later load took over. */
+  refresh: () => Promise<boolean>;
   toast: (msg: string, kind?: 'ok' | 'error') => void;
   filters: Filters;
   setFilters: (patch: Partial<Filters>) => void;
@@ -56,7 +63,8 @@ export function StoreProvider({ children, toasts }: { children: ReactNode; toast
   // 'signin' when this device has not entered the team password
   const [gate, setGate] = useState('');
   const [toastList, setToasts] = useState<Toast[]>([]);
-  const [filters, setF] = useState<Filters>({ cohortId: 'all', range: 'YTD', year: new Date().getFullYear(), from: '', to: '' });
+  const [place] = useState(takePlace); // set when the page has just moved on to a new version by itself
+  const [filters, setF] = useState<Filters>(place?.filters || { cohortId: 'all', range: 'YTD', year: new Date().getFullYear(), from: '', to: '' });
   const [me, setMeState] = useState<number>(Number(localStorage.getItem('tp_me')) || 0);
   const [theme, setTheme] = useState<'light' | 'dark'>((localStorage.getItem('tp_theme_v2') as any) || 'light'); // white by default
   const [route, setRoute] = useState(readRoute());
@@ -72,20 +80,52 @@ export function StoreProvider({ children, toasts }: { children: ReactNode; toast
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), kind === 'error' ? 6000 : 3200);
   }, []);
 
+  /** True when this device is no longer signed in: the sign-in page takes over. */
+  const signedOut = useCallback((e: any) => {
+    if (e?.status !== 401 || e.data?.code !== 'signin') return false;
+    setGate('signin');
+    setDb(null);
+    return true;
+  }, []);
+  const rev = useRef(''); // which state of the data is on the page
+  const take = useCallback((data: DB) => {
+    const { rev: state, ...rest } = data as any;
+    answered(rest.now);
+    rev.current = state;
+    setDb((old) => keepSame(old, rest));
+  }, []);
+  const latest = useRef(0);
   const refresh = useCallback(async () => {
+    const mine = ++latest.current;
     try {
-      const data = await http<DB>('GET', '/api/bootstrap');
+      let data: DB, before: number, tries = 0;
+      // A change made while the data was on its way may be missing from it: then it loads once more.
+      do { before = changes; data = await http<DB>('GET', '/api/bootstrap'); } while (before !== changes && ++tries < 3);
       if (!Array.isArray(data?.trainers) || !data.settings) throw new Error('The server sent an incomplete workspace.');
-      setDb(data);
+      if (mine !== latest.current) return false;
+      take(data);
       setError('');
       setGate('');
+      return true;
     } catch (e: any) {
-      if (e?.status === 401 && e.data?.code === 'signin') setGate('signin');
+      signedOut(e);
       setError(e.message);
+      return false;
     }
-  }, []);
+  }, [take, signedOut]);
 
   useEffect(() => { refresh(); }, [refresh]);
+  useFresh(!!db, {
+    ask: () => http<Answer>('GET', '/api/fresh').catch((e) => { signedOut(e); throw e; }),
+    load: refresh,
+    rev: () => rev.current,
+    filters,
+  });
+  useEffect(() => {
+    if (!db || !place) return;
+    document.querySelector('.content')?.scrollTo(0, place.y || 0);
+    toast('TrainerPulse was updated');
+  }, [!db]);
   useEffect(() => {
     const on = () => setRoute(readRoute());
     window.addEventListener('hashchange', on);
@@ -101,7 +141,7 @@ export function StoreProvider({ children, toasts }: { children: ReactNode; toast
   const store = useMemo<Store | null>(() => {
     if (!db) return null;
     const fail = (e: any) => {
-      if (e?.status === 401 && e.data?.code === 'signin') { setGate('signin'); setDb(null); return null; }
+      if (signedOut(e)) return null;
       toast(e.message || 'Something went wrong', 'error');
       return null;
     };
@@ -154,7 +194,7 @@ export function StoreProvider({ children, toasts }: { children: ReactNode; toast
         setSyncing(true);
         try {
           const r = await http<{ logs: Row[]; data: DB }>('POST', retryId ? `/api/portal/retry/${retryId}` : '/api/portal/sync', filter || {});
-          setDb(r.data);
+          take(r.data);
           const errors = r.logs.filter((l) => l.status === 'error');
           if (!r.logs.length) toast('Nothing to sync — the matching sync rule is turned off', 'error');
           else if (errors.length) toast(`Sync finished with ${errors.length} error(s): ${errors[0].message}`, 'error');
@@ -179,7 +219,7 @@ export function StoreProvider({ children, toasts }: { children: ReactNode; toast
         setSyncing(false);
       },
     };
-  }, [db, filters, me, theme, route, form, traineeId, planId, syncing, toast, refresh]);
+  }, [db, filters, me, theme, route, form, traineeId, planId, syncing, toast, refresh, take, signedOut]);
 
   if (!store) {
     if (gate === 'signin') return <TeamPassword onDone={refresh} />;
