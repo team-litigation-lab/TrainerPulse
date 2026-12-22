@@ -5,6 +5,7 @@
  * largest picture; Google Docs are exported to PDF first.
  */
 import { accessToken, parseSaKey } from './googleSheet.ts';
+import { isPrivatePaper, testOf, words } from './requirements.ts';
 
 export const driveIdOf = (link: string) => /\/d\/([\w-]{20,})/.exec(link)?.[1] || /[?&]id=([\w-]{20,})/.exec(link)?.[1] || '';
 type Img = { bytes: Uint8Array; type: string };
@@ -115,7 +116,7 @@ export async function traineePhoto(settings: Record<string, string>, fullName: s
       const meta = await (await g(`https://www.googleapis.com/drive/v3/files/${id}?fields=mimeType,size&supportsAllDrives=true`, token)).json<any>();
       const mt = String(meta.mimeType || '');
       if (Number(meta.size || 0) > 15_000_000) continue;
-      if (mt.startsWith('image/')) return { bytes: new Uint8Array(await (await g(`https://www.googleapis.com/drive/v3/files/${id}?alt=media&supportsAllDrives=true`, token)).arrayBuffer()), type: mt }; // a linked photo is used as it is
+      if (/^image\/(png|jpe?g|gif|webp)$/.test(mt)) return { bytes: new Uint8Array(await (await g(`https://www.googleapis.com/drive/v3/files/${id}?alt=media&supportsAllDrives=true`, token)).arrayBuffer()), type: mt }; // a linked photo is used as it is
       const url = mt === 'application/vnd.google-apps.document' ? `https://www.googleapis.com/drive/v3/files/${id}/export?mimeType=application/pdf` : `https://www.googleapis.com/drive/v3/files/${id}?alt=media&supportsAllDrives=true`;
       const bytes = new Uint8Array(await (await g(url, token)).arrayBuffer());
       const img = bytes[0] === 0x25 && bytes[1] === 0x50 ? await photoFromPdf(bytes) : bytes[0] === 0x50 && bytes[1] === 0x4b ? await photoFromDocx(bytes) : null;
@@ -139,4 +140,5 @@ export function imageSize(b: Uint8Array): { w: number; h: number } | null {
   }
   return null;
 }
-const rank = (name: string) => (/resume|résumé|cv\b|curriculum/i.test(name) ? 0 : /photo|picture|pic\b|id\b/i.test(name) ? 1 : 2);
+/** Never an ID or another private paper, nor a picture of a test result: only a resume, then a photo. */
+export const rank = (name: string) => (isPrivatePaper(name) || testOf(name) ? 9 : /\bresume|\bcv\b|curriculum|hoja de vida/i.test(words(name)) ? 0 : /\b(photo|picture|pic|headshot)\b|\b2 ?x ?2\b/i.test(words(name)) ? 1 : 2);

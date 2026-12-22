@@ -13,7 +13,7 @@ export interface Env {
 }
 export type Row = Record<string, any>;
 
-export const SCHEMA_VERSION = '14';
+export const SCHEMA_VERSION = '15';
 export const DDL = `
 CREATE TABLE IF NOT EXISTS trainers (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -307,6 +307,16 @@ CREATE TABLE IF NOT EXISTS trainee_profiles (
   updated_at TEXT,
   UNIQUE (trainee_id)
 );
+CREATE TABLE IF NOT EXISTS trainee_screenshots (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  trainee_id INTEGER NOT NULL REFERENCES trainees(id) ON DELETE CASCADE,
+  file_id TEXT NOT NULL,
+  section TEXT,
+  label TEXT,
+  mime TEXT,
+  modified_at TEXT,
+  UNIQUE (trainee_id, file_id)
+);
 CREATE TABLE IF NOT EXISTS course_scores (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   trainee_id INTEGER NOT NULL REFERENCES trainees(id) ON DELETE CASCADE,
@@ -365,7 +375,7 @@ export const TABLES = [
   'trainee_action_plans', 'action_plan_milestones', 'competency_scores', 'dept_costs', 'feedback_logs',
   'tasks', 'schedule_events', 'personal_goals', 'personal_reminders', 'resources',
   'resource_acknowledgments', 'portal_sync_logs', 'trainee_flags', 'roadmap_entries',
-  'outcome_stats', 'report_items', 'excellence_ratings', 'trainer_coaching', 'attendance_reasons', 'course_scores', 'trainee_profiles',
+  'outcome_stats', 'report_items', 'excellence_ratings', 'trainer_coaching', 'attendance_reasons', 'course_scores', 'trainee_profiles', 'trainee_screenshots',
 ] as const;
 
 // Column whitelist, read from the DDL itself so there is one source of truth.

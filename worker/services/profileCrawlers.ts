@@ -3,7 +3,8 @@
  *  1. Sheet Crawler — the profile sheet opens, every tab reads, headings land in a section, every trainee in
  *     training has a row, and no row is a duplicate or a name TrainerPulse doesn't know.
  *  2. Profile Crawler — every trainee in training has a saved profile, refreshed within the last two hours, and a
- *     Learning Curve the tracker can color; the last sync had no error.
+ *     Learning Curve the tracker can color; the last sync had no error. Their Requirements folders were read, hold a
+ *     test screenshot, and the saved screenshots open.
  *  3. App Crawler — the page and its script are served with the Profiles tab, Learning Curve column and profile
  *     window in them; each trainee's profile and photo can be built (the photo lookup must answer, a photo is optional).
  * Each finding is "fail" (the module is broken for someone) or "warn" (it works, but data is missing or odd).
@@ -11,6 +12,7 @@
 import { isStyle } from '../../src/lib/learningCurve.ts';
 import type { Env, Row, Store } from '../db.ts';
 import { openProfileSheet, PROFILE_SECTIONS, profileFromGrid, sectionOf } from './profileSheet.ts';
+import { photoLinks, screenshotImage, type ScreenshotStatus } from './requirements.ts';
 import { traineePhoto } from './resumePhoto.ts';
 
 export type Finding = { level: 'fail' | 'warn'; text: string };
@@ -97,6 +99,25 @@ export function profileCrawler(store: Store) {
     if (noLc.length && noLc.length < people.length) f.push({ level: 'warn', text: `No Learning Curve yet for: ${noLc.join(', ')}` });
     if (noLc.length && noLc.length === people.length) f.push({ level: 'warn', text: 'No trainee has a Learning Curve yet.' });
     if (odd.length) f.push({ level: 'warn', text: `Learning Curve can't be colored (use a % or High / Average / Low): ${odd.join(', ')}` });
+    tick(); for (const n of (settings.profile_notes || '').split('\n').filter(Boolean)) f.push({ level: 'warn', text: n });
+
+    // The test screenshots in the Requirements folders
+    tick(); if (!settings.req_folder_url) { f.push({ level: 'warn', text: 'No Requirements folder is linked, so profiles have no test screenshots.' }); return; }
+    let r: ScreenshotStatus | null = null; try { r = JSON.parse(settings.req_status || 'null'); } catch { /* not read yet */ }
+    tick(); if (!r) { f.push({ level: 'warn', text: 'The Requirements folders have not been read yet.' }); return; }
+    if (r.error) f.push({ level: 'fail', text: r.error });
+    if (Date.now() - Date.parse(r.at) > 2 * 3600_000) f.push({ level: 'fail', text: `The Requirements folders were last read ${Math.round((Date.now() - Date.parse(r.at)) / 3600_000)} hours ago (they are read every 15 minutes).` });
+    tick(); if (r.no_folder?.length) f.push({ level: 'warn', text: `No trainee folder found for: ${r.no_folder.join(', ')}` });
+    tick(); if (r.no_requirements?.length) f.push({ level: 'warn', text: `No Requirements folder inside the trainee folder of: ${r.no_requirements.join(', ')}` });
+    // other pictures only matter when no test was found: one of them may be the test, under a plain name
+    const plain = (n: string) => (r!.unnamed?.[n] ? ` (${r!.unnamed[n]} picture(s) with a plain name)` : '');
+    tick(); if (r.no_test?.length) f.push({ level: 'warn', text: `No DOPE, VARK or other test screenshot in the Requirements folder of: ${r.no_test.map((n) => n + plain(n)).join(', ')}. A test's file name should say DOPE or VARK.` });
+    const shots = (await store.db.prepare("SELECT s.id, s.label, t.full_name FROM trainee_screenshots s JOIN trainees t ON t.id = s.trainee_id WHERE s.section <> '_resume' ORDER BY s.modified_at DESC LIMIT 12").all<Row>()).results;
+    for (const s of shots) {
+      tick();
+      try { await (await screenshotImage(store, Number(s.id), false)).body?.cancel(); }
+      catch (e: any) { f.push({ level: 'fail', text: `${s.full_name}'s ${s.label} screenshot does not open: ${String(e?.message || e).slice(0, 120)}` }); }
+    }
   });
 }
 
@@ -108,7 +129,7 @@ export function appCrawler(store: Store, env: Env) {
     const js = /src="(\/assets\/[^"]+\.js)"/.exec(html)?.[1];
     tick(); if (!js) { f.push({ level: 'fail', text: "The app page has no script." }); return; }
     const code = await (await env.ASSETS.fetch(new Request(`https://app.local${js}`))).text();
-    for (const [what, needle] of [['Profiles tab', 'Trainee Profiles'], ['Learning Curve column', 'Learning Curve'], ['Trainee Profile button', 'Trainee Profile'], ['Coaching Approach panel', 'Coaching Approach']]) {
+    for (const [what, needle] of [['Profiles tab', 'Trainee Profiles'], ['Learning Curve column', 'Learning Curve'], ['Trainee Profile button', 'Trainee Profile'], ['Coaching Approach panel', 'Coaching Approach'], ['Requirements Folder link', 'Requirements Folder']]) {
       tick(); if (!code.includes(needle)) f.push({ level: 'fail', text: `The ${what} is missing from the app.` });
     }
     const settings = await store.getSettings();
@@ -119,7 +140,7 @@ export function appCrawler(store: Store, env: Env) {
       let secs: Row = {}; try { secs = JSON.parse(String(snaps.get(Number(t.id))?.sections || '{}')); } catch { /* the Profile Crawler reports it */ }
       tick();
       try {
-        const img = await traineePhoto(settings, String(t.full_name), { photo: secs._photo?.[0]?.value || '', resume: secs._resume?.[0]?.value || '' });
+        const img = await traineePhoto(settings, String(t.full_name), await photoLinks(store, Number(t.id), secs));
         if (img) {
           photos++;
           const ok = (img.type === 'image/jpeg' && img.bytes[0] === 0xff && img.bytes[1] === 0xd8) || (img.type === 'image/png' && img.bytes[0] === 0x89) || /^image\//.test(img.type);

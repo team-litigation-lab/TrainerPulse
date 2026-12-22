@@ -1,6 +1,6 @@
 import { lit, type Store, type Row } from '../db.ts';
 import { learningCurveOf } from '../../src/lib/learningCurve.ts';
-import { accessToken, openSheet, parseSaKey } from './googleSheet.ts';
+import { accessToken, openSheet, pacedGet, parseSaKey } from './googleSheet.ts';
 
 /**
  * Trainee profiles from the sheet the Lead links: every tab is read, the rows that name the trainee (first and last
@@ -62,18 +62,20 @@ export function headerLabels(rows: string[][], h: number, nameCol: number): { la
   return { labels, end };
 }
 
-/** The DOPE bird type: the highlighted bird when the sheet marks one, else the highest percentage (no tie). */
-export function birdOf(items: { label: string; value: string }[], marked?: string): string {
-  const birds = items.map((x) => ({ bird: (/\b(eagle|owl|peacock|dove)\b/i.exec(x.label)?.[1] || ''), pct: parseFloat(x.value) })).filter((x) => x.bird);
+/** The DOPE bird type: the bird the sheet highlights, else the highest percentage. A tie of two names both birds. */
+export function birdOf(items: { label: string; value: string }[], marked: string[] = []): string {
+  const scored = items.map((x) => ({ bird: /\b(eagle|owl|peacock|dove)\b/i.exec(x.label)?.[1] || '', pct: parseFloat(x.value) })).filter((x) => x.bird && Number.isFinite(x.pct));
+  const top = Math.max(...scored.map((x) => x.pct));
+  const birds = marked.length ? marked : scored.filter((x) => x.pct === top).map((x) => x.bird);
+  if (!birds.length || birds.length > 2) return '';
   const name = (b: string) => b[0].toUpperCase() + b.slice(1).toLowerCase();
-  if (marked) { const m = birds.find((x) => x.bird.toLowerCase() === marked.toLowerCase()); return `${name(marked)}${m && Number.isFinite(m.pct) ? ` (${m.pct}%)` : ''}`; }
-  const scored = birds.filter((x) => Number.isFinite(x.pct)).sort((a, b) => b.pct - a.pct);
-  if (!scored.length || (scored[1] && scored[1].pct === scored[0].pct)) return '';
-  return `${name(scored[0].bird)} (${scored[0].pct}%)`;
+  const pct = birds.map((b) => scored.find((x) => x.bird.toLowerCase() === b.toLowerCase())?.pct);
+  const show = (n?: number) => (n === undefined ? '' : ` (${n}%)`);
+  return pct.every((n) => n === pct[0]) ? birds.map(name).join(' / ') + show(pct[0]) : birds.map((b, i) => name(b) + show(pct[i])).join(' / ');
 }
 
-/** The profile rows of one trainee out of one tab's cells (marked: the bird the sheet highlights for them, if known). */
-export function profileFromGrid(disp: any[][], tab: string, fullName: string, marked?: string): { section: string; label: string; value: string; tab: string }[] {
+/** The profile rows of one trainee out of one tab's cells (marked: the birds the sheet highlights for them, if known). */
+export function profileFromGrid(disp: any[][], tab: string, fullName: string, marked?: string[]): { section: string; label: string; value: string; tab: string }[] {
   const parts = fold(fullName).split(/[^a-z]+/).filter(Boolean);
   const first = parts[0], last = parts[parts.length - 1];
   if (!first) return [];
@@ -137,13 +139,14 @@ export function htmlGrid(html: string): { text: string[][]; bg: string[][] } {
   return { text, bg };
 }
 
-const greenish = (hex: string) => {
+/** How green a color is: 255 for pure green, 0 for white and gray, below 0 for red or yellow. */
+const greenness = (hex: string) => {
   const h = hex.replace('#', ''); const f = h.length === 3 ? h.split('').map((x) => x + x).join('') : h;
   const [r, g, b] = [0, 2, 4].map((k) => parseInt(f.slice(k, k + 2), 16));
-  return g >= 170 && r <= 160 && b <= 160;
+  return f.length === 6 ? g - Math.max(r, b) : 0;
 };
-/** Who the sheet highlights as which bird: the green cell under Eagle / Owl / Peacock / Dove on each person's row. */
-export function markedBirds(html: string): (fullName: string) => string | undefined {
+/** Who the sheet highlights as which bird: the greenest cell(s) under Eagle / Owl / Peacock / Dove on each person's row. */
+export function markedBirds(html: string): (fullName: string) => string[] | undefined {
   const { text, bg } = htmlGrid(html);
   let cols: [number, string][] = [];
   for (const r of text) { const c = r.map((x, j) => [j, x] as [number, string]).filter(([, x]) => BIRD.test(x || '')); if (c.length >= 3) { cols = c; break; } }
@@ -152,15 +155,16 @@ export function markedBirds(html: string): (fullName: string) => string | undefi
     const first = parts[0], last = parts[parts.length - 1];
     const i = text.findIndex((r) => { const t = fold((r || []).join(' ')); return t.includes(first) && t.includes(last); });
     if (i < 0) return undefined;
-    const hits = cols.filter(([j]) => greenish(bg[i]?.[j] || ''));
-    return hits.length === 1 ? hits[0][1] : undefined;
+    const green = cols.map(([j]) => greenness(bg[i]?.[j] || ''));
+    const top = Math.max(...green);
+    const hits = top >= 15 ? cols.filter((_, k) => green[k] > top * 0.6) : [];
+    return hits.length < cols.length ? hits.map(([, bird]) => bird) : []; // a row that is green all over marks nobody
   };
 }
-async function birdMarks(settings: Record<string, string>, gid: number): Promise<((n: string) => string | undefined) | undefined> {
+async function birdMarks(settings: Record<string, string>, gid: number): Promise<((n: string) => string[] | undefined) | undefined> {
   try {
-    const id = sheetIdOf(settings.profile_sheet_url || '');
-    const headers: Record<string, string> = settings.google_sa_key ? { Authorization: `Bearer ${await accessToken(parseSaKey(settings.google_sa_key))}` } : {};
-    const res = await fetch(`https://docs.google.com/spreadsheets/d/${id}/htmlview/sheet?headers=false&gid=${gid}`, { headers, redirect: 'follow' });
+    const token = settings.google_sa_key ? await accessToken(parseSaKey(settings.google_sa_key)) : '';
+    const res = await pacedGet(`https://docs.google.com/spreadsheets/d/${sheetIdOf(settings.profile_sheet_url || '')}/htmlview/sheet?headers=false&gid=${gid}`, token);
     if (!res.ok) return undefined;
     const html = await res.text();
     return htmlGrid(html).text.some((r) => r.filter((x) => BIRD.test(x || '')).length >= 3) ? markedBirds(html) : undefined;
@@ -173,7 +177,7 @@ export async function openProfileSheet(settings: Record<string, string>) {
   catch (e: any) {
     let robot = '';
     try { robot = settings.google_sa_key ? parseSaKey(settings.google_sa_key).client_email : ''; } catch { /* no key */ }
-    throw new Error(`TrainerPulse can't open the profile sheet. In Google Sheets click Share, then ${robot ? `add ${robot} as a Viewer, or ` : ''}set General access to "Anyone with the link" (Viewer).${/quota|rate|5\d\d/i.test(String(e?.message)) ? ` (${e.message})` : ''}`);
+    throw new Error(`TrainerPulse can't open the profile sheet. ${robot ? `In Google Sheets click Share and add ${robot} as a Viewer.` : 'Save the robot account key first (Attendance → How To Connect), then share the sheet with it as a Viewer.'}${/quota|rate|limit|429|5\d\d/i.test(String(e?.message)) ? ` (${e.message})` : ''}`);
   }
 }
 
@@ -193,7 +197,7 @@ export async function syncProfiles(store: Store, only?: number): Promise<Row> {
   // Trainees no longer in training (deployed, dropped, resigned…) lose their saved profile, even if the sheet can't be read.
   await store.db.prepare(`DELETE FROM trainee_profiles WHERE trainee_id NOT IN (SELECT id FROM trainees WHERE ${ACTIVE})`).run();
   const { tabs, read } = await openProfileSheet(settings);
-  const grids: { title: string; disp: any[][]; marks?: (n: string) => string | undefined }[] = [];
+  const grids: { title: string; disp: any[][]; marks?: (n: string) => string[] | undefined; unread?: boolean }[] = [];
   const errors: string[] = [], notes: string[] = [];
   for (const tab of tabs.slice(0, 25)) {
     try {
@@ -201,18 +205,27 @@ export async function syncProfiles(store: Store, only?: number): Promise<Row> {
       // A DOPE tab marks each person's bird by color, which only the sheet's web view shows.
       const birds = disp.slice(0, 8).some((r: any[]) => (r || []).filter((x) => BIRD.test(String(x ?? '').trim())).length >= 3);
       const marks = birds ? await birdMarks(settings, tab.gid) : undefined;
-      if (birds && !marks) notes.push(`${tab.title}: the bird highlights could not be read; the highest percentage is used.`);
-      grids.push({ title: tab.title, disp, marks });
+      if (birds && !marks) notes.push(`Tab "${tab.title}": the green bird highlights could not be read at the last sync, so the bird types saved before were kept.`);
+      grids.push({ title: tab.title, disp, marks, unread: birds && !marks });
     }
     catch (e: any) { errors.push(`${tab.title}: ${String(e?.message || e).slice(0, 120)}`); }
   }
   const all = (await store.db.prepare(`SELECT id, full_name, ${ACTIVE} AS active FROM trainees`).all<Row>()).results;
   const trainees = all.filter((t) => t.active && (only === undefined || t.id === only));
+  const before = new Map(grids.some((g) => g.unread) ? (await store.db.prepare('SELECT trainee_id, sections FROM trainee_profiles').all<Row>()).results.map((r) => [Number(r.trainee_id), String(r.sections || '{}')]) : []);
+  /** One tab's items for a trainee; when its highlights could not be read, with the bird type saved last time. */
+  const itemsOf = (g: (typeof grids)[number], t: Row): Item[] => {
+    const items = profileFromGrid(g.disp, g.title, String(t.full_name), g.marks?.(String(t.full_name)));
+    if (!g.unread || !items.length) return items;
+    let old: Item | undefined;
+    try { old = JSON.parse(before.get(Number(t.id)) || '{}').Personality?.find((x: Item) => x.label === 'DOPE Bird Type' && x.tab === g.title); } catch { /* none saved */ }
+    return old ? [{ ...old, section: 'Personality' }, ...items.filter((x) => x.label !== 'DOPE Bird Type')] : items;
+  };
   const now = new Date().toISOString();
   const out: Record<number, Record<string, Row[]>> = {};
   const rows: string[] = [], gone: number[] = [];
   for (const t of trainees) {
-    const sections = group(grids.flatMap((g) => profileFromGrid(g.disp, g.title, String(t.full_name), g.marks?.(String(t.full_name)))));
+    const sections = group(grids.flatMap((g) => itemsOf(g, t)));
     out[t.id] = sections;
     if (Object.keys(sections).length) rows.push(`(${[t.id, learningCurveOf(sections), JSON.stringify(sections), now].map(lit).join(',')})`);
     else gone.push(t.id);
@@ -223,7 +236,7 @@ export async function syncProfiles(store: Store, only?: number): Promise<Row> {
   // a trainee no longer in the sheet loses the old snapshot
   if (gone.length && !errors.length) stmts.push(store.db.prepare(`DELETE FROM trainee_profiles WHERE trainee_id IN (${gone.join(',')})`));
   if (stmts.length) await store.batch(stmts);
-  await store.setSetting('profile_synced_at', now);
+  await store.batch([store.settingStmt('profile_synced_at', now), store.settingStmt('profile_notes', notes.join('\n'))]);
   return { linked: true, saved: rows.length, tabs: tabs.length, errors, notes, out, read_at: now };
 }
 

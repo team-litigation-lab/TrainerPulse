@@ -31,7 +31,12 @@ export function parseSaKey(raw: string): Sa {
 const b64url = (b: ArrayBuffer | string) =>
   btoa(typeof b === 'string' ? b : String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
+const signedIn = new Map<string, { token: string; until: number }>();
+/** The robot account's Google sign-in, reused for 45 minutes (a page of screenshots asks for it many times at once). */
 export async function accessToken(sa: Sa): Promise<string> {
+  const who = `${sa.client_email}|${sa.private_key.slice(-90)}`;
+  const kept = signedIn.get(who);
+  if (kept && kept.until > Date.now()) return kept.token;
   const now = Math.floor(Date.now() / 1000);
   const unsigned = `${b64url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }))}.${b64url(JSON.stringify({
     iss: sa.client_email, scope: 'https://www.googleapis.com/auth/spreadsheets.readonly https://www.googleapis.com/auth/drive.readonly', aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3000,
@@ -46,6 +51,7 @@ export async function accessToken(sa: Sa): Promise<string> {
   });
   const out: any = await res.json().catch(() => ({}));
   if (!res.ok || !out.access_token) throw new Error(`Google refused the service account sign-in: ${out.error_description || out.error || res.status}`);
+  signedIn.set(who, { token: out.access_token, until: Date.now() + 45 * 60_000 });
   return out.access_token;
 }
 
@@ -71,20 +77,25 @@ async function exportTabs(id: string, token: string): Promise<Tab[]> {
   return tabsFromHtml(await res.text());
 }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-let lastExport = 0;
-/** One tab as CSV. Google throttles quick downloads (429), so calls are spaced out and retried with a pause. */
-async function exportCsv(id: string, gid: number, token: string): Promise<Grid> {
+let nextDownload = 0;
+/** A download from a sheet. Google throttles quick ones (429), so they are spaced out and retried with a pause. */
+export async function pacedGet(url: string, token = ''): Promise<Response> {
   for (let attempt = 0; ; attempt++) {
-    const wait = lastExport + 1200 - Date.now();
-    if (wait > 0) await sleep(wait);
-    lastExport = Date.now();
-    const res = await fetch(`https://docs.google.com/spreadsheets/d/${id}/export?format=csv&gid=${gid}`, { headers: { Authorization: `Bearer ${token}` }, redirect: 'follow' });
-    const type = res.headers.get('content-type') || '';
-    if (res.ok && /csv/.test(type)) { const t = parseCsv(await res.text()); return { vals: t, disp: t }; }
-    if ((res.status === 429 || res.status >= 500) && attempt < 3) { await sleep(3000 * (attempt + 1)); continue; }
-    if (res.status === 401 || res.status === 403 || res.status === 404) throw new Error(`${NOT_SHARED} (Google answered ${res.status}.)`);
-    throw new Error(res.status === 429 ? 'Google is limiting how fast the sheet can be read (429). It will be tried again in 15 minutes.' : `Google answered ${res.status}${/html/.test(type) ? ' with a web page instead of the tab' : ''}.`);
+    const at = Math.max(Date.now(), nextDownload);
+    nextDownload = at + 1200;
+    if (at > Date.now()) await sleep(at - Date.now());
+    const res = await fetch(url, { headers: token ? { Authorization: `Bearer ${token}` } : {}, redirect: 'follow' });
+    if ((res.status !== 429 && res.status < 500) || attempt >= 3) return res;
+    await sleep(3000 * (attempt + 1));
   }
+}
+/** One tab as CSV. */
+async function exportCsv(id: string, gid: number, token: string): Promise<Grid> {
+  const res = await pacedGet(`https://docs.google.com/spreadsheets/d/${id}/export?format=csv&gid=${gid}`, token);
+  const type = res.headers.get('content-type') || '';
+  if (res.ok && /csv/.test(type)) { const t = parseCsv(await res.text()); return { vals: t, disp: t }; }
+  if (res.status === 401 || res.status === 403 || res.status === 404) throw new Error(`${NOT_SHARED} (Google answered ${res.status}.)`);
+  throw new Error(res.status === 429 ? 'Google is limiting how fast the sheet can be read (429). It will be tried again in 15 minutes.' : `Google answered ${res.status}${/html/.test(type) ? ' with a web page instead of the tab' : ''}.`);
 }
 
 /** Minutes east of UTC for a time zone at a moment. */

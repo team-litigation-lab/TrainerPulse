@@ -17,10 +17,52 @@ export const PROFILE_SECTIONS: [string, typeof Brain, string][] = [
   ['Needs Improvement', ListChecks, 'warn'],
 ];
 
-type Profile = { linked: boolean; found: boolean; sections: Record<string, { label: string; value: string; tab: string }[]>; errors?: string[]; read_at?: string };
+type Item = { label: string; value: string; tab: string };
+type Profile = { linked: boolean; found: boolean; sections: Record<string, Item[]>; errors?: string[]; read_at?: string };
+
+/** A section's values. Several under one heading (the four birds, the VARK scores) share one line. */
+function Items({ items }: { items: Item[] }) {
+  const cut = (label: string) => { const p = label.split(' · '); return { group: p.slice(0, -1).join(' · '), name: p[p.length - 1] }; };
+  const groups: { group: string; items: Item[] }[] = [];
+  for (const it of items) {
+    const { group } = cut(it.label), last = groups[groups.length - 1];
+    if (group && last?.group === group) last.items.push(it); else groups.push({ group, items: [it] });
+  }
+  return (
+    <dl>{groups.map((g, i) => g.items.length >= 3 && g.items.every((it) => it.value.length <= 12)
+      ? <div key={i}><dt>{g.group}</dt><dd className="mini-vals">{g.items.map((it, k) => <span key={k}>{cut(it.label).name} <b>{it.value.replace(/\.0+%$/, '%')}</b></span>)}</dd></div>
+      : g.items.map((it, k) => <div key={`${i}-${k}`}><dt title={it.label}>{cut(it.label).name}</dt><dd>{it.value}</dd></div>))}</dl>
+  );
+}
+
+/** Test screenshots from the trainee's Requirements folder, in place; a click shows one in full. */
+function Shots({ shots, who }: { shots: Row[]; who: string }) {
+  const [open, setOpen] = useState<Row | null>(null);
+  const [bad, setBad] = useState<number[]>([]);
+  const src = (x: Row, full = false) => `/api/profiles/screenshots/${x.id}?${full ? 'full=1&' : ''}v=${encodeURIComponent(x.modified_at || '')}`;
+  useEffect(() => {
+    if (!open) return;
+    // Escape closes the picture only, not a window under it
+    const on = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopImmediatePropagation(); setOpen(null); } };
+    window.addEventListener('keydown', on, true);
+    return () => window.removeEventListener('keydown', on, true);
+  }, [open]);
+  if (!shots.length) return null;
+  return (
+    <div className="shots">
+      {shots.map((x) => (
+        <button key={x.id} type="button" className="shot" disabled={bad.includes(x.id)} onClick={() => setOpen(x)} title="Show in full">
+          {bad.includes(x.id) ? <span className="muted">Google Drive can't show this picture right now.</span> : <img src={src(x)} alt={`${x.label}: ${who}`} loading="lazy" onError={() => setBad((b) => [...b, x.id])} />}
+          <span>{x.label}</span>
+        </button>
+      ))}
+      {open && <Modal wide title={`${open.label} — ${who}`} onClose={() => setOpen(null)}><div className="modal-body"><img className="shot-full" src={src(open, true)} alt={`${open.label}: ${who}`} /></div></Modal>}
+    </div>
+  );
+}
 
 /** Coaching Approach, the six sections and other details. filledOnly leaves out sections with nothing in them. */
-export function ProfileBody({ trainee, sections, filledOnly = false }: { trainee: Row; sections: Profile['sections']; filledOnly?: boolean }) {
+export function ProfileBody({ trainee, sections, shots = [], filledOnly = false }: { trainee: Row; sections: Profile['sections']; shots?: Row[]; filledOnly?: boolean }) {
   const lc = learningCurveOf(sections);
   const own = sections['Coaching Approach'] || [];
   const other = sections['Other Details'] || [];
@@ -36,14 +78,13 @@ export function ProfileBody({ trainee, sections, filledOnly = false }: { trainee
         </section>
       )}
       <div className="profile-grid">
-        {PROFILE_SECTIONS.filter(([name]) => !filledOnly || sections[name]?.length).map(([name, Icon, tone]) => {
-          const items = sections[name] || [];
+        {PROFILE_SECTIONS.filter(([name]) => !filledOnly || sections[name]?.length || shots.some((x) => x.section === name)).map(([name, Icon, tone]) => {
+          const items = sections[name] || [], pics = shots.filter((x) => x.section === name);
           return (
             <section key={name} className={`profile-sec tone-${tone}`}>
               <h3><Icon size={16} /> {name}</h3>
-              {items.length ? (
-                <dl>{items.map((it, i) => <div key={i}><dt>{it.label}</dt><dd>{it.value}</dd></div>)}</dl>
-              ) : <p className="muted small">Nothing in the sheet yet.</p>}
+              {items.length ? <Items items={items} /> : !pics.length && <p className="muted small">Nothing in the sheet yet.</p>}
+              <Shots shots={pics} who={trainee.full_name} />
             </section>
           );
         })}
@@ -51,14 +92,14 @@ export function ProfileBody({ trainee, sections, filledOnly = false }: { trainee
       {other.length > 0 && (
         <section className="profile-sec mt">
           <h3>Other Details</h3>
-          <dl>{other.map((it, i) => <div key={i}><dt>{it.label}</dt><dd>{it.value}</dd></div>)}</dl>
+          <Items items={other} />
         </section>
       )}
     </>
   );
 }
 
-/** One trainee's profile, read live from the sheet the Lead linked, in six sections. */
+/** One trainee's profile, read live from the sheet and the Requirements folder the Lead linked, in six sections. */
 export function TraineeProfile({ trainee, onClose }: { trainee: Row; onClose: () => void }) {
   const st = useStore();
   const { db } = st;
@@ -80,6 +121,7 @@ export function TraineeProfile({ trainee, onClose }: { trainee: Row; onClose: ()
       .finally(() => setReading(false));
   }, [trainee.id, n]);
   const url = db.settings.profile_sheet_url;
+  const shots = ((db as any).trainee_screenshots || []).filter((x: Row) => x.trainee_id === trainee.id && x.section !== '_resume');
   const resume = p?.sections._resume?.[0]?.value || '';
   const [photo, setPhoto] = useState(true);
   const lc = p ? learningCurveOf(p.sections) : '';
@@ -100,11 +142,11 @@ export function TraineeProfile({ trainee, onClose }: { trainee: Row; onClose: ()
         </div>
         {err ? <div className="notice bad">Couldn't read the profile sheet: {err}</div>
           : !p ? <p className="muted">Reading the profile sheet…</p>
-          : !p.linked ? <div className="notice">No profile sheet is linked yet. Matt (the Lead) links it under <b>Trainees → Profiles</b>.</div>
+          : !p.linked && !shots.length ? <div className="notice">No profile sheet is linked yet. Matt (the Lead) links it under <b>Trainees → Profiles</b>.</div>
           : (
             <>
-              {!p.found && <div className="notice warn mb">The sheet has no row with {trainee.full_name}'s first and last name yet.</div>}
-              <ProfileBody trainee={trainee} sections={p.sections} />
+              {p.linked && !p.found && <div className="notice warn mb">The sheet has no row with {trainee.full_name}'s first and last name yet.</div>}
+              <ProfileBody trainee={trainee} sections={p.sections} shots={shots} />
               {!!p.errors?.length && <p className="small muted">Tabs that couldn't be read: {p.errors.join(' · ')}</p>}
             </>
           )}
