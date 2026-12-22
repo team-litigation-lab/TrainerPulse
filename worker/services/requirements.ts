@@ -1,11 +1,11 @@
 /**
- * Test screenshots (DOPE, VARK…) from each trainee's Requirements folder in Google Drive, read-only with the robot
- * account: the linked folder → … → "LSH Trainee folder – B112526 First Last" → Requirements.
+ * Pictures from each trainee's Requirements folder in Google Drive (DOPE, VARK, PC Specs, HS Running, MS License),
+ * read-only with the robot account: the linked folder → … → "LSH Trainee folder – B112526 First Last" → Requirements.
  *
- * Only test results are taken: by the file's name or, for a picture with a plain name ("Screenshot 12.png"), by the
- * words Google itself reads in the picture. IDs, clearances, contracts and other papers in the folder are never saved,
- * listed or served, and the folders of people who are not in training are never opened. Trainees upload these files
- * themselves, so a file only ever leaves this Worker as a plain picture.
+ * Only those and other test results are taken: by the file's name or, for a test with a plain name ("Screenshot 12.png"),
+ * by the words Google itself reads in the picture. IDs, clearances, contracts and other papers in the folder are never
+ * saved, listed or served, and the folders of people who are not in training are never opened. Trainees upload these
+ * files themselves, so a file only ever leaves this Worker as a plain picture.
  */
 import { HttpError, lit, type Row, type Store } from '../db.ts';
 import { accessToken, parseSaKey } from './googleSheet.ts';
@@ -23,21 +23,28 @@ export const words = (name: string) => name.normalize('NFD').replace(/[\u0300-\u
 
 /** IDs, clearances, health, money and contract papers, in English or Spanish: never shown, whatever else the name says. */
 const PRIVATE = /\bids?\b|identification|identidad|\bdni\b|cedula|passport|pasaporte|licen[cs]|clearance|antecedentes|\bnbi\b|police|barangay|\bbrgy\b|\bsss\b|\btin\b|\bbir\b|\brtn\b|phil ?health|pag ?ibig|\bhdmf\b|\bumid\b|\bprc\b|\bvoter|birth|nacimiento|marriage|\bpsa\b|\bnso\b|diploma|transcript|\btor\b|certificate|contract|contrato|agreement|\bnda\b|\boffer\b|\bbank|account|pay ?(slip|roll)|medical|\bdrug|x ?ray|\bneuro|psychiatr|fit to work|health|vaccin|signature|utility|\bbills?\b|address/i;
-export const isPrivatePaper = (name: string) => PRIVATE.test(words(name));
+/** "MS License" is the trainee's Microsoft license, not an ID. */
+const MS_LICENSE = /\b(?:ms|microsoft|windows|office|outlook|[mo] ?365)(?: (?:ms|office|365|20\d\d|1[01]|home|pro|professional|business|basic|standard|student|apps?|word|excel|outlook|teams|windows|product))* licen[cs]es?\b/i;
+export const isPrivatePaper = (name: string) => PRIVATE.test(words(name).replace(MS_LICENSE, ' '));
 
 type Test = { section: string; label: string };
 const DOPE: Test = { section: 'Personality', label: 'DOPE Personality Test' };
 const VARK: Test = { section: 'Learning Curve Results', label: 'VARK Learning Style Test' };
 const BOTH: Test = { section: 'Personality', label: 'DOPE and VARK Tests' };
-/** Which test a file name says it is, if any. */
+const SETUP = 'PC Specs and Setup';
+/** Which test or setup picture a file name says it is, if any. */
 export function testOf(name: string): Test | null {
+  if (isPrivatePaper(name)) return null;
   const w = words(name);
-  if (PRIVATE.test(w)) return null;
   const dope = /\bdope|\bbird (type|test|personality|result)|\b(eagle|owl|peacock|dove)\b/i.test(w), vark = /\bvark|learning (style|type)/i.test(w);
   if (dope || vark) return dope && vark ? BOTH : dope ? DOPE : VARK;
   if (/personalit|\bmbti\b|\bdisc\b|enneagram|temperament/i.test(w)) return { section: 'Personality', label: 'Personality Test' };
   if (/\btyping|\bwpm\b/i.test(w)) return { section: 'Competencies', label: 'Typing Test' };
   if (/\b(skills?|english|grammar|aptitude|cognitive|logic|logical|excel|computer) (test|exam|assessment|result|score)/i.test(w)) return { section: 'Competencies', label: 'Skills Test' };
+  if (/\bspecs?\b|\bspecifications?\b|\b(pc|laptop|computer|desktop|system|device) info(rmation)?\b|\bdxdiag\b/i.test(w)) return { section: SETUP, label: 'PC Specs' };
+  if (/\bspeed ?test|\binternet speed/i.test(w)) return { section: SETUP, label: 'Internet Speed Test' };
+  if (/\bhub ?staff\b|\bhs (running|tracker|timer|app)\b|^hs( \d+)? (png|jpe?g|webp|heic|pdf)$/i.test(w)) return { section: SETUP, label: 'HS Running' };
+  if (MS_LICENSE.test(w)) return { section: SETUP, label: 'MS License' };
   return null;
 }
 const isResume = (name: string) => /\bresume|\bcv\b|curriculum|hoja de vida/i.test(words(name)) && !isPrivatePaper(name);
@@ -90,9 +97,9 @@ function isFor(folder: string, fullName: string): boolean {
 const PICTURE = /^image\/(?!svg)/;
 const PAPER = /^application\/pdf$|google-apps\.document$|wordprocessingml\.document$|^application\/msword$/;
 
-export type ScreenshotStatus = { at: string; folder?: string; error?: string; people?: number; pictures?: number; no_folder?: string[]; no_requirements?: string[]; no_test?: string[]; unnamed?: Record<string, number> };
+export type ScreenshotStatus = { at: string; folder?: string; error?: string; people?: number; shown?: number; pictures?: number; no_folder?: string[]; no_requirements?: string[]; missing?: Record<string, string[]>; unnamed?: Record<string, number> };
 
-/** Finds each trainee-in-training's test screenshots and saves which files they are (not the pictures themselves). */
+/** Finds each trainee-in-training's test and setup pictures and saves which files they are (not the pictures themselves). */
 export async function syncScreenshots(store: Store): Promise<ScreenshotStatus> {
   const settings = await store.getSettings();
   // A trainee who leaves training loses them, even when Drive can't be read.
@@ -139,7 +146,7 @@ export async function syncScreenshots(store: Store): Promise<ScreenshotStatus> {
       else found.push({ ...f, who: at.who, full: f.name });
     }
     for (const f of await inside(d, [...deeper.keys()])) { const at = deeper.get(parentOf(f, deeper)); if (at && f.mimeType !== FOLDER) found.push({ ...f, who: at.who, full: `${at.name} ${f.name}` }); }
-    // 3. Which of the files are test results.
+    // 3. Which of the files are test results or setup pictures.
     const keep: { who: number; file: File; test: Test }[] = [];
     const plain: typeof found = [];
     for (const f of found) {
@@ -165,18 +172,25 @@ export async function syncScreenshots(store: Store): Promise<ScreenshotStatus> {
         else { const n = String(people.find((t) => Number(t.id) === f.who)?.full_name || ''); unnamed[n] = (unnamed[n] || 0) + 1; }
       }
     }
-    // 4. Save them: at most eight per trainee, the newest first.
+    // 4. Save them: at most twelve per trainee, the newest first.
     const count = new Map<number, number>();
-    const rows = keep.sort((a, b) => String(b.file.modifiedTime).localeCompare(String(a.file.modifiedTime))).filter((k) => { const n = (count.get(k.who) || 0) + 1; count.set(k.who, n); return n <= 8; });
+    const rows = keep.sort((a, b) => String(b.file.modifiedTime).localeCompare(String(a.file.modifiedTime))).filter((k) => { const n = (count.get(k.who) || 0) + 1; count.set(k.who, n); return n <= 12; });
     const stmts: D1PreparedStatement[] = [store.db.prepare(rows.length ? `DELETE FROM trainee_screenshots WHERE trainee_id || ':' || file_id NOT IN (${rows.map((k) => lit(`${k.who}:${k.file.id}`)).join(',')})` : 'DELETE FROM trainee_screenshots')];
     if (rows.length) stmts.push(store.db.prepare(`INSERT INTO trainee_screenshots (trainee_id, file_id, section, label, mime, modified_at) VALUES ${rows.map((k) => `(${[k.who, k.file.id, k.test.section, k.test.label, k.file.mimeType, k.file.modifiedTime || ''].map(lit).join(',')})`).join(',')}
       ON CONFLICT(trainee_id, file_id) DO UPDATE SET section = excluded.section, label = excluded.label, mime = excluded.mime, modified_at = excluded.modified_at`));
     await store.batch(stmts);
     const names = (keepIf: (id: number) => boolean) => people.filter((t) => keepIf(Number(t.id))).map((t) => String(t.full_name));
-    const hasFolder = new Set(ownerOf.values()), hasReq = new Set([...reqs.values()].map((x) => x.who)), hasTest = new Set(rows.filter((k) => k.test.section !== '_resume').map((k) => k.who));
+    const hasFolder = new Set(ownerOf.values()), hasReq = new Set([...reqs.values()].map((x) => x.who)), pictures = rows.filter((k) => k.test.section !== '_resume');
+    // the pictures every trainee should have
+    const missing: Record<string, string[]> = {};
+    for (const t of people.filter((x) => hasReq.has(Number(x.id)))) {
+      const mine = pictures.filter((k) => k.who === Number(t.id)).map((k) => k.test.label).join(' ');
+      const not = ['DOPE', 'VARK', 'PC Specs'].filter((x) => !mine.includes(x));
+      if (not.length) missing[String(t.full_name)] = not;
+    }
     return done({
-      folder: top.name, people: people.length, pictures: rows.filter((k) => k.test.section !== '_resume').length,
-      no_folder: names((id) => !hasFolder.has(id)), no_requirements: names((id) => hasFolder.has(id) && !hasReq.has(id)), no_test: names((id) => hasReq.has(id) && !hasTest.has(id)), unnamed,
+      folder: top.name, people: people.length, shown: new Set(pictures.map((k) => k.who)).size, pictures: pictures.length,
+      no_folder: names((id) => !hasFolder.has(id)), no_requirements: names((id) => hasFolder.has(id) && !hasReq.has(id)), missing, unnamed,
     });
   } catch (e: any) { return done({ error: `The Requirements folders could not be read: ${String(e?.message || e).slice(0, 200)}` }); }
 }

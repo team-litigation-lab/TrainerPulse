@@ -248,7 +248,7 @@ async function api(req: Request, env: Env, store: Store, path: string): Promise<
   if (path === '/api/profiles/sync' && m === 'POST') {
     try { const r = await syncProfiles(store); return json({ saved: r.saved, tabs: r.tabs, errors: r.errors, notes: r.notes }); } catch (e: any) { throw new HttpError(400, e.message); }
   }
-  // The folder whose trainee folders hold the Requirements (test screenshots); the Lead links it, like the profile sheet.
+  // The folder whose trainee folders hold the Requirements (DOPE, VARK, PC Specs…); the Lead links it, like the profile sheet.
   if (path === '/api/profiles/folder' && m === 'POST') {
     const b = await body(req);
     if (!isLead) await verifyLeadPin(req, store, b.pin);
@@ -384,11 +384,12 @@ export default {
       await pullDiscordSheet(store).then(() => store.setSetting('discord_error', ''), (e) => store.setSetting('discord_error', String(e?.message || e).slice(0, 300)));
       await syncProfiles(store).then(() => store.setSetting('profile_error', ''), (e) => store.setSetting('profile_error', String(e?.message || e).slice(0, 300)));
       await syncScreenshots(store).catch(() => {});
-      // the module's crawlers, once an hour (the cron runs every 15 minutes)
-      const last = Date.parse((await store.getSettings()).crawl_at || '') || 0;
-      if (Date.now() - last > 55 * 60_000) { await store.setSetting('crawl_at', new Date().toISOString()); await runProfileCrawlers(store, env).catch(() => {}); }
-      const lastAtt = Date.parse((await store.getSettings()).att_crawl_at || '') || 0;
-      if (Date.now() - lastAtt > 55 * 60_000) { await store.setSetting('att_crawl_at', new Date().toISOString()); await runAttendanceCrawlers(store, env).catch(() => {}); }
+      // The crawlers, each once an hour. This runs every 15 minutes and does one of them, the one that has waited longest,
+      // so that a run stays within the 50 calls to outside services that Cloudflare's free plan allows.
+      const set = await store.getSettings();
+      const jobs: [string, () => Promise<unknown>][] = [['crawl_at', () => runProfileCrawlers(store, env, 0)], ['crawl_at_1', () => runProfileCrawlers(store, env, 1)], ['crawl_at_2', () => runProfileCrawlers(store, env, 2)], ['att_crawl_at', () => runAttendanceCrawlers(store, env)]];
+      const [next] = jobs.map(([key, crawl]) => ({ key, crawl, last: Date.parse(set[key] || '') || 0 })).sort((a, b) => a.last - b.last);
+      if (Date.now() - next.last > 55 * 60_000) { await store.setSetting(next.key, new Date().toISOString()); await next.crawl().catch(() => {}); }
       await syncAllCalendars(store, env.APP_TZ || 'Asia/Manila');
     })());
   },

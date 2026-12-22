@@ -3,8 +3,8 @@
  *  1. Sheet Crawler — the profile sheet opens, every tab reads, headings land in a section, every trainee in
  *     training has a row, and no row is a duplicate or a name TrainerPulse doesn't know.
  *  2. Profile Crawler — every trainee in training has a saved profile, refreshed within the last two hours, and a
- *     Learning Curve the tracker can color; the last sync had no error. Their Requirements folders were read, hold a
- *     test screenshot, and the saved screenshots open.
+ *     Learning Curve the tracker can color; the last sync had no error. Their Requirements folders were read and hold
+ *     DOPE, VARK and PC Specs pictures, and the saved pictures open (a few each hour, taking turns).
  *  3. App Crawler — the page and its script are served with the Profiles tab, Learning Curve column and profile
  *     window in them; each trainee's profile and photo can be built (the photo lookup must answer, a photo is optional).
  * Each finding is "fail" (the module is broken for someone) or "warn" (it works, but data is missing or odd).
@@ -101,22 +101,24 @@ export function profileCrawler(store: Store) {
     if (odd.length) f.push({ level: 'warn', text: `Learning Curve can't be colored (use a % or High / Average / Low): ${odd.join(', ')}` });
     tick(); for (const n of (settings.profile_notes || '').split('\n').filter(Boolean)) f.push({ level: 'warn', text: n });
 
-    // The test screenshots in the Requirements folders
-    tick(); if (!settings.req_folder_url) { f.push({ level: 'warn', text: 'No Requirements folder is linked, so profiles have no test screenshots.' }); return; }
+    // The pictures in the Requirements folders
+    tick(); if (!settings.req_folder_url) { f.push({ level: 'warn', text: 'No Requirements folder is linked, so profiles have no DOPE, VARK or PC Specs pictures.' }); return; }
     let r: ScreenshotStatus | null = null; try { r = JSON.parse(settings.req_status || 'null'); } catch { /* not read yet */ }
     tick(); if (!r) { f.push({ level: 'warn', text: 'The Requirements folders have not been read yet.' }); return; }
     if (r.error) f.push({ level: 'fail', text: r.error });
     if (Date.now() - Date.parse(r.at) > 2 * 3600_000) f.push({ level: 'fail', text: `The Requirements folders were last read ${Math.round((Date.now() - Date.parse(r.at)) / 3600_000)} hours ago (they are read every 15 minutes).` });
     tick(); if (r.no_folder?.length) f.push({ level: 'warn', text: `No trainee folder found for: ${r.no_folder.join(', ')}` });
     tick(); if (r.no_requirements?.length) f.push({ level: 'warn', text: `No Requirements folder inside the trainee folder of: ${r.no_requirements.join(', ')}` });
-    // other pictures only matter when no test was found: one of them may be the test, under a plain name
-    const plain = (n: string) => (r!.unnamed?.[n] ? ` (${r!.unnamed[n]} picture(s) with a plain name)` : '');
-    tick(); if (r.no_test?.length) f.push({ level: 'warn', text: `No DOPE, VARK or other test screenshot in the Requirements folder of: ${r.no_test.map((n) => n + plain(n)).join(', ')}. A test's file name should say DOPE or VARK.` });
-    const shots = (await store.db.prepare("SELECT s.id, s.label, t.full_name FROM trainee_screenshots s JOIN trainees t ON t.id = s.trainee_id WHERE s.section <> '_resume' ORDER BY s.modified_at DESC LIMIT 12").all<Row>()).results;
-    for (const s of shots) {
+    // a picture with a plain name may be the missing one
+    const plain = (n: string) => (r!.unnamed?.[n] ? `; ${r!.unnamed[n]} picture(s) with a plain name` : '');
+    const missing = Object.entries(r.missing || {});
+    tick(); if (missing.length) f.push({ level: 'warn', text: `Not found in the Requirements folder: ${missing.map(([n, what]) => `${n} (${what.join(', ')}${plain(n)})`).join(', ')}. The file names should say DOPE, VARK or PC Specs.` });
+    const shots = (await store.db.prepare("SELECT s.id, s.label, t.full_name FROM trainee_screenshots s JOIN trainees t ON t.id = s.trainee_id WHERE s.section <> '_resume' ORDER BY s.id").all<Row>()).results;
+    const from = shots.length ? (Math.floor(Date.now() / 3600_000) * 4) % shots.length : 0; // four each hour, taking turns
+    for (const s of [...shots.slice(from), ...shots.slice(0, from)].slice(0, 4)) {
       tick();
       try { await (await screenshotImage(store, Number(s.id), false)).body?.cancel(); }
-      catch (e: any) { f.push({ level: 'fail', text: `${s.full_name}'s ${s.label} screenshot does not open: ${String(e?.message || e).slice(0, 120)}` }); }
+      catch (e: any) { f.push({ level: 'fail', text: `${s.full_name}'s ${s.label} picture does not open: ${String(e?.message || e).slice(0, 120)}` }); }
     }
   });
 }
@@ -129,7 +131,7 @@ export function appCrawler(store: Store, env: Env) {
     const js = /src="(\/assets\/[^"]+\.js)"/.exec(html)?.[1];
     tick(); if (!js) { f.push({ level: 'fail', text: "The app page has no script." }); return; }
     const code = await (await env.ASSETS.fetch(new Request(`https://app.local${js}`))).text();
-    for (const [what, needle] of [['Profiles tab', 'Trainee Profiles'], ['Learning Curve column', 'Learning Curve'], ['Trainee Profile button', 'Trainee Profile'], ['Coaching Approach panel', 'Coaching Approach'], ['Requirements Folder link', 'Requirements Folder']]) {
+    for (const [what, needle] of [['Profiles tab', 'Trainee Profiles'], ['Learning Curve column', 'Learning Curve'], ['Trainee Profile button', 'Trainee Profile'], ['Coaching Approach panel', 'Coaching Approach'], ['Requirements Folder link', 'Requirements Folder'], ['PC Specs section', 'PC Specs and Setup']]) {
       tick(); if (!code.includes(needle)) f.push({ level: 'fail', text: `The ${what} is missing from the app.` });
     }
     const settings = await store.getSettings();
@@ -153,9 +155,15 @@ export function appCrawler(store: Store, env: Env) {
   });
 }
 
-/** Runs the three crawlers one after another and saves their results. */
-export async function runProfileCrawlers(store: Store, env: Env): Promise<CrawlResult[]> {
-  const results = [await sheetCrawler(store), await profileCrawler(store), await appCrawler(store, env)];
+/** Runs the three crawlers one after another (or only one of them, by number) and saves their results. */
+export async function runProfileCrawlers(store: Store, env: Env, only?: number): Promise<CrawlResult[]> {
+  const crawlers = [() => sheetCrawler(store), () => profileCrawler(store), () => appCrawler(store, env)];
+  const fresh = new Map<number, CrawlResult>();
+  for (const [i, crawl] of crawlers.entries()) if (only === undefined || only === i) fresh.set(i, await crawl());
+  let saved: CrawlResult[] = [];
+  if (fresh.size < crawlers.length) try { saved = JSON.parse((await store.getSettings()).crawl_results || '[]'); } catch { /* none yet */ }
+  const names = ['Sheet Crawler', 'Profile Crawler', 'App Crawler'];
+  const results = names.map((n, i) => fresh.get(i) || saved.find((r) => r.name === n)).filter((r): r is CrawlResult => !!r);
   await store.setSetting('crawl_results', JSON.stringify(results));
   return results;
 }

@@ -72,7 +72,6 @@ function Sources() {
   const [busy, setBusy] = useState(false);
   let read: Row | null = null;
   try { read = JSON.parse(set.req_status || 'null'); } catch { /* not read yet */ }
-  const without = read ? [...(read.no_folder || []), ...(read.no_requirements || []), ...(read.no_test || [])].length : 0;
   const checkNow = async () => {
     setBusy(true);
     try { const r = await http<Row>('POST', '/api/profiles/screenshots'); await s.refresh(); s.toast(r.error || 'Requirements folders read', r.error ? 'error' : undefined); }
@@ -90,8 +89,8 @@ function Sources() {
         state={<>Linked{set.profile_sheet_linked_by ? ` by ${set.profile_sheet_linked_by}` : ''}{set.profile_synced_at ? ` · read ${relTime(set.profile_synced_at)}` : ''}. It is read every 15 minutes.</>}
         help={<>One row per trainee with their full name; columns named after the sections (for example "Learning Curve Score", "Personality Type", "Previous Job", "Competencies", "Red Flags", "Needs Improvement"), or one tab per section.</>} />
       <Source icon={<FolderOpen size={15} />} title="Requirements Folder" url={set.req_folder_url || ''} endpoint="/api/profiles/folder" placeholder="https://drive.google.com/drive/folders/…"
-        state={read?.error ? <span className="bad-text">{read.error}</span> : read ? <>Test screenshots for {read.people - without} of {read.people} trainees{read.folder ? ` in "${read.folder}"` : ''} · read {relTime(read.at)}. It is read every 15 minutes.</> : 'Linked. Not read yet.'}
-        help={<>The Drive folder that holds the trainee folders, or the batch folders with them. Only test results in each trainee's <b>Requirements</b> folder are shown (DOPE, VARK, personality, typing or skills tests); IDs and other papers never are. Put the test's name in the file name.</>}
+        state={read?.error ? <span className="bad-text">{read.error}</span> : read ? <>Pictures for {read.shown || 0} of {read.people} trainees{read.folder ? ` in "${read.folder}"` : ''} · read {relTime(read.at)}. It is read every 15 minutes.</> : 'Linked. Not read yet.'}
+        help={<>The Drive folder that holds the trainee folders, or the batch folders with them. Each trainee's <b>Requirements</b> folder is read for DOPE, VARK, PC Specs, HS Running and MS License pictures and other test results; the file name should say which it is. IDs and other papers are never shown.</>}
         more={<button className="btn btn-sm" disabled={busy} onClick={checkNow}><RefreshCw size={13} className={busy ? 'spin' : ''} /> {busy ? 'Reading…' : 'Check Now'}</button>} />
     </div>
   );

@@ -1075,6 +1075,9 @@ table.table { font-size: 17.5px; }
 .shot:hover:not(:disabled), .shot:focus-visible { border-color: var(--info); }
 .shot img { display: block; max-width: 100%; max-height: 280px; min-height: 60px; }
 .shot span { display: block; padding: 6px 10px; font-size: 13px; font-weight: 600; }
+.profile-sec.setup:not(:first-child) { margin-top: 12px; }
+.profile-grid:empty { display: none; }
+.profile-sec.setup .shot img { max-height: 170px; }
 .shot-full { display: block; max-width: 100%; height: auto; margin: 0 auto; }
 .bad-text { color: var(--bad); font-weight: 600; }
 

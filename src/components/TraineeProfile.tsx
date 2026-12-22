@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle, Brain, Briefcase, ExternalLink, FileText, GraduationCap, ListChecks, MessageSquareHeart, RefreshCw, Sparkles, TrendingUp, User } from 'lucide-react';
+import { AlertTriangle, Brain, Briefcase, ExternalLink, FileText, GraduationCap, ListChecks, MessageSquareHeart, Monitor, RefreshCw, Sparkles, TrendingUp, User } from 'lucide-react';
 import { http, useStore } from '../store';
 import { Modal } from './ui';
 import { cohortName } from '../lib/metrics';
@@ -15,7 +15,9 @@ export const PROFILE_SECTIONS: [string, typeof Brain, string][] = [
   ['Competencies', GraduationCap, 'good'],
   ['Red Flags', AlertTriangle, 'bad'],
   ['Needs Improvement', ListChecks, 'warn'],
+  ['PC Specs and Setup', Monitor, 'info'],
 ];
+const SETUP = 'PC Specs and Setup'; // pictures only: PC Specs, HS Running, MS License
 
 type Item = { label: string; value: string; tab: string };
 type Profile = { linked: boolean; found: boolean; sections: Record<string, Item[]>; errors?: string[]; read_at?: string };
@@ -35,7 +37,7 @@ function Items({ items }: { items: Item[] }) {
   );
 }
 
-/** Test screenshots from the trainee's Requirements folder, in place; a click shows one in full. */
+/** Pictures from the trainee's Requirements folder, in place; a click shows one in full. */
 function Shots({ shots, who }: { shots: Row[]; who: string }) {
   const [open, setOpen] = useState<Row | null>(null);
   const [bad, setBad] = useState<number[]>([]);
@@ -61,12 +63,23 @@ function Shots({ shots, who }: { shots: Row[]; who: string }) {
   );
 }
 
-/** Coaching Approach, the six sections and other details. filledOnly leaves out sections with nothing in them. */
+/** Coaching Approach, the sections and other details. filledOnly leaves out sections with nothing in them. */
 export function ProfileBody({ trainee, sections, shots = [], filledOnly = false }: { trainee: Row; sections: Profile['sections']; shots?: Row[]; filledOnly?: boolean }) {
   const lc = learningCurveOf(sections);
   const own = sections['Coaching Approach'] || [];
   const other = sections['Other Details'] || [];
   const tips = coachingTips(sections, lc, lc ? lcTone(lc) : '');
+  const section = ([name, Icon, tone]: (typeof PROFILE_SECTIONS)[number]) => {
+    const items = sections[name] || [], pics = shots.filter((x) => x.section === name).sort((a, b) => Number(b.label === 'PC Specs') - Number(a.label === 'PC Specs') || a.label.localeCompare(b.label));
+    if (filledOnly && !items.length && !pics.length) return null;
+    return (
+      <section key={name} className={`profile-sec tone-${tone}${name === SETUP ? ' setup' : ''}`}>
+        <h3><Icon size={16} /> {name}</h3>
+        {items.length ? <Items items={items} /> : !pics.length && <p className="muted small">{name === SETUP ? 'No PC Specs, HS Running or MS License picture in the Requirements folder yet.' : 'Nothing in the sheet yet.'}</p>}
+        <Shots shots={pics} who={trainee.full_name} />
+      </section>
+    );
+  };
   return (
     <>
       {(own.length > 0 || tips.length > 0) && (
@@ -77,18 +90,8 @@ export function ProfileBody({ trainee, sections, shots = [], filledOnly = false 
           {!filledOnly && <p className="small muted" style={{ marginBottom: 0 }}>Suggestions come from this profile; use them as a starting point for how you coach {trainee.full_name.split(' ')[0]}.</p>}
         </section>
       )}
-      <div className="profile-grid">
-        {PROFILE_SECTIONS.filter(([name]) => !filledOnly || sections[name]?.length || shots.some((x) => x.section === name)).map(([name, Icon, tone]) => {
-          const items = sections[name] || [], pics = shots.filter((x) => x.section === name);
-          return (
-            <section key={name} className={`profile-sec tone-${tone}`}>
-              <h3><Icon size={16} /> {name}</h3>
-              {items.length ? <Items items={items} /> : !pics.length && <p className="muted small">Nothing in the sheet yet.</p>}
-              <Shots shots={pics} who={trainee.full_name} />
-            </section>
-          );
-        })}
-      </div>
+      <div className="profile-grid">{PROFILE_SECTIONS.filter(([name]) => name !== SETUP).map(section)}</div>
+      {PROFILE_SECTIONS.filter(([name]) => name === SETUP).map(section)}
       {other.length > 0 && (
         <section className="profile-sec mt">
           <h3>Other Details</h3>
@@ -99,7 +102,7 @@ export function ProfileBody({ trainee, sections, shots = [], filledOnly = false 
   );
 }
 
-/** One trainee's profile, read live from the sheet and the Requirements folder the Lead linked, in six sections. */
+/** One trainee's profile, read live from the sheet and the Requirements folder the Lead linked. */
 export function TraineeProfile({ trainee, onClose }: { trainee: Row; onClose: () => void }) {
   const st = useStore();
   const { db } = st;
