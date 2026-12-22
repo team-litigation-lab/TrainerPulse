@@ -258,6 +258,7 @@ async function readSheet(store: Store, fastOnly = false, open?: Opened): Promise
     try {
       const g = await read(tabs.find((t) => t.gid === logGid) || { gid: logGid, title: 'Discord log' });
       await importTable(store, g.vals, g.disp, tz, sheetTz(settings, g.disp, 0), again ? await firstDay(store) : daysAgo(settings, LOG_DAYS), true);
+      await store.setSetting('discord_log_last', new Date().toISOString());
       if (again) await store.setSetting('history_done', '1');
     } catch (e: any) { error = String(e?.message || e).slice(0, 300); }
     if (error !== (settings.discord_log_error || '')) await store.setSetting('discord_log_error', error);

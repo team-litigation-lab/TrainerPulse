@@ -1,5 +1,6 @@
 /**
- * Three crawlers that watch the Attendance module (settings key att_crawl_results):
+ * Three crawlers that watch the Attendance module (settings key att_crawl_results). They run every hour in the
+ * background; the Attendance page shows a line only when something fails.
  *  1. Discord Sheet Crawler — the Discord sheet opens, its log tab is there, the pull ran in the last hour without an
  *     error, and on a training day past the no-stamp cutoff someone has stamped in.
  *  2. Records Crawler — for the last 14 days: every trainee in training has a record on each training day the sheet
@@ -91,7 +92,9 @@ export function recordsCrawler(store: Store) {
       const c = cohortOf.get(t?.cohort_id);
       tick(); if (r.source === 'auto' && !stageOn(c, r.date)) offAuto.push(`${name(r.trainee_id)} on ${r.date}`);
       tick(); if (r.time_in && r.time_out && mins(r.time_out) < mins(r.time_in)) backwards.push(`${name(r.trainee_id)} on ${r.date}`);
-      for (const x of [r.time_in, r.time_out]) { tick(); if (x && (mins(x) < 300 || mins(x) > 23 * 60)) { oddHours.push(`${name(r.trainee_id)} ${r.date} ${String(x).slice(0, 5)}`); break; } }
+      // A time zone slip moves the whole day; a late log-out after a normal log-in is overtime, which the Lead decides on.
+      const first = r.time_in || r.time_out;
+      tick(); if (first && (mins(first) < 300 || mins(first) > 23 * 60)) oddHours.push(`${name(r.trainee_id)} ${r.date} ${String(first).slice(0, 5)}`);
       tick(); if (r.time_in && !r.time_out && r.date < now.date && t?.deployment_status === 'In Training' && stageOn(c, r.date)) noOut.push(`${name(r.trainee_id)} on ${r.date}`);
       if (r.source === 'discord' && (r.status === 'Present' || r.status === 'Late')) {
         tick(); if (!r.time_in) { noTimes.push(`${name(r.trainee_id)} on ${r.date}`); continue; }

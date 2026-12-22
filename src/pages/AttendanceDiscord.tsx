@@ -262,6 +262,12 @@ const ago = (iso?: string) => {
   return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`;
 };
 
+/** What the hourly checks of the records and the app found broken. The Discord sheet's own errors are known at once, below. */
+const failedChecks = (st: Record<string, string>): string[] => {
+  try { return (JSON.parse(st.att_crawl_results || '[]') as Row[]).filter((r) => r.name !== 'Discord Sheet Crawler').flatMap((r) => r.findings.filter((f: Row) => f.level === 'fail').map((f: Row) => f.text)); }
+  catch { return []; }
+};
+
 /** Attendance page: is the Discord sheet syncing on its own, and what needs a trainer today. */
 export function AutoSyncBar({ onManual }: { onManual: () => void }) {
   const s = useStore();
@@ -273,21 +279,25 @@ export function AutoSyncBar({ onManual }: { onManual: () => void }) {
   const connected = !!last;
   const state = !last ? 'off' : st.discord_error || mins > 40 ? 'stale' : 'live';
   const needs = missingStamps(db).length;
-  // Set up once: while the sheet syncs, nothing shows here (the connection lives in Portal Sync & Settings); it appears only if syncing stops.
-  if (state === 'live') return null;
+  // Set up once: while everything works, nothing shows here (the connection lives in Portal Sync & Settings); it appears only when something fails.
+  // One missed read of the log-outs is made up 15 minutes later, so they count as stopped after an hour without one.
+  const noOuts = state === 'live' && !!st.discord_log_error && !(Date.now() - Date.parse(st.discord_log_last || '') < 3600_000);
+  const wrong = noOuts ? st.discord_log_error : state === 'live' ? failedChecks(st)[0] || '' : '';
+  if (state === 'live' && !wrong) return null;
   return (
     <>
-      <div className={`sync-bar ${state}`}>
+      <div className={`sync-bar ${wrong ? 'stale' : state}`}>
         <span className="sb-dot" />
         <div className="sb-main">
-          <b>{state === 'stale' ? 'Discord Sheet Sync Has Stopped' : 'Discord Sheet Is Not Connected'}</b>
+          <b>{noOuts ? 'Log-Outs Are Not Coming In' : wrong ? 'A Check Found A Problem' : state === 'stale' ? 'Discord Sheet Sync Has Stopped' : 'Discord Sheet Is Not Connected'}</b>
           <span>
+            {wrong}
             {state === 'stale' && <>{st.discord_error || `Last read ${ago(last)}.`}</>}
             {state === 'off' && <>{st.discord_error || 'Add TrainerPulse\'s robot email to the Discord sheet as a Viewer once; it then reads each trainee\'s Time In and Time Out every 15 minutes.'}</>}
           </span>
         </div>
         {needs > 0 && <button className="sb-needs" onClick={() => document.getElementById('needs-status')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>{needs} counted NCNS</button>}
-        {<button className="btn btn-primary" onClick={() => setSetup(true)}>{connected ? 'Fix It' : 'How To Connect'}</button>}
+        {(noOuts || !wrong) && <button className="btn btn-primary" onClick={() => setSetup(true)}>{connected ? 'Fix It' : 'How To Connect'}</button>}
       </div>
       {setup && <AutoSyncSetup onClose={() => setSetup(false)} />}
     </>
