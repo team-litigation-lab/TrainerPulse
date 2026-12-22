@@ -6,6 +6,7 @@
 import { hasLshPortal, syncLshPortal } from './services/lshPortal.ts';
 import { lookupSheet, parseSaKey, pullDiscordSheet } from './services/googleSheet.ts';
 import { traineePhoto } from './services/resumePhoto.ts';
+import { runProfileCrawlers } from './services/profileCrawlers.ts';
 import { openProfileSheet, sheetIdOf, syncProfiles, traineeProfile } from './services/profileSheet.ts';
 import { HttpError, Store, TABLES, type Env, type Row } from './db.ts';
 import { ensureSchema, resetAll } from './seed.ts';
@@ -235,6 +236,10 @@ async function api(req: Request, env: Env, store: Store, path: string): Promise<
     await store.db.prepare('DELETE FROM trainee_profiles').run();
     return json({ ok: true });
   }
+  if (path === '/api/profiles/crawl' && m === 'POST') {
+    await store.setSetting('crawl_at', new Date().toISOString());
+    return json({ results: await runProfileCrawlers(store, env) });
+  }
   if (path === '/api/profiles/sync' && m === 'POST') {
     try { const r = await syncProfiles(store); return json({ saved: r.saved, tabs: r.tabs, errors: r.errors }); } catch (e: any) { throw new HttpError(400, e.message); }
   }
@@ -360,6 +365,9 @@ export default {
       if (hasLshPortal(env)) await lshSyncLogged(store, env); // who is in training first
       await pullDiscordSheet(store).then(() => store.setSetting('discord_error', ''), (e) => store.setSetting('discord_error', String(e?.message || e).slice(0, 300)));
       await syncProfiles(store).then(() => store.setSetting('profile_error', ''), (e) => store.setSetting('profile_error', String(e?.message || e).slice(0, 300)));
+      // the module's crawlers, once an hour (the cron runs every 15 minutes)
+      const last = Date.parse((await store.getSettings()).crawl_at || '') || 0;
+      if (Date.now() - last > 55 * 60_000) { await store.setSetting('crawl_at', new Date().toISOString()); await runProfileCrawlers(store, env).catch(() => {}); }
       await syncAllCalendars(store, env.APP_TZ || 'Asia/Manila');
     })());
   },

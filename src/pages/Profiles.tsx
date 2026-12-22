@@ -4,6 +4,7 @@ import { http, useStore } from '../store';
 import { Empty } from '../components/ui';
 import { TraineeProfile, PROFILE_SECTIONS } from '../components/TraineeProfile';
 import { traineeStatus } from '../lib/program';
+import { ModuleHealth } from '../components/ModuleHealth';
 import type { Row } from '../lib/metrics';
 
 /** Trainee Profiles: the Lead links one sheet; every trainee's profile is read from it. */
@@ -59,6 +60,8 @@ export default function Profiles() {
           </div>
         )}
       </div>
+
+      <ModuleHealth />
 
       {!batches.length ? <Empty>No trainees yet.</Empty> : batches.map((c) => (
         <div key={c.id} className="card flush mb">
