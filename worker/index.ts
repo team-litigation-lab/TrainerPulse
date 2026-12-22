@@ -247,7 +247,7 @@ async function api(req: Request, env: Env, store: Store, path: string): Promise<
       const snap = await store.db.prepare('SELECT sections FROM trainee_profiles WHERE trainee_id = ?').bind(id).first<Row>();
       let secs: Row = {}; try { secs = JSON.parse(String(snap?.sections || '{}')); } catch { /* none */ }
       const links = { photo: secs._photo?.[0]?.value || '', resume: secs._resume?.[0]?.value || '' };
-      const key = new Request(`https://photo.trainerpulse/${id}/${encodeURIComponent(links.photo + '|' + links.resume + '|' + t.full_name)}${new URL(req.url).searchParams.get('r') ? `?r=${new URL(req.url).searchParams.get('r')}` : ''}`);
+      const key = new Request(`https://photo.trainerpulse/v2/${id}/${encodeURIComponent(links.photo + '|' + links.resume + '|' + t.full_name)}${new URL(req.url).searchParams.get('r') ? `?r=${new URL(req.url).searchParams.get('r')}` : ''}`);
       const cache = (caches as any).default as Cache;
       const hit = await cache.match(key);
       if (hit) return hit;
