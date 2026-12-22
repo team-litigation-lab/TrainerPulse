@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle, Brain, Briefcase, ExternalLink, GraduationCap, ListChecks, RefreshCw, Sparkles, TrendingUp } from 'lucide-react';
+import { AlertTriangle, Brain, Briefcase, ExternalLink, FileText, GraduationCap, ListChecks, MessageSquareHeart, RefreshCw, Sparkles, TrendingUp, User } from 'lucide-react';
 import { http, useStore } from '../store';
 import { Modal } from './ui';
 import { cohortName } from '../lib/metrics';
+import { coachingTips } from '../lib/coachingTips';
+import { lcTone } from '../pages/Trainees';
 import type { Row } from '../lib/metrics';
 
 export const PROFILE_SECTIONS: [string, typeof Brain, string][] = [
@@ -18,13 +20,19 @@ type Profile = { linked: boolean; found: boolean; sections: Record<string, { lab
 
 /** One trainee's profile, read live from the sheet the Lead linked, in six sections. */
 export function TraineeProfile({ trainee, onClose }: { trainee: Row; onClose: () => void }) {
-  const { db } = useStore();
+  const st = useStore();
+  const { db } = st;
   const [p, setP] = useState<Profile | null>(null);
   const [err, setErr] = useState('');
   const [n, setN] = useState(0);
-  useEffect(() => { setP(null); setErr(''); http<Profile>('GET', `/api/profiles/${trainee.id}`).then(setP, (e) => setErr(String(e?.message || e))); }, [trainee.id, n]);
+  useEffect(() => { setP(null); setErr(''); http<Profile>('GET', `/api/profiles/${trainee.id}`).then((x) => { setP(x); st.refresh(); }, (e) => setErr(String(e?.message || e))); }, [trainee.id, n]);
   const url = db.settings.profile_sheet_url;
   const other = p?.sections['Other Details'] || [];
+  const resume = p?.sections._resume?.[0]?.value || '';
+  const [photo, setPhoto] = useState(true);
+  const lc = (p?.sections['Learning Curve Results'] || []).find((x) => /score|result|%|rating|grade|level/i.test(x.label))?.value || p?.sections['Learning Curve Results']?.[0]?.value || '';
+  const own = p?.sections['Coaching Approach'] || [];
+  const tips = p ? coachingTips(p.sections, lc, lc ? lcTone(lc) : '') : [];
   return (
     <Modal wide title={<span className="row"><Sparkles size={18} /> {trainee.full_name} — Trainee Profile</span>} onClose={onClose} footer={<>
       {url && <a className="btn" href={url} target="_blank" rel="noreferrer"><ExternalLink size={14} /> Open the Sheet</a>}
@@ -32,13 +40,28 @@ export function TraineeProfile({ trainee, onClose }: { trainee: Row; onClose: ()
       <button className="btn btn-primary" onClick={onClose}>Close</button>
     </>}>
       <div className="modal-body">
-        <p className="muted" style={{ marginTop: 0 }}>{cohortName(db, trainee.cohort_id)}{trainee.email ? ` · ${trainee.email}` : ''}</p>
+        <div className="row mb" style={{ gap: 14, alignItems: 'center' }}>
+          {photo ? <img className="profile-photo" src={`/api/profiles/${trainee.id}/photo${n ? `?r=${n}` : ''}`} alt={`${trainee.full_name}`} onError={() => setPhoto(false)} /> : <span className="profile-photo empty"><User size={34} /></span>}
+          <div>
+            <div className="muted">{cohortName(db, trainee.cohort_id)}{trainee.email ? ` · ${trainee.email}` : ''}</div>
+            {lc && <div className="mt"><span className={`lc-pill ${lcTone(lc)}`}>Learning Curve {lc}</span></div>}
+            {resume && <a className="small" href={resume} target="_blank" rel="noreferrer"><FileText size={12} /> Open Resume</a>}
+          </div>
+        </div>
         {err ? <div className="notice bad">Couldn't read the profile sheet: {err}</div>
           : !p ? <p className="muted">Reading the profile sheet…</p>
           : !p.linked ? <div className="notice">No profile sheet is linked yet. Matt (the Lead) links it under <b>Trainees → Profiles</b>.</div>
           : (
             <>
               {!p.found && <div className="notice warn mb">The sheet has no row with {trainee.full_name}'s first and last name yet.</div>}
+              {(own.length > 0 || tips.length > 0) && (
+                <section className="profile-sec tone-coach mb">
+                  <h3><MessageSquareHeart size={16} /> Coaching Approach</h3>
+                  {own.length > 0 && <dl className="mb">{own.map((it, i) => <div key={i}><dt>{it.label} (from the sheet)</dt><dd>{it.value}</dd></div>)}</dl>}
+                  {tips.length > 0 && <ul className="coach-tips">{tips.map((t, i) => <li key={i}><b>{t.from}:</b> {t.text}</li>)}</ul>}
+                  <p className="small muted" style={{ marginBottom: 0 }}>Suggestions come from this profile; use them as a starting point for how you coach {trainee.full_name.split(' ')[0]}.</p>
+                </section>
+              )}
               <div className="profile-grid">
                 {PROFILE_SECTIONS.map(([name, Icon, tone]) => {
                   const items = p.sections[name] || [];

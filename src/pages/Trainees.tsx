@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, DownloadCloud, ExternalLink, Pencil, Plus, UserPlus } from 'lucide-react';
 import { AddTrainees } from '../components/AddTrainees';
+import { TraineeProfile } from '../components/TraineeProfile';
 import { http, useStore } from '../store';
 import { ABSENCE_CODE, fmtClock } from '../lib/attendance';
 import { StatusPicker } from './AttendanceDiscord';
@@ -136,6 +137,22 @@ function SheetLookup({ name, date, onClose }: { name: string; date: string; onCl
   );
 }
 
+/** Learning Curve colors: a number by band (85+ high, 75–84 middle, below 75 low), or words like Fast/Average/Slow. */
+export function lcTone(v: string): string {
+  const n = parseFloat(v.replace(/[^\d.]/g, ''));
+  if (/\d/.test(v) && Number.isFinite(n)) { const pctv = n <= 1 && /\./.test(v) ? n * 100 : n <= 5 && !/%/.test(v) ? n * 20 : n; return pctv >= 85 ? 'good' : pctv >= 75 ? 'warn' : 'bad'; }
+  if (/high|fast|excellent|strong|quick|advanced|above/i.test(v)) return 'good';
+  if (/average|moderate|medium|steady|fair|on track/i.test(v)) return 'warn';
+  if (/low|slow|poor|weak|below|struggl/i.test(v)) return 'bad';
+  return 'neutral';
+}
+/** The trainee's photo from their resume, small; hidden when there is none. */
+function Avatar({ id }: { id: number }) {
+  const [ok, setOk] = useState(true);
+  return ok ? <img className="tp-avatar" src={`/api/profiles/${id}/photo`} alt="" loading="lazy" onError={() => setOk(false)} /> : null;
+}
+const lcNotes = (p?: Row) => { try { return (JSON.parse(p?.sections || '{}')['Learning Curve Results'] || []).map((x: Row) => `${x.label}: ${x.value}`).join('\n'); } catch { return ''; } };
+
 const COURSES = [
   { id: 'ft', name: 'Foundational', short: 'Foundational', core: true },
   { id: 'md', name: 'Medsum & Demand', short: 'Medsum', core: true },
@@ -164,10 +181,14 @@ export default function Trainees() {
   const courses = COURSES.filter((c) => c.core || scores.some((x) => x.course === c.id && x.score !== null));
   const scoreOf = (traineeId: number, course: string) => scores.find((x) => x.trainee_id === traineeId && x.course === course);
   const totalOf = (traineeId: number) => { const v = scores.filter((x) => x.trainee_id === traineeId && x.score !== null && x.score !== undefined).map((x) => Number(x.score)); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null; };
-  const cols = view === 'Performance' ? 8 + courses.length : days.length + 3;
+  // Learning Curve: the snapshot saved from the profile sheet (refreshed every sync and whenever a profile opens).
+  const profiles = new Map(((db.trainee_profiles || []) as Row[]).map((p) => [p.trainee_id, p]));
+  const [profileOf, setProfileOf] = useState<Row | null>(null);
+  const cols = view === 'Performance' ? 9 + courses.length : days.length + 3;
 
   return (
     <>
+      {profileOf && <TraineeProfile trainee={profileOf} onClose={() => setProfileOf(null)} />}
       {adding && <AddTrainees onClose={() => setAdding(false)} />}
       <div className="page-head">
         <div>
@@ -199,7 +220,7 @@ export default function Trainees() {
             <thead>
               {view === 'Performance' ? (
                 <tr>
-                  <th>Trainee</th><th>Today</th><th className="num">Attendance</th>{courses.map((c) => <th key={c.id} className="num" title={`${c.name}: average of Knowledge Checks, Practice, Surprise Tasks and Role-plays (Training Portal)`}>{c.short}</th>)}<th className="num" title="Total scorecard: average of every training's score">Total</th><th>Action Plan</th><th>Deployment</th><th>Status</th><th />
+                  <th>Trainee</th><th>Today</th><th className="num">Attendance</th><th title="Learning Curve Results from the Trainee Profile sheet: click for the full profile">Learning Curve</th>{courses.map((c) => <th key={c.id} className="num" title={`${c.name}: average of Knowledge Checks, Practice, Surprise Tasks and Role-plays (Training Portal)`}>{c.short}</th>)}<th className="num" title="Total scorecard: average of every training's score">Total</th><th>Action Plan</th><th>Deployment</th><th>Status</th><th />
                 </tr>
               ) : (
                 <tr>
@@ -232,7 +253,7 @@ export default function Trainees() {
                     const plan = openPlans(db, t.id)[0];
                     const name = (
                       <td>
-                        <div className="strong">{t.full_name}</div>
+                        <div className="strong row" style={{ gap: 8 }}>{profiles.has(t.id) && <Avatar id={t.id} />}{t.full_name}</div>
                         {t.external_portal_id && (
                           <a className="badge outline" href={portalUrl(db.settings.portal_base_url, t)} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} title="Open profile in the main Portal">
                             {t.external_portal_id} <ExternalLink size={10} />
@@ -247,6 +268,9 @@ export default function Trainees() {
                         {name}
                         <td>{t.deployment_status === 'In Training' ? <AttCell traineeId={t.id} date={today} /> : <span className="faint">—</span>}</td>
                         {rateCell}
+                        <td onClick={(e) => { e.stopPropagation(); setProfileOf(t); }} title={lcNotes(profiles.get(t.id)) || 'Open the Trainee Profile'}>
+                          {profiles.get(t.id)?.learning_curve ? <span className={`lc-pill ${lcTone(String(profiles.get(t.id)!.learning_curve))}`}>{profiles.get(t.id)!.learning_curve}</span> : <span className="faint">—</span>}
+                        </td>
                         {courses.map((c) => { const x = scoreOf(t.id, c.id); return (
                           <td key={c.id} className="num" title={x ? `${c.name}: ${[['Knowledge Checks', x.kc], ['Practice', x.practice], ['Surprise Tasks', x.task], ['Role-plays', x.roleplay]].filter(([, v]) => v !== null && v !== undefined).map(([k, v]) => `${k} ${v}%`).join(' · ') || 'no scores yet'} · ${x.done}/${x.total} done` : `${c.name}: not started`}>
                             {x && x.score !== null && x.score !== undefined ? score(Math.round(x.score)) : <span className="faint">—</span>}

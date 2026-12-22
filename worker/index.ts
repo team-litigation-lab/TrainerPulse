@@ -5,7 +5,8 @@
  */
 import { hasLshPortal, syncLshPortal } from './services/lshPortal.ts';
 import { lookupSheet, parseSaKey, pullDiscordSheet } from './services/googleSheet.ts';
-import { openProfileSheet, sheetIdOf, traineeProfile } from './services/profileSheet.ts';
+import { traineePhoto } from './services/resumePhoto.ts';
+import { openProfileSheet, sheetIdOf, syncProfiles, traineeProfile } from './services/profileSheet.ts';
 import { HttpError, Store, TABLES, type Env, type Row } from './db.ts';
 import { ensureSchema, resetAll } from './seed.ts';
 import { getPortalApi, getPortalConfig, getPortalMode } from './services/portalApi.ts';
@@ -230,8 +231,31 @@ async function api(req: Request, env: Env, store: Store, path: string): Promise<
     if (url && !sheetIdOf(url)) throw new HttpError(400, 'Paste the Google Sheet link (it has /d/ in it).');
     await store.batch([store.settingStmt('profile_sheet_url', url), store.settingStmt('profile_sheet_linked_by', viewer === 'all' || viewer === null ? 'Lead' : String((await store.get('trainers', viewer))?.name || 'Lead'))]);
     if (url) { try { await openProfileSheet(await store.getSettings()); } catch (e: any) { throw new HttpError(400, `Link saved. ${e.message}`); } }
+    if (url) { const r = await syncProfiles(store); return json({ ok: true, saved: r.saved }); }
+    await store.db.prepare('DELETE FROM trainee_profiles').run();
     return json({ ok: true });
   }
+  if (path === '/api/profiles/sync' && m === 'POST') {
+    try { const r = await syncProfiles(store); return json({ saved: r.saved, tabs: r.tabs, errors: r.errors }); } catch (e: any) { throw new HttpError(400, e.message); }
+  }
+  { const ph = /^\/api\/profiles\/(\d+)\/photo$/.exec(path);
+    if (ph && m === 'GET') {
+      // The photo from the trainee's resume: kept a day in the edge cache (a miss for 6 hours), keyed by the resume links.
+      const id = Number(ph[1]);
+      const t = await store.get('trainees', id);
+      if (!t) throw new HttpError(404, 'No such trainee.');
+      const snap = await store.db.prepare('SELECT sections FROM trainee_profiles WHERE trainee_id = ?').bind(id).first<Row>();
+      let secs: Row = {}; try { secs = JSON.parse(String(snap?.sections || '{}')); } catch { /* none */ }
+      const links = { photo: secs._photo?.[0]?.value || '', resume: secs._resume?.[0]?.value || '' };
+      const key = new Request(`https://photo.trainerpulse/${id}/${encodeURIComponent(links.photo + '|' + links.resume + '|' + t.full_name)}${new URL(req.url).searchParams.get('r') ? `?r=${new URL(req.url).searchParams.get('r')}` : ''}`);
+      const cache = (caches as any).default as Cache;
+      const hit = await cache.match(key);
+      if (hit) return hit;
+      const img = await traineePhoto(await store.getSettings(), String(t.full_name), links).catch(() => null);
+      const res = img ? new Response(img.bytes as Uint8Array<ArrayBuffer>, { headers: { 'Content-Type': img.type, 'Cache-Control': 'private, max-age=86400' } }) : new Response('', { status: 404, headers: { 'Cache-Control': 'max-age=21600' } });
+      await cache.put(key, res.clone());
+      return res;
+    } }
   { const pm = /^\/api\/profiles\/(\d+)$/.exec(path);
     if (pm && m === 'GET') { try { return json(await traineeProfile(store, Number(pm[1]))); } catch (e: any) { throw new HttpError(400, e.message); } } }
   if (path === '/api/discord/lookup' && m === 'POST') {
@@ -335,6 +359,7 @@ export default {
       await ensureSchema(store, env.APP_TZ);
       if (hasLshPortal(env)) await lshSyncLogged(store, env); // who is in training first
       await pullDiscordSheet(store).then(() => store.setSetting('discord_error', ''), (e) => store.setSetting('discord_error', String(e?.message || e).slice(0, 300)));
+      await syncProfiles(store).then(() => store.setSetting('profile_error', ''), (e) => store.setSetting('profile_error', String(e?.message || e).slice(0, 300)));
       await syncAllCalendars(store, env.APP_TZ || 'Asia/Manila');
     })());
   },
