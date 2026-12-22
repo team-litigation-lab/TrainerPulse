@@ -1,9 +1,13 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type CSSProperties } from 'react';
 import { ChevronLeft, ChevronRight, Circle, CircleCheck, Flame, ListTodo, Loader, OctagonAlert, Pencil, Plus, Users } from 'lucide-react';
 import { useStore } from '../store';
 import { Avatar, Badge, Empty, Seg } from '../components/ui';
 import { TASK_STATUSES } from '../components/forms';
 import { activeTrainers, byId, catOf, SCHEDULE_CATS, teamTasks, trainerName, type Row } from '../lib/metrics';
+import { cameOf, TrainingDayModal } from '../components/TrainingDay';
+import { fmtClock } from '../lib/attendance';
+import { offDaysOf, setRules } from '../lib/program';
+import { batchTone, trainingDays, type TrainingDay } from '../lib/trainingDays';
 import { addDays, fmtDate, fmtDow, fmtTime, initials, parseDate, startOfWeek, todayStr } from '../lib/util';
 
 /** Dept. Tasks: delegate and track the department's tasks. */
@@ -158,7 +162,8 @@ function Tasks() {
 }
 
 // ---------------------------------------------------------------------------
-// Trainer schedule calendar (Day / Week / Month) with click-to-add and drag-and-drop
+// Trainer schedule calendar (Day / Week / Month) with click-to-add and drag-and-drop. Every batch's training days fill
+// themselves in, from its Training Days and the courses on the Portal; the trainers' own blocks are added by hand.
 // ---------------------------------------------------------------------------
 const H0 = 7, H1 = 19, SLOT = 24; // 30-minute slots, 24px tall
 const mins = (dt: string) => Number(dt.slice(11, 13)) * 60 + Number(dt.slice(14, 16));
@@ -180,9 +185,29 @@ function roadmapBlocks(db: Row): Row[] {
   return out;
 }
 
+/** A day of a batch's training: the batch on its own color, the training, which day of it, its hours and who logged in. */
+function TrainingBlock({ d, wide, style, onOpen }: { d: TrainingDay; wide: boolean; style: CSSProperties; onOpen: (d: TrainingDay) => void }) {
+  const came = cameOf(d), n = d.stage.days.length;
+  const hour = (hm: string) => fmtClock(hm).replace(':00', '');
+  // In a narrow block the lines break in good places: "Day 16 / of 16", "8 AM – / 12 PM", "Founda- / tional" (nbsp and soft hyphens).
+  const keep = (text: string) => text.replace(/ (?=AM|PM|in$|\d)/g, '\u00a0'), soft = (name: string) => name.replace(/^(Founda|Settle)(?=tional|ment)/, '$1\u00ad');
+  return (
+    <button className={`cal-tr ${batchTone(d.c)}`} style={style} onClick={(ev) => { ev.stopPropagation(); onOpen(d); }} title={`${d.c.name} · ${d.stage.name}\nDay ${d.day} of ${n} · ${hour(d.stage.from)} – ${hour(d.stage.to)}${came ? `\n${came}` : ''}`}>
+      <span className="cal-tr-band">{d.c.name}</span>
+      <span className="cal-tr-name">{wide ? d.stage.name : soft(d.stage.short)}</span>
+      <span>{keep(`Day ${d.day} of ${n}`)}</span>
+      <span>{keep(hour(d.stage.from))} – {keep(hour(d.stage.to))}</span>
+      {came && <span className={`cal-tr-in ${!d.came ? 'none' : d.came < d.team.length ? 'some' : ''}`}>{wide ? came : keep(came.replace(' of ', '/'))}</span>}
+    </button>
+  );
+}
+
+const monthWeeks = (month: string) => Math.ceil((((parseDate(`${month}-01`).getDay() + 6) % 7) + new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0).getDate()) / 7);
+
 export function Schedule({ onRoadmap }: { onRoadmap?: (r: Row) => void } = {}) {
   const s = useStore();
   const { db } = s;
+  setRules(db);
   const trainers = activeTrainers(db);
   const [view, setView] = useState<'Day' | 'Week' | 'Month'>('Week');
   const [anchor, setAnchor] = useState(todayStr());
@@ -191,6 +216,8 @@ export function Schedule({ onRoadmap }: { onRoadmap?: (r: Row) => void } = {}) {
   const [weekends, setWeekends] = useState(false);
   const today = todayStr();
   const shown = trainers.filter((t) => !hidden.includes(t.id));
+  const [hiddenBatches, setHiddenBatches] = useState<number[]>([]);
+  const [opened, setOpened] = useState<TrainingDay | null>(null);
   const events = useMemo(() => [...db.schedule_events, ...roadmapBlocks(db)].filter((e) => shown.some((t) => t.id === e.trainer_id)), [db.schedule_events, db.roadmap_entries, hidden, trainers.length]);
   const openEv = (e: Row) => (e._rm ? onRoadmap?.(e._rm) : s.openForm('event', e));
 
@@ -216,7 +243,41 @@ export function Schedule({ onRoadmap }: { onRoadmap?: (r: Row) => void } = {}) {
     s.openForm('event', { start_datetime: `${date}T${hhmm(startMin)}`, end_datetime: `${date}T${hhmm(startMin + 60)}`, trainer_id: trainerId || (shown.some((t) => t.id === s.me) ? s.me : shown[0]?.id) });
 
   const weekStart = startOfWeek(anchor);
-  const columns = view === 'Day' ? shown.map((t) => ({ key: `${anchor}|${t.id}`, date: anchor, trainerId: t.id as number | undefined, label: t.name })) : [...Array(7)].map((_, i) => ({ key: addDays(weekStart, i), date: addDays(weekStart, i), trainerId: undefined as number | undefined, label: fmtDow(addDays(weekStart, i)) })).filter((c, i) => i < 5 || weekends || events.some((e) => e.start_datetime.slice(0, 10) === c.date));
+  const first = view === 'Day' ? anchor : view === 'Week' ? weekStart : startOfWeek(`${anchor.slice(0, 7)}-01`);
+  const last = view === 'Day' ? anchor : addDays(first, view === 'Week' ? 6 : monthWeeks(anchor.slice(0, 7)) * 7 - 1);
+  const everyDay = useMemo(() => trainingDays(db, first, last), [db, first, last]);
+  const trainings = everyDay.filter((d) => !hiddenBatches.includes(d.c.id));
+  const offDays = useMemo(() => offDaysOf(db), [db.settings]);
+  // the batches with training days in view, hidden or not
+  const batches = db.cohorts.filter((c) => everyDay.some((d) => d.c.id === c.id)).sort((a, b) => String(b.start_date).localeCompare(String(a.start_date)));
+  type Column = { key: string; date: string; label: string; trainerId?: number; batchId?: number };
+  const columns: Column[] = view === 'Day'
+    ? [...batches.filter((c) => !hiddenBatches.includes(c.id)).map((c) => ({ key: `${anchor}|b${c.id}`, date: anchor, batchId: c.id as number, label: c.name })), ...shown.map((t) => ({ key: `${anchor}|${t.id}`, date: anchor, trainerId: t.id as number, label: t.name }))]
+    : [...Array(7)].map((_, i) => ({ key: addDays(weekStart, i), date: addDays(weekStart, i), label: fmtDow(addDays(weekStart, i)) })).filter((c, i) => i < 5 || weekends || events.some((e) => e.start_datetime.slice(0, 10) === c.date));
+  // Blocks that overlap lie side by side, per cluster of overlapping blocks; a batch's training comes before the rest.
+  type Item = { key: string; from: number; to: number; e?: Row; d?: TrainingDay; lane: number; lanes: number };
+  const layout = (c: Column): Item[] => {
+    const at = (hm: string) => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3, 5));
+    const list: Item[] = [
+      ...(c.trainerId ? [] : trainings.filter((d) => d.date === c.date && (!c.batchId || d.c.id === c.batchId))).map((d) => ({ key: `tr${d.c.id}`, from: at(d.stage.from), to: Math.max(at(d.stage.to), at(d.stage.from) + 60), d, lane: 0, lanes: 1 })),
+      ...(c.batchId ? [] : events.filter((e) => e.start_datetime.slice(0, 10) === c.date && (!c.trainerId || e.trainer_id === c.trainerId))).map((e) => ({ key: String(e.id), from: mins(e.start_datetime), to: mins(e.end_datetime), e, lane: 0, lanes: 1 })),
+    ].sort((a, b) => a.from - b.from);
+    let cluster: Item[] = [], ends: number[] = [], until = -1;
+    const flush = () => { cluster.forEach((x) => (x.lanes = ends.length)); cluster = []; ends = []; };
+    for (const x of list) {
+      if (x.from >= until) flush();
+      const free = ends.findIndex((end) => end <= x.from);
+      x.lane = free < 0 ? ends.length : free;
+      ends[x.lane] = x.to;
+      until = Math.max(until, x.to);
+      cluster.push(x);
+    }
+    flush();
+    return list;
+  };
+  const laid = view === 'Month' ? [] : columns.map(layout);
+  // A day is as wide as the blocks it holds side by side; a day with none stays narrow, so the week fits the window.
+  const lanes = laid.map((items) => Math.max(1, ...items.map((x) => x.lanes)));
   const title = view === 'Month' ? fmtDate(anchor, { month: 'long', year: 'numeric' }) : view === 'Week' ? `${fmtDate(weekStart)} – ${fmtDate(addDays(weekStart, 6), { month: 'short', day: 'numeric', year: 'numeric' })}` : fmtDate(anchor, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
 
   return (
@@ -229,6 +290,12 @@ export function Schedule({ onRoadmap }: { onRoadmap?: (r: Row) => void } = {}) {
         <b>{title}</b>
         <span className="grow" />
         {view === 'Week' && <label className="check small"><input type="checkbox" checked={weekends} onChange={(e) => setWeekends(e.target.checked)} /> Weekends</label>}
+        {batches.map((c) => (
+          <label key={`b${c.id}`} className="check small">
+            <input type="checkbox" checked={!hiddenBatches.includes(c.id)} onChange={(e) => setHiddenBatches(e.target.checked ? hiddenBatches.filter((x) => x !== c.id) : [...hiddenBatches, c.id])} />
+            <span className={`dot of-batch ${batchTone(c)}`} /> {c.name}
+          </label>
+        ))}
         {trainers.map((t) => (
           <label key={t.id} className="check small">
             <input type="checkbox" checked={!hidden.includes(t.id)} onChange={(e) => setHidden(e.target.checked ? hidden.filter((x) => x !== t.id) : [...hidden, t.id])} />
@@ -238,38 +305,24 @@ export function Schedule({ onRoadmap }: { onRoadmap?: (r: Row) => void } = {}) {
       </div>
       <div className="legend" style={{ paddingLeft: 0 }}>
         {SCHEDULE_CATS.map((c) => <span key={c.name}><i style={{ background: c.color }} />{c.name}</span>)}
-        <span className="faint">Click a slot to add · drag a block to reschedule · click a block to edit</span>
+        <span className="faint">Click a slot to add · drag a block to reschedule · click a block to open it</span>
       </div>
 
       {view === 'Month' ? (
-        <MonthGrid anchor={anchor} events={events} onOpen={openEv} over={over} setOver={setOver} onMove={moveEvent} onAdd={(d) => addAt(d, 9 * 60)} />
+        <MonthGrid anchor={anchor} events={events} trainings={trainings} offDays={offDays} onOpen={openEv} onDay={setOpened} over={over} setOver={setOver} onMove={moveEvent} onAdd={(d) => addAt(d, 9 * 60)} />
       ) : !columns.length ? (
-        <div className="card"><Empty>Select at least one trainer to show the schedule.</Empty></div>
+        <div className="card"><Empty>Select at least one batch or trainer to show the schedule.</Empty></div>
       ) : (
         <div className="cal" style={{ maxHeight: 'calc(100vh - 290px)', minHeight: 420 }}>
-          <div className="cal-grid" style={{ gridTemplateColumns: `52px repeat(${columns.length}, minmax(${view === 'Week' ? Math.max(130, shown.length * 62) : 150}px, 1fr))` }}>
+          <div className="cal-grid" style={{ gridTemplateColumns: `62px ${lanes.map((n) => `minmax(${Math.max(view === 'Week' ? 100 : 150, n * 82)}px, ${n}fr)`).join(' ')}` }}>
             <div className="cal-head" />
-            {columns.map((c) => <div key={c.key} className={`cal-head ${c.date === today ? 'today' : ''}`} style={{ borderLeft: '1px solid var(--border)' }}>{c.label}</div>)}
+            {columns.map((c) => <div key={c.key} className={`cal-head ${c.date === today ? 'today' : ''}`} style={{ borderLeft: '1px solid var(--border)' }}>{c.label}{offDays.has(c.date) && <span className="cal-off">{offDays.get(c.date)}</span>}</div>)}
             <div style={{ paddingTop: 0 }}>
               {[...Array(H1 - H0)].map((_, i) => <div key={i} className="cal-time">{i ? fmtTime(`0000-00-00T${hhmm((H0 + i) * 60)}`).replace(':00', '') : ''}</div>)}
             </div>
-            {columns.map((c) => {
-              const list = events.filter((e) => e.start_datetime.slice(0, 10) === c.date && (!c.trainerId || e.trainer_id === c.trainerId)).sort((a, b) => a.start_datetime.localeCompare(b.start_datetime));
-              // lay out overlapping blocks side by side, per cluster of overlapping events
-              const placed: { e: Row; lane: number; lanes: number }[] = [];
-              let cluster: { e: Row; lane: number; lanes: number }[] = [], laneEnds: number[] = [], clusterEnd = -1;
-              const flush = () => { cluster.forEach((x) => (x.lanes = laneEnds.length)); placed.push(...cluster); cluster = []; laneEnds = []; };
-              for (const e of list) {
-                if (mins(e.start_datetime) >= clusterEnd) flush();
-                let lane = laneEnds.findIndex((end) => end <= mins(e.start_datetime));
-                if (lane < 0) lane = laneEnds.length;
-                laneEnds[lane] = mins(e.end_datetime);
-                clusterEnd = Math.max(clusterEnd, mins(e.end_datetime));
-                cluster.push({ e, lane, lanes: 1 });
-              }
-              flush();
+            {columns.map((c, n) => {
               return (
-                <div key={c.key} className="cal-day">
+                <div key={c.key} className={`cal-day ${offDays.has(c.date) ? 'off' : ''}`}>
                   {[...Array((H1 - H0) * 2)].map((_, i) => {
                     const m = H0 * 60 + i * 30;
                     const k = `${c.key}|${m}`;
@@ -285,15 +338,18 @@ export function Schedule({ onRoadmap }: { onRoadmap?: (r: Row) => void } = {}) {
                       />
                     );
                   })}
-                  {placed.map(({ e, lane, lanes }) => {
-                    const top = ((Math.max(mins(e.start_datetime), H0 * 60) - H0 * 60) / 30) * SLOT;
-                    const height = Math.max(20, ((Math.min(mins(e.end_datetime), H1 * 60) - Math.max(mins(e.start_datetime), H0 * 60)) / 30) * SLOT - 2);
+                  {laid[n].map(({ key, e, d, from, to, lane, lanes }) => {
+                    const top = ((Math.max(from, H0 * 60) - H0 * 60) / 30) * SLOT;
+                    const height = Math.max(20, ((Math.min(to, H1 * 60) - Math.max(from, H0 * 60)) / 30) * SLOT - 2);
+                    const box = { top, height, left: `calc(${(lane / lanes) * 100}% + 2px)`, width: `calc(${100 / lanes}% - 4px)` };
+                    if (d) return <TrainingBlock key={key} d={d} wide={view === 'Day'} style={box} onOpen={setOpened} />;
+                    if (!e) return null;
                     const tr = byId(db.trainers, e.trainer_id);
                     return (
                       <div
                         key={e.id}
                         className={`cal-ev ${catOf(e.category).cls} ${e._rm ? 'from-rm' : ''}`}
-                        style={{ top, height, left: `calc(${(lane / lanes) * 100}% + 2px)`, width: `calc(${100 / lanes}% - 4px)` }}
+                        style={box}
                         draggable={!e._rm}
                         onDragStart={(ev) => ev.dataTransfer.setData('text/event', String(e.id))}
                         onClick={(ev) => { ev.stopPropagation(); openEv(e); }}
@@ -316,17 +372,18 @@ export function Schedule({ onRoadmap }: { onRoadmap?: (r: Row) => void } = {}) {
           </div>
         </div>
       )}
+      {opened && <TrainingDayModal d={opened} onClose={() => setOpened(null)} />}
     </>
   );
 }
 
-function MonthGrid({ anchor, events, onOpen, over, setOver, onMove, onAdd }: { anchor: string; events: Row[]; onOpen: (e: Row) => void; over: string; setOver: (k: string) => void; onMove: (id: number, date: string) => void; onAdd: (date: string) => void }) {
+function MonthGrid({ anchor, events, trainings, offDays, onOpen, onDay, over, setOver, onMove, onAdd }: { anchor: string; events: Row[]; trainings: TrainingDay[]; offDays: Map<string, string>; onOpen: (e: Row) => void; onDay: (d: TrainingDay) => void; over: string; setOver: (k: string) => void; onMove: (id: number, date: string) => void; onAdd: (date: string) => void }) {
   const s = useStore();
   const today = todayStr();
   const first = `${anchor.slice(0, 7)}-01`;
   const start = startOfWeek(first);
   const month = anchor.slice(0, 7);
-  const weeks = Math.ceil((((parseDate(first).getDay() + 6) % 7) + new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0).getDate()) / 7);
+  const weeks = monthWeeks(month);
   return (
     <div className="cal">
       <div className="cal-month">
@@ -335,10 +392,11 @@ function MonthGrid({ anchor, events, onOpen, over, setOver, onMove, onAdd }: { a
           const d = addDays(start, i);
           const list = events.filter((e) => e.start_datetime.slice(0, 10) === d && e.title !== 'Morning Huddle').sort((a, b) => a.start_datetime.localeCompare(b.start_datetime));
           const huddle = events.some((e) => e.start_datetime.slice(0, 10) === d && e.title === 'Morning Huddle');
+          const classes = trainings.filter((x) => x.date === d), room = Math.max(1, 4 - classes.length);
           return (
             <div
               key={d}
-              className={`cal-mcell ${d.slice(0, 7) !== month ? 'out' : ''} ${d === today ? 'today' : ''} ${over === d ? 'over' : ''}`}
+              className={`cal-mcell ${d.slice(0, 7) !== month ? 'out' : ''} ${d === today ? 'today' : ''} ${offDays.has(d) ? 'off' : ''} ${over === d ? 'over' : ''}`}
               onClick={() => onAdd(d)}
               onDragOver={(ev) => { ev.preventDefault(); setOver(d); }}
               onDragLeave={() => setOver('')}
@@ -346,12 +404,18 @@ function MonthGrid({ anchor, events, onOpen, over, setOver, onMove, onAdd }: { a
             >
               <span className="dnum">{Number(d.slice(8))}</span>
               {huddle && <span className="small faint"> · huddle</span>}
-              {list.slice(0, 4).map((e) => (
+              {offDays.has(d) && <span className="cal-off">{offDays.get(d)}</span>}
+              {classes.map((x) => (
+                <button key={x.c.id} className={`cal-chip tr ${batchTone(x.c)}`} onClick={(ev) => { ev.stopPropagation(); onDay(x); }} title={`${x.c.name} · ${x.stage.name} · Day ${x.day} of ${x.stage.days.length}${cameOf(x) ? ` · ${cameOf(x)}` : ''}`}>
+                  <b>{x.c.name}</b><span>{x.stage.short} D{x.day}</span>
+                </button>
+              ))}
+              {list.slice(0, room).map((e) => (
                 <div key={e.id} className={`cal-chip ${catOf(e.category).cls} ${e._rm ? 'from-rm' : ''}`} draggable={!e._rm} onDragStart={(ev) => ev.dataTransfer.setData('text/event', String(e.id))} onClick={(ev) => { ev.stopPropagation(); onOpen(e); }} title={`${e.title} · ${trainerName(s.db, e.trainer_id)} · ${fmtTime(e.start_datetime)}`}>
                   {fmtTime(e.start_datetime).replace(':00', '').replace(' ', '').toLowerCase()} {trainerName(s.db, e.trainer_id)}: {e.title}
                 </div>
               ))}
-              {list.length > 4 && <div className="small faint" style={{ padding: '1px 5px' }}>+{list.length - 4} more</div>}
+              {list.length > room && <div className="small faint" style={{ padding: '1px 5px' }}>+{list.length - room} more</div>}
             </div>
           );
         })}

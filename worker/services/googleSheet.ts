@@ -8,6 +8,7 @@
 import type { Row, Store } from '../db.ts';
 import { autoNcns, importDiscordRows, nowIn } from '../discord.ts';
 import { matchTrainee, parseStamp } from '../../src/lib/attendance.ts';
+import { ownTrainings } from '../../src/lib/refreshers.ts';
 
 export const DISCORD_SHEET_ID = '1s2919BfaxPvt3y5EeEfuxJeWpvn2Z0NVoo_tAXOfNOs';
 export const DISCORD_SHEET_GID = 564695155;
@@ -190,7 +191,12 @@ export async function openSheet(settings: Record<string, string>, sheetId?: stri
   return { tabs, tz, logGid, read: (t) => { if (!twice.includes(t.gid)) return read(t); let g = got.get(t.gid); if (!g) got.set(t.gid, g = read(t)); return g; } };
 }
 /** The earliest first day among the batches still in training. */
-const firstDay = async (store: Store) => (await store.all('cohorts')).filter((c) => c.status !== 'Completed' && c.start_date).map((c) => String(c.start_date)).sort()[0] || '';
+const firstDay = async (store: Store) => {
+  const [cohorts, trainees] = await Promise.all([store.all('cohorts'), store.all('trainees')]);
+  // A batch known only from its refreshers had its training long ago: their own days count, not the batch's.
+  const past = (id: number) => { const all = trainees.filter((t) => t.cohort_id === id); return all.length > 0 && all.every((t) => t.refresher); };
+  return [...cohorts.filter((c) => c.status !== 'Completed' && c.start_date && !past(c.id)).map((c) => String(c.start_date)), ...trainees.flatMap((t) => ownTrainings(t).map((x) => x.start))].sort()[0] || '';
+};
 /** The attendance day a number of days ago (YYYY-MM-DD). */
 const daysAgo = (settings: Record<string, string>, n: number) =>
   new Date(Date.parse(`${nowIn(settings.attendance_tz || 'America/New_York').date}T12:00:00Z`) - n * 864e5).toISOString().slice(0, 10);

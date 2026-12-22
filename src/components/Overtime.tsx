@@ -4,6 +4,7 @@ import { http, useStore } from '../store';
 import { Modal } from './ui';
 import { cohortName, nowIn, type DB, type Row } from '../lib/metrics';
 import { hourRulesOf, overridesOf, ROUTE, stageOn, type StageKey } from '../lib/program';
+import { isRefresher } from '../lib/refreshers';
 import { decidedBy, decisionOf, expectedOn, extensionOf, fmtSpan, hhmm, leadName, otAllowance, overtimeOf, pendingOvertime, stretches, toMinutes, type Overtime } from '../lib/overtime';
 import { fmtClock } from '../lib/attendance';
 import { fmtDate } from '../lib/util';
@@ -134,11 +135,12 @@ export function ExtensionModal({ c, traineeId, date: first, onClose }: { c: Row;
   const { db } = useStore();
   const { busy, decide } = useDecide();
   const [date, setDate] = useState(first || todayOf(db));
-  const people = db.trainees.filter((t) => t.cohort_id === c.id && (t.deployment_status === 'In Training' || t.id === traineeId));
+  const who = db.trainees.find((t) => t.id === traineeId), alone = isRefresher(who); // a refresher has hours of their own
+  const people = db.trainees.filter((t) => t.id === traineeId || (!alone && t.cohort_id === c.id && t.deployment_status === 'In Training'));
   const [picked, setPicked] = useState<number[]>(traineeId ? [traineeId] : people.map((t) => t.id));
   const [typed, setTyped] = useState('');
   const [note, setNote] = useState('');
-  const sh = expectedOn(db, { cohort_id: c.id }, date);
+  const hours = expectedOn(db, alone ? who : { cohort_id: c.id }, date), sh = hours?.to ? hours : null, name = alone ? who!.full_name : c.name;
   // Starts at the latest log-out past the expected end that day, else an hour after the end.
   const latest = Math.max(0, ...picked.map((id) => overtimeOf(db, recordOn(db, id, date))).filter((x): x is Overtime => !!x).map((x) => toMinutes(x.out)));
   const until = typed || (sh ? hhmm(Math.min(latest || toMinutes(sh.to) + 60, 23 * 60 + 59)) : '');
@@ -147,7 +149,7 @@ export function ExtensionModal({ c, traineeId, date: first, onClose }: { c: Row;
     if (await decide(picked.map((id) => ({ trainee_id: id, date, action: 'approve', time: until, note })), `Extension approved until ${fmtClock(until)} on ${day(date)}`)) onClose();
   };
   return (
-    <Modal title={`Approve An Extension · ${c.name}`} onClose={onClose} footer={<>
+    <Modal title={`Approve An Extension · ${name}`} onClose={onClose} footer={<>
       <button className="btn" onClick={onClose}>Cancel</button>
       <button className="btn btn-primary" onClick={save} disabled={busy || !sh || short || !picked.length}><Check size={14} /> Approve Extension</button>
     </>}>
@@ -156,7 +158,7 @@ export function ExtensionModal({ c, traineeId, date: first, onClose }: { c: Row;
           <label className="field"><span>Day</span><input className="input" type="date" value={date} onChange={(e) => { setDate(e.target.value); setTyped(''); }} /></label>
           <label className="field"><span>Approved until</span><input className="input" type="time" value={until} onChange={(e) => setTyped(e.target.value)} disabled={!sh} /></label>
         </div>
-        <p className="small muted mb" style={{ marginTop: 6 }}>{sh ? `Expected hours that day: ${fmtClock(sh.from)} – ${fmtClock(sh.to)} (${sh.stage}).` : `${c.name} has no training that day.`}
+        <p className="small muted mb" style={{ marginTop: 6 }}>{sh ? `Expected hours that day: ${fmtClock(sh.from)} – ${fmtClock(sh.to)} (${sh.stage}).` : `${name} has no expected hours that day.`}
           {short && <b style={{ color: 'var(--bad)' }}> The extension must end after {fmtClock(sh!.to)}.</b>}</p>
         <div className="field"><span>For</span>
           {people.map((t) => {

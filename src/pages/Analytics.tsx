@@ -9,6 +9,7 @@ import { Badge, Card, Empty, Kpi, Stars, Tabs } from '../components/ui';
 import { ChartTip, DownloadChart, Legend, SERIES } from '../components/charts';
 import { breakOf, payByTrainee, payDays, rateOf, total, totalHours } from '../lib/salary';
 import { activeTrainers, attendanceRate, byId, cohortName, competencyDelta, eventHours, inRange, rangeBounds, teamTasks, traineeName, trainerName, type Row } from '../lib/metrics';
+import { batchPeople, onlyRefreshers } from '../lib/refreshers';
 import { avg, downloadCsv, fmtDate, fmtFull, fmtMonth, money, pct, sum, todayStr } from '../lib/util';
 
 type Tab = 'overview' | 'reports' | 'feedback';
@@ -31,9 +32,9 @@ export default function Analytics() {
   }, [printing]);
 
   const d = useMemo(() => {
-    const cohorts = db.cohorts.filter((c) => (filters.cohortId === 'all' || c.id === filters.cohortId) && (c.start_date || '') <= b.to && (c.end_date || '9999') >= b.from).sort((a, b2) => (a.start_date || '').localeCompare(b2.start_date || ''));
+    const cohorts = db.cohorts.filter((c) => !onlyRefreshers(db, c) && (filters.cohortId === 'all' || c.id === filters.cohortId) && (c.start_date || '') <= b.to && (c.end_date || '9999') >= b.from).sort((a, b2) => (a.start_date || '').localeCompare(b2.start_date || ''));
     const cids = new Set(cohorts.map((c) => c.id));
-    const trainees = db.trainees.filter((t) => cids.has(t.cohort_id));
+    const trainees = batchPeople(db).filter((t) => cids.has(t.cohort_id));
     const tids = new Set(trainees.map((t) => t.id));
     const deployed = trainees.filter((t) => t.deployment_status === 'Deployed');
     const dropped = trainees.filter((t) => t.deployment_status === 'Dropped/Attrited');

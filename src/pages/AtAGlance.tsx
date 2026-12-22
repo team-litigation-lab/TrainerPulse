@@ -4,6 +4,7 @@ import { useStore } from '../store';
 import { Empty } from '../components/ui';
 import { ChartTip, DownloadAllCharts, DownloadChart, SERIES } from '../components/charts';
 import { byId, inRange, rangeBounds, trainerName, type Row } from '../lib/metrics';
+import { batchPeople } from '../lib/refreshers';
 import { fmtMonth } from '../lib/util';
 
 /* "At a glance" charts on YTD Analytics & Reports. Colors are the app's validated categorical slots,
@@ -45,7 +46,7 @@ export default function AtAGlance() {
 
   // Trainee outcomes (bar)
   const cohortIds = new Set(db.cohorts.filter((c) => inCohort(c.id) && (c.start_date || '') <= b.to && (c.end_date || '9999') >= b.from).map((c) => c.id));
-  const trainees = db.trainees.filter((t) => cohortIds.has(t.cohort_id));
+  const trainees = batchPeople(db).filter((t) => cohortIds.has(t.cohort_id));
   const outcomeNames = [...new Set(trainees.map((t) => t.deployment_status || 'In Training'))];
   const outcomes = outcomeNames.map((n) => ({ name: n, Trainees: trainees.filter((t) => (t.deployment_status || 'In Training') === n).length })).sort((a, b2) => b2.Trainees - a.Trainees);
 

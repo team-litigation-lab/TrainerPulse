@@ -268,7 +268,7 @@ export const FORMS: Record<string, FormDef> = {
       { name: 'mock_score', label: 'Mock Call / Simulation (1–5)', type: 'number', min: 1, max: 5, step: 0.1 },
       { name: 'qa_score', label: 'QA Score (%)', type: 'number', min: 0, max: 100 },
       { name: 'overall_status', label: 'Status Badge', type: 'select', required: true, options: () => ['On Track', 'Needs Coaching', 'At Risk', 'Ready for Production'] },
-      { name: 'deployment_status', label: 'Deployment Status', type: 'select', required: true, options: () => ['In Training', 'Graduated', 'Deployed', 'Dropped/Attrited'] },
+      { name: 'deployment_status', label: 'Deployment Status', type: 'select', required: true, options: () => ['In Training', 'Refresher', 'Graduated', 'Deployed', 'Dropped/Attrited'] },
       { name: 'deployment_date', label: 'Deployment Date', type: 'date' },
       { name: 'retained_90_days', label: 'Retained 90 days?', type: 'select', options: () => [none('— Not yet known —'), { value: 1, label: 'Yes' }, { value: 0, label: 'No' }] },
       { name: 'outcome', label: 'Year-End Outcome', type: 'select', options: () => [none('— From deployment status —'), ...OUTCOMES] },
@@ -276,6 +276,7 @@ export const FORMS: Record<string, FormDef> = {
     ],
     defaults: (s) => ({ overall_status: 'On Track', deployment_status: 'In Training', cohort_id: s.filters.cohortId === 'all' ? '' : s.filters.cohortId }),
     validate: (r) => (r.deployment_status === 'Deployed' && !r.deployment_date ? 'Add a deployment date for deployed trainees' : null),
+    after: async (saved, _r, s, initial) => { if (initial.id && saved.deployment_status === 'Refresher' && initial.deployment_status !== 'Refresher') await s.refresh(); }, // absences that were only assumed are gone
   },
   cohort: {
     table: 'cohorts', noun: 'Batch',

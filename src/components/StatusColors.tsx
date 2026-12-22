@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 
 /** One color per trainee status, and one per kind of absence: the grid and the dropdowns use the same colors. */
 export const STATUS_CLASS: Record<string, string> = {
-  'In Training': 'c-training', 'Endorsed to Client': 'c-client', 'Endorsed to VLF': 'c-vlf', EOP: 'c-eop', RL: 'c-rl', NCNS: 'c-ncns',
+  'In Training': 'c-training', Refresher: 'c-refresher', 'Endorsed to Client': 'c-client', 'Endorsed to VLF': 'c-vlf', EOP: 'c-eop', RL: 'c-rl', NCNS: 'c-ncns',
 };
 export const DAY_KEY: { code: string; name: string; cls: string }[] = [
   { code: 'P', name: 'Present', cls: 'P' },
@@ -29,7 +29,7 @@ export const SHEET_DAY_LIST = [
   { value: 'Excused', fg: '1B64BE', bg: 'E3EFFD' },
 ];
 export const SHEET_STATUS_LIST = [
-  { value: 'In Training', fg: '1B64BE', bg: 'E3EFFD' }, { value: 'Endorsed to Client', fg: '0A7D33', bg: 'E4F5EA' },
+  { value: 'In Training', fg: '1B64BE', bg: 'E3EFFD' }, { value: 'Refresher', fg: '6A3FD0', bg: 'EFE9FD' }, { value: 'Endorsed to Client', fg: '0A7D33', bg: 'E4F5EA' },
   { value: 'Endorsed to VLF', fg: '0B7A75', bg: 'DDF4F2' }, { value: 'EOP', fg: 'B4480B', bg: 'FDE9DA' },
   { value: 'RL', fg: '4B5563', bg: 'E8EAEE' }, { value: 'NCNS', fg: 'C22B2B', bg: 'FDE7E7' },
 ];

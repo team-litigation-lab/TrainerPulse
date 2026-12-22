@@ -107,7 +107,7 @@ export function profileCrawler(store: Store) {
     tick(); if (!r) { f.push({ level: 'warn', text: 'The Requirements folders have not been read yet.' }); return; }
     if (r.error) f.push({ level: 'fail', text: r.error });
     if (Date.now() - Date.parse(r.at) > 2 * 3600_000) f.push({ level: 'fail', text: `The Requirements folders were last read ${Math.round((Date.now() - Date.parse(r.at)) / 3600_000)} hours ago (they are read every 15 minutes).` });
-    tick(); if (r.no_folder?.length) f.push({ level: 'warn', text: `No trainee folder found for: ${r.no_folder.join(', ')}` });
+    tick(); if (r.no_folder?.length) f.push({ level: 'warn', text: `No trainee folder shared with the robot account for: ${r.no_folder.join(', ')}` });
     tick(); if (r.no_requirements?.length) f.push({ level: 'warn', text: `No Requirements folder inside the trainee folder of: ${r.no_requirements.join(', ')}` });
     // a picture with a plain name may be the missing one
     const plain = (n: string) => (r!.unnamed?.[n] ? `; ${r!.unnamed[n]} picture(s) with a plain name` : '');

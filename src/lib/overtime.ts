@@ -6,6 +6,7 @@
  */
 import { matt, trainerName, type DB, type Row } from './metrics';
 import { scheduleOf, setRules } from './program';
+import { onRefresher, trainingOn } from './refreshers';
 
 /** "17:42" or "17:42:10" as minutes; "24:10" is ten past midnight, the next day. */
 export const toMinutes = (t?: string | null) => { const m = /^(\d{1,2}):(\d{2})/.exec(String(t || '')); return m ? Number(m[1]) * 60 + Number(m[2]) : NaN; };
@@ -27,8 +28,13 @@ export function stretches(rec: Row): [number, number][] {
 
 type Hours = { from: string; to: string; stage: string };
 const kept = new WeakMap<object, Map<string, Hours>>();
-/** The expected hours for a trainee's batch on a date; null when it has no training that day. Worked out once per data load. */
+/** The expected hours for a trainee's batch on a date, or those a trainer set for a refresher; null when there are none that day. Worked out once per data load. */
 export function expectedOn(db: DB, trainee: Row | undefined, date: string): Hours | null {
+  if (onRefresher(trainee, date)) {
+    setRules(db);
+    const own = trainingOn(trainee, undefined, date)?.stage;
+    return own?.from || own?.to ? { from: own.from, to: own.to, stage: own.name } : null;
+  }
   let days = kept.get(db);
   if (!days) {
     days = new Map();

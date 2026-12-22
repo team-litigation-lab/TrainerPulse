@@ -141,5 +141,5 @@ export const REPORTS = [
 ] as const;
 
 export function subtitleFor(s: Scope) {
-  return `${s.cohortId === 'all' ? 'All cohorts' : cohortName(s.db, s.cohortId)} · ${s.from} to ${s.to}`;
+  return `${s.cohortId === 'all' ? 'All batches' : cohortName(s.db, s.cohortId)} · ${s.from} to ${s.to}`;
 }

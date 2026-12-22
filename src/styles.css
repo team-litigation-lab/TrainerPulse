@@ -122,7 +122,6 @@ table.table { width: 100%; border-collapse: collapse; font-size: 16.5px; }
 .table tbody tr.click:hover { background: var(--surface-2); }
 .table .num { text-align: right; font-variant-numeric: tabular-nums; }
 .table tfoot td { font-weight: 700; background: var(--surface-2); }
-.table .group td { background: var(--surface-2); font-weight: 700; padding: 7px 12px; }
 
 .progress { height: 6px; border-radius: 999px; background: var(--surface-3); overflow: hidden; min-width: 60px; flex: 1; }
 .progress > div { height: 100%; background: var(--accent); border-radius: 999px; }
@@ -198,9 +197,9 @@ table.table { width: 100%; border-collapse: collapse; font-size: 16.5px; }
 /* ---------- calendar ---------- */
 .cal { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); overflow: auto; }
 .cal-grid { display: grid; min-width: 720px; }
-.cal-head { position: sticky; top: 0; z-index: 3; background: var(--surface); border-bottom: 1px solid var(--border); padding: 8px; text-align: center; font-weight: 700; font-size: 16px; }
+.cal-head { position: sticky; top: 0; z-index: 3; background: var(--surface); border-bottom: 1px solid var(--border); padding: 8px 4px; text-align: center; font-weight: 700; font-size: 16px; }
 .cal-head.today { color: var(--accent-text); }
-.cal-time { font-size: 14px; color: var(--text-3); text-align: right; padding: 0 6px; height: 48px; transform: translateY(-7px); }
+.cal-time { font-size: 14px; color: var(--text-3); text-align: right; padding: 0 6px; height: 48px; transform: translateY(-7px); white-space: nowrap; }
 .cal-day { position: relative; border-left: 1px solid var(--border); }
 .cal-slot { height: 48px; border-bottom: 1px solid var(--border); }
 .cal-slot:hover, .cal-slot.over, .cal-mcell.over { background: var(--accent-soft); }
@@ -728,6 +727,11 @@ table.table { font-size: 17.5px; }
 .ot-row .ot-out { white-space: nowrap; }
 @media (max-width: 760px) { .ot-row { grid-template-columns: 1fr; } .ot-list { max-height: 46vh; } }
 .ot-hours th, .ot-hours td { padding: 8px 10px; }
+.modal:has(.plan-days) { max-width: 940px; }
+.plan-days input[type=time] { width: 134px; }
+.plan-days input[type=number] { width: 66px; }
+.plan-days input:disabled { opacity: .45; }
+.modal-body .plan-days input[type=date] { font-size: 16.5px; padding: 4px 8px; }
 .ot-panel { border-left: 4px solid var(--bad); }
 .ot-who { font-weight: 400; gap: 8px; cursor: pointer; }
 .legend-row .att-t { min-width: 34px; text-align: center; font-size: 12px; }
@@ -973,6 +977,7 @@ table.table { font-size: 17.5px; }
 .att.RL { background: var(--c-rl-bg); color: var(--c-rl); border-color: transparent; }
 .st-pill { display: inline-flex; align-items: center; gap: 4px; font-weight: 800; font-size: 14px; border-radius: 999px; padding: 4px 10px; border: 1.5px solid currentColor; cursor: pointer; white-space: nowrap; background: var(--surface); }
 .st-pill.c-training { color: var(--c-training); background: var(--c-training-bg); }
+.st-pill.c-refresher { color: var(--purple); background: var(--purple-bg); }
 .st-pill.c-client { color: var(--c-client); background: var(--c-client-bg); }
 .st-pill.c-vlf { color: var(--c-vlf); background: var(--c-vlf-bg); }
 .st-pill.c-eop { color: var(--c-eop); background: var(--c-eop-bg); }
@@ -1019,26 +1024,41 @@ table.table { font-size: 17.5px; }
 .lc-pill.good { color: var(--good); background: var(--good-bg); }
 .lc-pill.warn { color: var(--warn); background: var(--warn-bg); }
 .lc-pill.bad { color: var(--bad); background: var(--bad-bg); }
-.lc-pill.neutral { color: var(--text); background: var(--surface-2); }
+.lc-pill.neutral { color: var(--text); background: var(--surface); border-color: var(--edge); }
 .profile-photo { width: 84px; height: 84px; border-radius: 50%; object-fit: cover; border: 3px solid var(--surface-2); flex: none; }
 .profile-photo.empty { display: inline-flex; align-items: center; justify-content: center; background: var(--surface-2); color: var(--muted); }
 .profile-sec.tone-coach { border-left-color: var(--c-sl); background: var(--surface-2); }
 .coach-tips { margin: 0; padding-left: 18px; display: grid; gap: 5px; }
 .tp-avatar { width: 28px; height: 28px; border-radius: 50%; object-fit: cover; flex: none; }
 
-/* ---- Trainee Profiles page (Profiles.tsx): a gold line under each batch, a navy band with each trainee's name that folds the profile ---- */
-.pf-batch { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 14px; margin: 30px 0 16px; padding-bottom: 8px; border-bottom: 4px solid var(--gold-500); font-size: 26px; }
-.pf-batch small { font-size: 16px; font-weight: 700; color: var(--text-2); }
-.profile-card { overflow: hidden; border: 2px solid var(--band); }
-.pf-band { position: relative; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 11px 14px 11px 12px; background: var(--band); color: #fff; border-left: 6px solid var(--gold-500); print-color-adjust: exact; -webkit-print-color-adjust: exact; } /* printed on its band too, or the white name would come out pale on paper */
-.pf-band h3 { min-width: 0; margin-right: 4px; font-size: 22px; text-transform: none; }
-.pf-band h3 button { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 0; border: 0; background: none; text-align: left; letter-spacing: inherit; text-transform: inherit; }
-.pf-band h3 button::after { content: ''; position: absolute; inset: 0; } /* the whole band folds it, except the buttons on the band */
-.pf-band .fold-chev { flex: none; margin: 0; color: var(--gold-500); }
-.pf-band .lc-pill { border-color: transparent; }
+/* ---- Trainee Profiles page (Profiles.tsx): white, with a pale heading and a thin edge in each batch's color, and under it a row with each trainee's name; both fold ---- */
+.pf-pick { width: auto; min-width: 178px; font-weight: 700; }
+.pf-group { margin: 20px 0 28px; border: 1px solid var(--border-strong); border-radius: 14px; background: var(--surface); overflow: hidden; }
+.pf-batch { position: relative; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 16px; margin: 0; padding: 13px 18px 13px 14px; border-left: 5px solid var(--b); background: var(--b-bg); font-size: 25px; }
+.pf-batch button { display: inline-flex; align-items: center; gap: 8px; padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; }
+.pf-batch button::after { content: ''; position: absolute; inset: 0; } /* the whole heading folds the batch */
+.pf-batch .fold-chev { flex: none; margin: 0; color: var(--text-2); }
+.pf-batch button[aria-expanded=true] .fold-chev { transform: rotate(90deg); }
+.pf-batch small { font-size: 16px; font-weight: 700; color: var(--text-2); text-transform: none; }
+.pf-batch .pf-count { margin-left: auto; }
+.pf-list { padding: 14px 14px 0; }
+.pf-list > .mb { margin-bottom: 14px; }
+.profile-card { overflow: hidden; border: 1px solid var(--border-strong); box-shadow: none; }
+.pf-band { position: relative; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 11px 14px 11px 12px; }
+.profile-card.open .pf-band { border-bottom: 1px solid var(--border); background: var(--wash); }
+.pf-band h3 { min-width: 0; margin-right: 4px; font-size: 21px; font-weight: 800; text-transform: none; }
+.pf-band h3 button { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; letter-spacing: inherit; text-transform: inherit; }
+.pf-band h3 button::after { content: ''; position: absolute; inset: 0; } /* the whole row folds it, except the buttons on it */
+.pf-band .fold-chev { flex: none; margin: 0; }
 .pf-band .row { position: relative; margin-left: auto; }
-.pf-band .btn { background: rgba(0, 0, 0, .18); border-color: rgba(255, 255, 255, .55); color: #fff; box-shadow: none; }
-.pf-band .btn:hover { background: rgba(0, 0, 0, .32); border-color: #fff; }
+@media (max-width: 760px) {
+  .pf-list { padding: 8px 8px 0; }
+  .pf-list > .mb { margin-bottom: 8px; }
+  .pf-band { padding-left: 8px; padding-right: 8px; }
+  .pf-band .row { flex-wrap: wrap; margin-left: 0; }
+  .pf-band .lc-pill { white-space: normal; }
+  .pf-batch .pf-count { margin-left: 0; }
+}
 
 /* ---- Module Health (ModuleHealth.tsx) ---- */
 .crawl-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 10px; }
@@ -1051,3 +1071,54 @@ table.table { font-size: 17.5px; }
 .crawl-pill.fail { color: var(--bad); background: var(--bad-bg); }
 .crawl-list { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; display: grid; gap: 3px; }
 .crawl-list li.fail { color: var(--bad); font-weight: 600; }
+
+/* ---- Trainee Tracker (Trainees.tsx): each batch on its own band above its trainees, and scores out of 5 ---- */
+.table tbody tr.group td, .table tbody tr.group:hover td { background: var(--b-bg, var(--wash)); font-size: 18px; font-weight: 800; padding: 11px 14px 11px 20px; box-shadow: inset 5px 0 0 var(--b, var(--edge-strong)); }
+.tracker tbody tr:not(.group) td { border-right: 0; background: var(--surface); }
+.tracker tbody tr:not(.group):hover td { background: var(--hover); }
+.tracker th, .tracker tbody tr:not(.group) td { padding-left: 11px; padding-right: 11px; }
+.tracker th { letter-spacing: .05em; }
+.tracker tbody tr:not(.group) td:first-child .strong { white-space: nowrap; }
+.score { font-weight: 800; white-space: nowrap; }
+.score small { margin-left: 1px; font-size: .78em; font-weight: 700; color: var(--text-3); }
+.score.low, .score.low small { color: var(--bad); }
+.score-btn { padding: 2px 4px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; font-variant-numeric: inherit; white-space: nowrap; }
+.score-btn:hover { background: var(--accent-soft); }
+.add-score { font-size: 14.5px; font-weight: 800; color: var(--accent-text); text-decoration: underline dotted; text-underline-offset: 3px; }
+.score-read { margin: 10px 0; font-size: 26px; }
+.score-read .bad-text, .score-read .faint { font-size: 16px; }
+
+/* ---- Training days on the calendar (Operations.tsx): one color per batch, its name on a solid band, white on it at least 4.6:1 ---- */
+.batch-1 { --b: var(--batch-1); --b-bg: var(--batch-1-bg); }
+.batch-2 { --b: var(--batch-2); --b-bg: var(--batch-2-bg); }
+.batch-3 { --b: var(--batch-3); --b-bg: var(--batch-3-bg); }
+.cal-tr { container-type: inline-size; position: absolute; z-index: 2; display: flex; flex-direction: column; gap: 2px; padding: 0 5px 5px 6px; overflow: hidden; border: 1px solid var(--border-strong); border-left: 4px solid var(--b); border-radius: 7px; background: var(--surface); color: var(--text); font: inherit; font-size: 14px; font-weight: 600; line-height: 1.3; text-align: left; cursor: pointer; }
+.cal-tr:hover { box-shadow: 0 0 0 1.5px var(--b); }
+.cal-tr > * { flex: none; overflow-wrap: break-word; hyphens: auto; }
+@container (max-width: 86px) { .cal-tr > * { font-size: 13px; } } /* three batches side by side */
+.cal-tr-band { margin: 0 -5px 4px -6px; padding: 4px 6px; background: var(--b-bg); font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cal-tr-name { font-weight: 800; }
+.cal-tr-in { margin-top: 2px; font-weight: 800; color: var(--good); }
+.cal-tr-in.some { color: var(--warn); }
+.cal-tr-in.none { color: var(--bad); }
+.cal-chip.tr { display: block; width: 100%; padding: 2px 6px 3px; border: 0; border-left: 4px solid var(--b); background: var(--b-bg); color: var(--text); font-family: inherit; font-weight: 600; line-height: 1.3; text-align: left; cursor: pointer; }
+.cal-chip.tr:hover { box-shadow: 0 0 0 1.5px var(--b); }
+.cal-chip.tr > * { display: block; overflow: hidden; text-overflow: ellipsis; }
+.cal-off { display: block; font-size: 13px; font-weight: 700; line-height: 1.25; color: var(--gold-ink); }
+.cal-day.off, .cal-mcell.off { background: var(--wash); }
+.dot.of-batch { background: var(--b); }
+.day-head { margin: 0 0 12px; line-height: 1.6; }
+.day-why { margin: 12px 0 0; }
+
+/* ---- Refreshers on the Attendance page: each training's days in a line that wraps, so nothing scrolls sideways ---- */
+.rf-row { display: grid; grid-template-columns: minmax(180px, 230px) auto minmax(0, 1fr) auto; align-items: start; gap: 12px 18px; padding: 14px 16px; }
+.rf-row + .rf-row { border-top: 1px solid var(--border); }
+.rf-what { display: grid; gap: 14px; }
+.rf-tr { display: flex; flex-wrap: wrap; gap: 10px 22px; }
+.rf-at { flex: 1 1 300px; }
+.rf-days { display: flex; flex: 2 1 460px; flex-wrap: wrap; gap: 8px 6px; }
+.rf-day { display: grid; justify-items: center; align-content: start; gap: 3px; min-width: 40px; }
+.rf-day > span { padding: 2px 5px; border-radius: 5px; font-size: 13px; font-weight: 700; line-height: 1.15; text-align: center; color: var(--text-2); }
+.rf-day > span small { display: block; font-size: 12px; font-weight: 600; }
+.rf-day.is-today > span { background: #e8b54a; color: #0f2148; }
+@media (max-width: 900px) { .rf-row { grid-template-columns: 1fr auto; } .rf-what { grid-column: 1 / -1; order: 1; } .rf-row > .btn { order: 2; justify-self: start; } }

@@ -7,30 +7,34 @@ import { useContact } from '../lib/fresh';
 import { fmtDate, relTime, todayStr } from '../lib/util';
 import { extractStamps, type SheetRow } from '../lib/attendance';
 import { statusPatch, type TraineeStatus } from '../lib/program';
+import { onRefresher } from '../lib/refreshers';
 
 /** The only statuses a trainer sets by hand; everything else comes from the Discord time stamps (no stamp = NCNS). */
 export const MANUAL_STATUSES = ['Sick Leave', 'RL', 'EOP', 'Endorsed to Client'] as const;
+/** On a refresher's day nothing is assumed, so whether they came in can be set as well. */
+const REFRESHER_STATUSES = ['Present', 'NCNS', ...MANUAL_STATUSES] as const;
 
-/** Changes a day counted NCNS (or any day) to Sick Leave, RL, EOP or Endorsed to Client. RL, EOP and Endorsed also end the trainee's training. */
+/** Changes a day counted NCNS (or any day) to Sick Leave, RL, EOP or Endorsed to Client, a refresher's also to Present or NCNS. RL, EOP and Endorsed also end the trainee's training. */
 export function StatusPicker({ trainee, date, record, compact, wide }: { trainee: Row; date: string; record: Row | null; compact?: boolean; wide?: boolean }) {
   const s = useStore();
   const [busy, setBusy] = useState(false);
+  const back = onRefresher(trainee, date);
   const set = async (st: string) => {
     if (!st) return;
-    const leaves = st !== 'Sick Leave';
-    if (leaves && !window.confirm(`${trainee.full_name}: ${st} from ${fmtDate(date)}? This ends their training in TrainerPulse.`)) return;
+    const leaves = ['RL', 'EOP', 'Endorsed to Client'].includes(st);
+    if (leaves && !window.confirm(`${trainee.full_name}: ${st} from ${fmtDate(date)}? This ends their ${back ? 'refresher' : 'training'} in TrainerPulse.`)) return;
     setBusy(true);
     let ok = true;
     if (st === 'Endorsed to Client') {
       // Endorsed: no longer expected in training, so an automatic NCNS for that day goes away.
       if (record?.source === 'auto') ok = await http('DELETE', `/api/attendance_records/${record.id}`).then(() => true, (e) => { s.toast(e.message, 'error'); return false; });
     } else {
-      const data = { status: 'Absent', org_status: st, source: 'manual', logged_by_trainer_id: s.me || null };
+      const data = { status: st === 'Present' ? st : 'Absent', org_status: st, source: 'manual', logged_by_trainer_id: s.me || null };
       ok = !!(record ? await s.update('attendance_records', record.id, data, { silent: true }) : await s.create('attendance_records', { trainee_id: trainee.id, date, ...data }, { silent: true }));
     }
     if (ok && leaves) {
       const c = s.db.cohorts.find((x) => x.id === trainee.cohort_id);
-      ok = !!(await s.update('trainees', trainee.id, { ...statusPatch(trainee, c, st as TraineeStatus), exit_date: date }, { silent: true }));
+      ok = !!(await s.update('trainees', trainee.id, statusPatch(trainee, c, st as TraineeStatus, date), { silent: true }));
     }
     if (ok) s.toast(`${trainee.full_name} · ${fmtDate(date)}: ${st}`);
     if (ok && st === 'Endorsed to Client') await s.refresh();
@@ -39,7 +43,7 @@ export function StatusPicker({ trainee, date, record, compact, wide }: { trainee
   return (
     <select className="input" style={{ maxWidth: wide ? undefined : compact ? 190 : 240 }} value="" disabled={busy} onChange={(e) => set(e.target.value)} aria-label={`Change status for ${trainee.full_name} on ${date}`}>
       <option value="">Change to…</option>
-      {MANUAL_STATUSES.map((o) => <option key={o}>{o}</option>)}
+      {(back ? REFRESHER_STATUSES : MANUAL_STATUSES).map((o) => <option key={o}>{o}</option>)}
     </select>
   );
 }

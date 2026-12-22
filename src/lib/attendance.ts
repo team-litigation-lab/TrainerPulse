@@ -2,6 +2,8 @@
  * Attendance rules shared by the app and the Worker: the org attendance sheet's statuses, and reading
  * time stamps from the Discord attendance sheet (trainees only).
  */
+import type { Row } from './metrics';
+import { scheduleOf } from './program';
 
 /** The org attendance sheet's Status dropdown, grouped under TrainerPulse's four statuses. */
 export const ORG_STATUSES: Record<string, string[]> = {
@@ -184,6 +186,23 @@ export function extractStamps<T extends { id: number; full_name: string; discord
   });
   const reasons = [...why.values()].map((w) => ({ trainee_id: w.trainee_id, date: w.date, reason: w.reasons.join(' · ').slice(0, 500) }));
   return { days, used, unreadable, notTrainees, reasons, skipped: [...skipped].map(([name, n]) => ({ name, rows: n })).sort((a, b) => b.rows - a.rows) };
+}
+
+/**
+ * Who should have a time stamp on a date; without one the day counts as NCNS. Someone in training, on a training day of
+ * their batch (no weekend, holiday or off day), once the batch is on the sheet and, for a day gone by, once they are too:
+ * who has just joined a batch did not miss its first weeks. Never a refresher (src/lib/refreshers.ts).
+ * `first`: each trainee's first day with a time stamp.
+ */
+export function whoIsExpected(trainees: Row[], cohorts: Row[], first: Map<number, string>, today: string): (t: Row, date: string) => boolean {
+  const byId = new Map(cohorts.map((c) => [c.id, c])), began = new Map<number, string>(), days = new Map<number, Set<string>>();
+  for (const t of trainees) { const d = first.get(t.id); if (d && t.deployment_status !== 'Refresher' && d < (began.get(t.cohort_id) || '9')) began.set(t.cohort_id, d); }
+  const trainingDays = (c: Row) => { let x = days.get(c.id); if (!x) days.set(c.id, x = new Set(scheduleOf(c).flatMap((s) => s.days))); return x; };
+  return (t, date) => {
+    const c = byId.get(t.cohort_id);
+    return t.deployment_status === 'In Training' && !!c?.start_date && date >= c.start_date && !(c.end_date && date > c.end_date)
+      && (began.get(c.id) || '9') <= date && (date === today || (first.get(t.id) || '9') < date) && trainingDays(c).has(date);
+  };
 }
 
 /** Status for a day with a Time In: Late after the "late after" time (HH:MM, optional), else Present. */

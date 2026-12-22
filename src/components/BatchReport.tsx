@@ -3,6 +3,7 @@ import { useStore } from '../store';
 import { Modal } from './ui';
 import { trainerName, type Row } from '../lib/metrics';
 import { scheduleOf, traineeStatus } from '../lib/program';
+import { onRefresher, trainedIn } from '../lib/refreshers';
 import { fmtClock } from '../lib/attendance';
 import { fmtFull, todayStr } from '../lib/util';
 import { downloadXlsx } from '../lib/xlsx';
@@ -12,7 +13,7 @@ export function BatchReport({ c, onClose }: { c: Row; onClose: () => void }) {
   const { db } = useStore();
   const today = todayStr();
   const days = scheduleOf(c).flatMap((st) => st.days).filter((d) => d <= today);
-  const people = db.trainees.filter((t) => t.cohort_id === c.id);
+  const people = db.trainees.filter((t) => t.cohort_id === c.id && trainedIn(db, t));
   const recs = new Map(db.attendance_records.filter((a) => people.some((t) => t.id === a.trainee_id)).map((a) => [`${a.trainee_id}|${a.date}`, a]));
   const COLS = ['Present', 'Late', 'NCNS', 'Sick Leave', 'Other Absent', 'Excused', 'Not Marked'] as const;
   const kind = (a: Row | undefined): (typeof COLS)[number] => {
@@ -23,8 +24,8 @@ export function BatchReport({ c, onClose }: { c: Row; onClose: () => void }) {
     return 'Other Absent';
   };
   const rows = people.map((t) => {
-    // only the days the trainee was in training: up to the day they left, if they left
-    const mine = days.filter((d) => !t.exit_date || d <= t.exit_date);
+    // only the days the trainee was in training: up to the day they left, if they left, and none of a refresher's
+    const mine = days.filter((d) => (!t.exit_date || d <= t.exit_date) && !onRefresher(t, d));
     const n = Object.fromEntries(COLS.map((k) => [k, 0])) as Record<(typeof COLS)[number], number>;
     const ins: number[] = [];
     for (const d of mine) {
