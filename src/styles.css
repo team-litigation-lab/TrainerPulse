@@ -197,7 +197,7 @@ table.table { width: 100%; border-collapse: collapse; font-size: 16.5px; }
 /* ---------- calendar ---------- */
 .cal { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); overflow: auto; }
 .cal-grid { display: grid; min-width: 720px; }
-.cal-head { position: sticky; top: 0; z-index: 3; background: var(--surface); border-bottom: 1px solid var(--border); padding: 8px; text-align: center; font-weight: 700; font-size: 16px; }
+.cal-head { position: sticky; top: 0; z-index: 3; background: var(--surface); border-bottom: 1px solid var(--border); padding: 8px 4px; text-align: center; font-weight: 700; font-size: 16px; }
 .cal-head.today { color: var(--accent-text); }
 .cal-time { font-size: 14px; color: var(--text-3); text-align: right; padding: 0 6px; height: 48px; transform: translateY(-7px); white-space: nowrap; }
 .cal-day { position: relative; border-left: 1px solid var(--border); }
@@ -1090,9 +1090,10 @@ table.table { font-size: 17.5px; }
 .batch-1 { --b: var(--batch-1); --b-bg: var(--batch-1-bg); }
 .batch-2 { --b: var(--batch-2); --b-bg: var(--batch-2-bg); }
 .batch-3 { --b: var(--batch-3); --b-bg: var(--batch-3-bg); }
-.cal-tr { position: absolute; z-index: 2; display: flex; flex-direction: column; gap: 2px; padding: 0 5px 5px 6px; overflow: hidden; border: 1px solid var(--border-strong); border-left: 4px solid var(--b); border-radius: 7px; background: var(--surface); color: var(--text); font: inherit; font-size: 14px; font-weight: 600; line-height: 1.3; text-align: left; cursor: pointer; }
+.cal-tr { container-type: inline-size; position: absolute; z-index: 2; display: flex; flex-direction: column; gap: 2px; padding: 0 5px 5px 6px; overflow: hidden; border: 1px solid var(--border-strong); border-left: 4px solid var(--b); border-radius: 7px; background: var(--surface); color: var(--text); font: inherit; font-size: 14px; font-weight: 600; line-height: 1.3; text-align: left; cursor: pointer; }
 .cal-tr:hover { box-shadow: 0 0 0 1.5px var(--b); }
 .cal-tr > * { flex: none; overflow-wrap: break-word; hyphens: auto; }
+@container (max-width: 86px) { .cal-tr > * { font-size: 13px; } } /* three batches side by side */
 .cal-tr-band { margin: 0 -5px 4px -6px; padding: 4px 6px; background: var(--b-bg); font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cal-tr-name { font-weight: 800; }
 .cal-tr-in { margin-top: 2px; font-weight: 800; color: var(--good); }

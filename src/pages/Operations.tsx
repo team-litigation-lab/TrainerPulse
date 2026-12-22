@@ -189,13 +189,15 @@ function roadmapBlocks(db: Row): Row[] {
 function TrainingBlock({ d, wide, style, onOpen }: { d: TrainingDay; wide: boolean; style: CSSProperties; onOpen: (d: TrainingDay) => void }) {
   const came = cameOf(d), n = d.stage.days.length;
   const hour = (hm: string) => fmtClock(hm).replace(':00', '');
+  // In a narrow block the lines break in good places: "Day 16 / of 16", "8 AM – / 12 PM", "Founda- / tional" (nbsp and soft hyphens).
+  const keep = (text: string) => text.replace(/ (?=AM|PM|in$|\d)/g, '\u00a0'), soft = (name: string) => name.replace(/^(Founda|Settle)(?=tional|ment)/, '$1\u00ad');
   return (
     <button className={`cal-tr ${batchTone(d.c)}`} style={style} onClick={(ev) => { ev.stopPropagation(); onOpen(d); }} title={`${d.c.name} · ${d.stage.name}\nDay ${d.day} of ${n} · ${hour(d.stage.from)} – ${hour(d.stage.to)}${came ? `\n${came}` : ''}`}>
       <span className="cal-tr-band">{d.c.name}</span>
-      <span className="cal-tr-name">{wide ? d.stage.name : d.stage.short}</span>
-      <span>Day {d.day} of {n}</span>
-      <span>{hour(d.stage.from)} – {hour(d.stage.to)}</span>
-      {came && <span className={`cal-tr-in ${!d.came ? 'none' : d.came < d.team.length ? 'some' : ''}`}>{wide ? came : came.replace(' of ', '/')}</span>}
+      <span className="cal-tr-name">{wide ? d.stage.name : soft(d.stage.short)}</span>
+      <span>{keep(`Day ${d.day} of ${n}`)}</span>
+      <span>{keep(hour(d.stage.from))} – {keep(hour(d.stage.to))}</span>
+      {came && <span className={`cal-tr-in ${!d.came ? 'none' : d.came < d.team.length ? 'some' : ''}`}>{wide ? came : keep(came.replace(' of ', '/'))}</span>}
     </button>
   );
 }
@@ -274,7 +276,8 @@ export function Schedule({ onRoadmap }: { onRoadmap?: (r: Row) => void } = {}) {
     return list;
   };
   const laid = view === 'Month' ? [] : columns.map(layout);
-  const lanes = Math.max(1, ...laid.flat().map((x) => x.lanes));
+  // A day is as wide as the blocks it holds side by side; a day with none stays narrow, so the week fits the window.
+  const lanes = laid.map((items) => Math.max(1, ...items.map((x) => x.lanes)));
   const title = view === 'Month' ? fmtDate(anchor, { month: 'long', year: 'numeric' }) : view === 'Week' ? `${fmtDate(weekStart)} – ${fmtDate(addDays(weekStart, 6), { month: 'short', day: 'numeric', year: 'numeric' })}` : fmtDate(anchor, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
 
   return (
@@ -311,7 +314,7 @@ export function Schedule({ onRoadmap }: { onRoadmap?: (r: Row) => void } = {}) {
         <div className="card"><Empty>Select at least one batch or trainer to show the schedule.</Empty></div>
       ) : (
         <div className="cal" style={{ maxHeight: 'calc(100vh - 290px)', minHeight: 420 }}>
-          <div className="cal-grid" style={{ gridTemplateColumns: `62px repeat(${columns.length}, minmax(${Math.max(view === 'Week' ? 130 : 150, lanes * 106)}px, 1fr))` }}>
+          <div className="cal-grid" style={{ gridTemplateColumns: `62px ${lanes.map((n) => `minmax(${Math.max(view === 'Week' ? 100 : 150, n * 82)}px, ${n}fr)`).join(' ')}` }}>
             <div className="cal-head" />
             {columns.map((c) => <div key={c.key} className={`cal-head ${c.date === today ? 'today' : ''}`} style={{ borderLeft: '1px solid var(--border)' }}>{c.label}{offDays.has(c.date) && <span className="cal-off">{offDays.get(c.date)}</span>}</div>)}
             <div style={{ paddingTop: 0 }}>
