@@ -1,4 +1,5 @@
 import { whoIsExpected } from './attendance';
+import { joinedOn } from './moves';
 import { setRules } from './program';
 import { addDays, avg, nowIn, thisYear, todayStr } from './util';
 
@@ -34,8 +35,9 @@ export const inRange = (date: string | null | undefined, b: { from: string; to: 
 
 // ---- attendance ---------------------------------------------------------------
 export const attendanceFor = (db: DB, traineeId: number) => db.attendance_records.filter((a) => a.trainee_id === traineeId).sort((a, b) => a.date.localeCompare(b.date));
-export function attendanceRate(db: DB, traineeId: number): number | null {
-  const recs = attendanceFor(db, traineeId).filter((a) => a.status !== 'Excused');
+/** Days they came in, out of those that count: not the OOO ones, whose status in the data is Excused. `keep`: only some of their days. */
+export function attendanceRate(db: DB, traineeId: number, keep: (a: Row) => boolean = () => true): number | null {
+  const recs = attendanceFor(db, traineeId).filter((a) => a.status !== 'Excused' && keep(a));
   if (!recs.length) return null;
   return (recs.filter((a) => a.status === 'Present' || a.status === 'Late').length / recs.length) * 100;
 }
@@ -108,8 +110,8 @@ export const nextWorkdayHint = (d: string) => addDays(d, 1);
 /**
  * Training days of the last two weeks with no Discord time stamp and no status, for those who should have one
  * (whoIsExpected, the same rule as the server's). Today counts once it is past "No time stamp by" in the sheet's time zone.
- * Each is counted NCNS automatically (source 'auto'), on days the sheet has time stamps at all; a trainer changes one only
- * for Sick Leave, RL, EOP or Endorsed.
+ * Each is counted NCNS automatically (source 'auto'), on days the sheet has time stamps at all; a trainer changes one that
+ * had another reason.
  */
 export function missingStamps(db: DB): { trainee: Row; date: string; record: Row | null }[] {
   const st = db.settings || {};
@@ -120,11 +122,11 @@ export function missingStamps(db: DB): { trainee: Row; date: string; record: Row
   const from = [st.discord_since, addDaysIso(now.date, -13)].sort()[1];
   const days: string[] = [];
   for (let d = from; d <= now.date; d = addDaysIso(d, 1)) if (d < now.date || now.hm >= cutoff) days.push(d);
-  const recs = new Map<string, Row>(), first = new Map<number, string>(), fed = new Set<string>();
+  const recs = new Map<string, Row>(), first = new Map<number, string>(), fed = new Set<string>(), joined = new Map(db.trainees.map((t) => [t.id, joinedOn(t)]));
   for (const a of db.attendance_records) {
     recs.set(`${a.trainee_id}|${a.date}`, a);
     if (!a.time_in) continue;
-    if (a.date < (first.get(a.trainee_id) || '9')) first.set(a.trainee_id, a.date);
+    if (a.date < (first.get(a.trainee_id) || '9') && a.date >= (joined.get(a.trainee_id) || '')) first.set(a.trainee_id, a.date);
     if (a.source === 'discord') fed.add(a.date);
   }
   setRules(db);

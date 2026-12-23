@@ -6,7 +6,7 @@ const TONES: Record<string, string> = {
   Present: 'good', 'On Track': 'good', 'Ready for Production': 'purple', Deployed: 'good', Resolved: 'good', Done: 'good', Completed: 'good', success: 'good', Actioned: 'good', Yes: 'good',
   Late: 'warn', 'Needs Coaching': 'warn', partial: 'warn', 'On Hold': 'warn', High: 'warn', Medium: 'warn', 'In Progress': 'info', Reviewed: 'info',
   Absent: 'bad', 'At Risk': 'bad', 'Dropped/Attrited': 'bad', Urgent: 'bad', error: 'bad', Escalated: 'bad', Blocked: 'bad', Critical: 'bad', No: 'bad',
-  Excused: 'info', 'In Training': 'info', Refresher: 'purple', Graduated: 'info', Active: 'info', Open: 'info', New: 'purple', inbound: 'info', outbound: 'purple',
+  'In Training': 'info', Transferred: 'info', Refresher: 'purple', Graduated: 'info', Active: 'info', Open: 'info', New: 'purple', inbound: 'info', outbound: 'purple',
   Improved: 'good', 'Slight Improvement': 'good', Mitigating: 'info', Planned: 'info', Pending: 'warn', 'Still Observed': 'warn', 'No Change': 'warn', 'Stayed the Same': 'warn', Watch: 'warn', Declined: 'bad',
 };
 export const tone = (v: any) => TONES[String(v)] || '';
@@ -16,7 +16,7 @@ export function Badge({ children, t, outline, title }: { children: ReactNode; t?
 }
 
 export function Avatar({ name, color }: { name: string; color?: string }) {
-  return <span className="avatar" style={{ background: color || 'var(--text-3)' }} title={name}>{initials(name)}</span>;
+  return <span className="avatar" style={{ ['--me' as any]: color }} title={name}>{initials(name)}</span>;
 }
 
 export function Card({ title, icon, actions, children, className = '', flush }: { title?: ReactNode; icon?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string; flush?: boolean }) {

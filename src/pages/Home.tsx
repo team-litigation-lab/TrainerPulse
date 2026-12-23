@@ -1,5 +1,6 @@
 import { Activity, AlertTriangle, CalendarClock, Check, ChevronRight, ClipboardCheck, ExternalLink, Megaphone, MessageSquarePlus, Pencil, Pin, Plus, Sparkles, Sunrise, Target, UserCheck, Users, Zap } from 'lucide-react';
 import { isWorkday, shiftOn, stageOn, setRules } from '../lib/program';
+import { awayOn } from '../lib/moves';
 import { isRefresher } from '../lib/refreshers';
 import { useStore } from '../store';
 import { NeedsStatusPanel } from './AttendanceDiscord';
@@ -89,7 +90,7 @@ export default function Home() {
   const presentN = count('Present') + count('Late');
   const absentN = count('Absent');
   // Expected today: whoever has a training today, or a record. On a weekend, or between two trainings, that is nobody.
-  const due = roster.filter((t) => stageOn(byId(db.cohorts, t.cohort_id), today) || todays.some((a) => a.trainee_id === t.id));
+  const due = roster.filter((t) => (stageOn(byId(db.cohorts, t.cohort_id), today) && !awayOn(t, today)) || todays.some((a) => a.trainee_id === t.id));
   const notIn = Math.max(0, due.length - todays.length);
   const batches = db.cohorts.filter((c) => c.status !== 'Completed' && (filters.cohortId === 'all' || c.id === filters.cohortId) && db.trainees.some((t) => t.cohort_id === c.id && t.deployment_status === 'In Training'));
   const hour = new Date().getHours();

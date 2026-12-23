@@ -157,8 +157,8 @@ export function categoryOf(title: string): string {
 }
 
 /** Copies one trainer's calendar into schedule_events; records when and how it went. */
-export async function syncCalendar(store: Store, trainerId: number, appTz: string): Promise<Row> {
-  const row = await store.db.prepare('SELECT * FROM trainer_calendars WHERE trainer_id = ?').bind(trainerId).first<Row>();
+export async function syncCalendar(store: Store, trainerId: number, appTz: string, known?: Row): Promise<Row> {
+  const row = known || await store.db.prepare('SELECT * FROM trainer_calendars WHERE trainer_id = ?').bind(trainerId).first<Row>();
   if (!row) throw new HttpError(404, 'No calendar connected.');
   const now = Date.now(), from = now - WINDOW_BACK * DAY, to = now + WINDOW_AHEAD * DAY;
   try {
@@ -182,8 +182,8 @@ export async function syncCalendar(store: Store, trainerId: number, appTz: strin
 }
 
 export async function syncAllCalendars(store: Store, appTz: string) {
-  const rows = (await store.db.prepare('SELECT trainer_id FROM trainer_calendars').all<Row>()).results;
-  for (const r of rows) await syncCalendar(store, Number(r.trainer_id), appTz).catch(() => {});
+  const rows = (await store.db.prepare('SELECT * FROM trainer_calendars').all<Row>()).results;
+  for (const r of rows) await syncCalendar(store, Number(r.trainer_id), appTz, r).catch(() => {});
 }
 
 /** What the app may see about calendars: never the address. */

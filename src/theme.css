@@ -28,7 +28,7 @@
   --border: var(--line); --head-line: #0f2148; --grid: #e6e8ec;
 
   /* text */
-  --ink: #0b1733; --ink-2: #33405c; --ink-3: #6a7591; --text-off: #a3acc0; --eyebrow: #b7791f;
+  --ink: #0b1733; --ink-2: #33405c; --ink-3: #5e6985; --text-off: #a3acc0; --eyebrow: #9c6410;
   --text: var(--ink); --text-2: var(--ink-2); --text-3: var(--ink-3);
 
   /* brand: as text and icons, then as a fill under white text */
@@ -42,13 +42,13 @@
 
   /* status: text on its pale fill; "solid" goes under white text */
   --good: #0a7d33; --good-bg: #e4f5ea; --good-solid: #0a7d33;
-  --warn: #9a6300; --warn-bg: #fdf1d3;
+  --warn: #915d00; --warn-bg: #fdf1d3;
   --bad: #c22b2b; --bad-bg: #fde7e7; --bad-solid: #c22b2b;
   --info: #1b64be; --info-bg: #e3effd;
   --purple: #6a3fd0; --purple-bg: #efe9fd;
   --neutral: #515966; --neutral-bg: #eceef2;
 
-  /* one color per trainee status and kind of absence (StatusColors.tsx) */
+  /* one color per trainee status and kind of day (dayMarks.ts, StatusColors.tsx) */
   --c-training: #1b64be; --c-training-bg: #e3effd;
   --c-client: #0a7d33; --c-client-bg: #e4f5ea;
   --c-vlf: #0b7a75; --c-vlf-bg: #ddf4f2;
@@ -57,6 +57,10 @@
   --c-ncns: #c22b2b; --c-ncns-bg: #fde7e7;
   --c-sl: #7a3fc2; --c-sl-bg: #efe5fb;
   --c-an: #b3246f; --c-an-bg: #fbe4f0;
+  --c-unsaid: #ffffff; --c-unsaid-bg: #915d00;
+  --c-early: #566200; --c-early-bg: #eff4d2;
+  --c-issue: #3f46a8; --c-issue-bg: #e7e8fb;
+  --c-move: #0b658a; --c-move-bg: #dceff8;
 
   /* chart series (validated categorical order), schedule categories, roadmap sessions */
   --series-1: #257de0; --series-2: #f47230; --series-3: #00b894; --series-4: #f2a600;
@@ -126,6 +130,10 @@
     --c-ncns: #f58a8a; --c-ncns-bg: #3d1a1a;
     --c-sl: #c3a0f5; --c-sl-bg: #2b1d40;
     --c-an: #f59ac7; --c-an-bg: #3d1a2d;
+    --c-unsaid: #241a02; --c-unsaid-bg: #f0c060;
+    --c-early: #cbd86c; --c-early-bg: #2c3110;
+    --c-issue: #aeb4f8; --c-issue-bg: #23264d;
+    --c-move: #83cdea; --c-move-bg: #0f2f3d;
 
     --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05;
     --cat-training: #6aabf1; --cat-training-bg: #14283f;
@@ -153,7 +161,6 @@
   /* Single details whose light color has no name above */
   [data-theme='dark'] ::placeholder { color: var(--text-3); opacity: 1; }
   [data-theme='dark'] :where(input:not([type='checkbox'], [type='radio'], [type='file']), select, textarea) { background-color: var(--field); color: var(--text); border: 1px solid var(--border-strong); border-radius: 6px; } /* boxes without a class of their own */
-  [data-theme='dark'] .sidebar .nav-item .count { background: var(--orange-deep); }
   [data-theme='dark'] .sidebar .nav-label { color: #9aa8ca; }
   [data-theme='dark'] .stage-n { opacity: .85; }
   [data-theme='dark'] .stage-chip { background: var(--gold-100); border-color: var(--gold-edge); color: var(--gold-ink); }

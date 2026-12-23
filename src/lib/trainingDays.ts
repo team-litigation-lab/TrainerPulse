@@ -1,6 +1,7 @@
 import type { DB, Row } from './metrics';
+import { awayOn, inStay } from './moves';
 import { scheduleOf, type Stage } from './program';
-import { onRefresher } from './refreshers';
+import { onRefresher, teamOf } from './refreshers';
 
 /** One day of a batch's training: which day it is, who was in it, and how many of them logged in. */
 export type TrainingDay = { c: Row; stage: Stage; day: number; date: string; team: Row[]; came: number };
@@ -16,14 +17,14 @@ export function trainingDays(db: DB, from: string, to: string): TrainingDay[] {
   const stamped = new Set(db.attendance_records.filter((a) => a.time_in && a.date >= from && a.date <= to).map((a) => `${a.trainee_id}|${a.date}`));
   const out: TrainingDay[] = [];
   for (const c of [...db.cohorts].sort((a, b) => String(b.start_date || '').localeCompare(String(a.start_date || '')))) {
-    const all = db.trainees.filter((t) => t.cohort_id === c.id), taken = new Set<string>();
+    const all = teamOf(db, c), known = all.length > 0 || db.trainees.some((t) => t.cohort_id === c.id), taken = new Set<string>();
     for (const stage of scheduleOf(c)) stage.days.forEach((date, i) => {
       if (date < from || date > to || taken.has(date)) return;
       taken.add(date);
       const here = (t: Row) => stamped.has(`${t.id}|${date}`);
-      const team = all.filter((t) => !onRefresher(t, date) && (t.deployment_status === 'In Training' || String(t.exit_date || '') > date || here(t)));
+      const team = all.filter((t) => !onRefresher(t, date) && inStay(t, date) && ((t.deployment_status === 'In Training' && !awayOn(t, date)) || String(t.exit_date || '') > date || here(t)));
       const came = team.filter(here).length;
-      if (came || (c.status !== 'Completed' && (team.length || !all.length))) out.push({ c, stage, day: i + 1, date, team, came });
+      if (came || (c.status !== 'Completed' && (team.length || !known))) out.push({ c, stage, day: i + 1, date, team, came });
     });
   }
   return out;

@@ -9,16 +9,17 @@ import { traineePhoto } from './services/resumePhoto.ts';
 import { runProfileCrawlers } from './services/profileCrawlers.ts';
 import { runAttendanceCrawlers } from './services/attendanceCrawlers.ts';
 import { openProfileSheet, sheetIdOf, syncProfiles, traineeProfile } from './services/profileSheet.ts';
-import { folderIdOf, photoLinks, screenshotImage, syncScreenshots } from './services/requirements.ts';
+import { folderIdOf, photoLinks, resumesOf, screenshotImage, syncScreenshots } from './services/requirements.ts';
 import { HttpError, lit, Store, TABLES, todayIn, trainingZone, type Env, type Row } from './db.ts';
 import { ensureSchema, resetAll } from './seed.ts';
 import { ALL_TRAINERS } from '../src/lib/metrics.ts';
 import { LITIGATION } from '../src/lib/program.ts';
 import { getPortalApi, getPortalConfig, getPortalMode } from './services/portalApi.ts';
 import { autoNcns, importDiscordRows } from './discord.ts';
-import { COURSES, syncCourseScores } from './services/courseScores.ts';
+import { COURSES, syncCourseScores, type Seen } from './services/courseScores.ts';
 import { followTracks } from './services/tracks.ts';
-import { followRefreshers, setTrainings, withRefresher } from './services/refreshers.ts';
+import { withHistory } from './services/moves.ts';
+import { followRefreshers, setTrainings } from './services/refreshers.ts';
 import { calendarStatus, checkIcsUrl, syncAllCalendars, syncCalendar } from './services/calendar.ts';
 import { applyAssessments, applyAttendance, applyFeedback, applyTrainees, runSync } from './services/sync.ts';
 import { changeLeadPin, changeTeamPassword, cookieOf, enter, hex, listDevices, revoke, same, sessionOf, setCookie, sha256, signInTrainers, trainerRegister, trainerSignIn, resetTrainerPassword, changeMyPassword, sessionTrainer, setTrainingRate, verifyLeadPin } from './auth.ts';
@@ -295,7 +296,11 @@ async function api(req: Request, env: Env, store: Store, path: string, ctx: Exec
   }
   { const rm = /^\/api\/refreshers\/(\d+)$/.exec(path);
     if (rm && m === 'POST') return json(await setTrainings(store, Number(rm[1]), (await body(req)).trainings, todayIn(trainingZone(await store.getSettings())))); }
-  if (path === '/api/attendance/crawl' && m === 'POST') { await store.setSetting('att_crawl_at', new Date().toISOString()); return json({ results: await runAttendanceCrawlers(store, env) }); }
+  if (path === '/api/attendance/crawl' && m === 'POST') {
+    await store.setSetting('att_crawl_at', new Date().toISOString());
+    const sync = hasLshPortal(env) ? await lshSyncLogged(store, env) : null; // they check what a sync has just made of the Portal
+    return json({ results: await runAttendanceCrawlers(store, env, sync?.seen) });
+  }
   if (path === '/api/profiles/crawl' && m === 'POST') {
     await store.setSetting('crawl_at', new Date().toISOString());
     return json({ results: await runProfileCrawlers(store, env) });
@@ -323,7 +328,7 @@ async function api(req: Request, env: Env, store: Store, path: string, ctx: Exec
       if (!t) throw new HttpError(404, 'No such trainee.');
       const snap = await store.db.prepare('SELECT sections FROM trainee_profiles WHERE trainee_id = ?').bind(id).first<Row>();
       let secs: Row = {}; try { secs = JSON.parse(String(snap?.sections || '{}')); } catch { /* none */ }
-      const links = await photoLinks(store, id, secs);
+      const links = photoLinks(secs, (await resumesOf(store, id).all<Row>()).results, id);
       const key = new Request(`https://photo.trainerpulse/v2/${id}/${encodeURIComponent(links.photo + '|' + links.resume + '|' + t.full_name)}${new URL(req.url).searchParams.get('r') ? `?r=${new URL(req.url).searchParams.get('r')}` : ''}`);
       const cache = (caches as any).default as Cache;
       const hit = await cache.match(key);
@@ -353,7 +358,7 @@ async function api(req: Request, env: Env, store: Store, path: string, ctx: Exec
     return json({ ok, message, mode: getPortalMode(env), settings: publicSettings(env, await store.getSettings()) });
   }
   if (path === '/api/portal/sync' && m === 'POST' && hasLshPortal(env)) {
-    return json({ logs: [await lshSyncLogged(store, env, true)], data: await boot() });
+    return json({ logs: [(await lshSyncLogged(store, env, true)).log], data: await boot() });
   }
   if (path === '/api/portal/test' && m === 'POST') {
     const settings = await store.getSettings();
@@ -424,7 +429,7 @@ async function api(req: Request, env: Env, store: Store, path: string, ctx: Exec
     const sent = async () => {
       const b = await body(req);
       if (table === 'cohorts') delete b.tracks;
-      return table === 'trainees' ? await withRefresher(store, id === null ? null : await store.get(table, id), b, todayIn(trainingZone(await store.getSettings()))) : b;
+      return table === 'trainees' ? await withHistory(store, id === null ? null : await store.get(table, id), b, todayIn(trainingZone(await store.getSettings()))) : b;
     };
     if (m === 'POST' && id === null) return json(await store.insert(table, await sent()), 201);
     if (m === 'PATCH' && id !== null) return json(await store.update(table, id, await sent()));
@@ -439,9 +444,13 @@ async function api(req: Request, env: Env, store: Store, path: string, ctx: Exec
   throw new HttpError(404, `Unknown resource: ${path}`);
 }
 
-/** Runs the Training Portal sync and records it in the sync log. `look`: also ask the Portal for new course records and attendance, which is otherwise done once an hour. */
-async function lshSyncLogged(store: Store, env: Env, look = false): Promise<Row> {
+/**
+ * Runs the Training Portal sync and records it in the sync log. `look`: also ask the Portal for new course records and
+ * attendance, which is otherwise done once an hour. `seen`: when each trainee worked in which course, for the crawlers.
+ */
+async function lshSyncLogged(store: Store, env: Env, look = false): Promise<{ log: Row; seen?: Seen }> {
   const synced_at = new Date().toISOString();
+  let seen: Seen | undefined;
   try {
     const settings = await store.getSettings(), last = Date.parse(settings.portal_looked_at || '');
     const tz = trainingZone(settings), today = todayIn(tz); // not another zone's: in Manila an afternoon in training is already the next day
@@ -452,6 +461,7 @@ async function lshSyncLogged(store: Store, env: Env, look = false): Promise<Row>
     if (env.COURSE_KV) {
       try {
         const sc = await syncCourseScores(store, env.COURSE_KV, tz, r.looked);
+        seen = sc.seen;
         r.message += ` Scores: ${sc.saved} course score(s).`;
         if (sc.problem) { found = false; r.message += ` New course records could not be looked for: ${sc.problem}`; }
         for (const moved of [...await followTracks(store, sc.seen, today), ...await followRefreshers(store, sc.seen, today)]) r.message += ` ${moved}`;
@@ -459,10 +469,10 @@ async function lshSyncLogged(store: Store, env: Env, look = false): Promise<Row>
       catch (e: any) { found = false; r.message += ` Scores could not be read: ${String(e?.message || e).slice(0, 120)}`; }
     }
     if (found) await store.setSetting('portal_looked_at', synced_at);
-    return await store.insert('portal_sync_logs', { direction: 'inbound', entity_type: 'Trainees & Attendance', records_processed: r.trainees + r.attendance, status: r.inactive.length || r.skipped ? 'partial' : 'success', message: r.message, synced_at });
+    return { seen, log: await store.insert('portal_sync_logs', { direction: 'inbound', entity_type: 'Trainees & Attendance', records_processed: r.trainees + r.attendance, status: r.inactive.length || r.skipped ? 'partial' : 'success', message: r.message, synced_at }) };
   } catch (e: any) {
     console.error(e);
-    return await store.insert('portal_sync_logs', { direction: 'inbound', entity_type: 'Trainees & Attendance', records_processed: 0, status: 'error', message: String(e?.message || e), synced_at });
+    return { log: await store.insert('portal_sync_logs', { direction: 'inbound', entity_type: 'Trainees & Attendance', records_processed: 0, status: 'error', message: String(e?.message || e), synced_at }) };
   }
 }
 
@@ -483,19 +493,23 @@ async function liveApp(env: Env, req: Request): Promise<string> {
 
 /** The 15-minute job. `short` is only its first half, who is in training and the Discord sheet: see catchUp. */
 async function syncJob(env: Env, short = false): Promise<void> {
-  const store = new Store(env.DB);
+  const store = new Store(env.DB, true);
   await ensureSchema(store, env.APP_TZ);
   await store.setSetting('job_at', new Date().toISOString());
-  if (hasLshPortal(env)) await lshSyncLogged(store, env).catch(() => {}); // who is in training first
+  const sync = hasLshPortal(env) ? await lshSyncLogged(store, env).catch(() => null) : null; // who is in training first
+  store.forget();
   await pullDiscordSheet(store).then(() => store.setSetting('discord_error', ''), (e) => store.setSetting('discord_error', String(e?.message || e).slice(0, 300)));
   await changed(store);
   if (short) return;
+  store.forget();
   await syncProfiles(store).then(() => store.setSetting('profile_error', ''), (e) => store.setSetting('profile_error', String(e?.message || e).slice(0, 300)));
   await syncScreenshots(store).catch(() => {});
   // The crawlers, each once an hour. This runs every 15 minutes and does one of them, the one that has waited longest,
-  // so that a run stays within the 50 calls to outside services that Cloudflare's free plan allows.
+  // so that a run stays within the 50 calls to outside services, and the 50 questions to the database, that Cloudflare's
+  // free plan allows. (Those of the attendance and of what fills itself in go together: the latter need no calls.)
+  store.forget();
   const set = await store.getSettings();
-  const jobs: [string, () => Promise<unknown>][] = [['crawl_at', () => runProfileCrawlers(store, env, 0)], ['crawl_at_1', () => runProfileCrawlers(store, env, 1)], ['crawl_at_2', () => runProfileCrawlers(store, env, 2)], ['att_crawl_at', () => runAttendanceCrawlers(store, env)]];
+  const jobs: [string, () => Promise<unknown>][] = [['crawl_at', () => runProfileCrawlers(store, env, 0)], ['crawl_at_1', () => runProfileCrawlers(store, env, 1)], ['crawl_at_2', () => runProfileCrawlers(store, env, 2)], ['att_crawl_at', () => runAttendanceCrawlers(store, env, sync?.seen)]];
   const [next] = jobs.map(([key, crawl]) => ({ key, crawl, last: Date.parse(set[key] || '') || 0 })).sort((a, b) => a.last - b.last);
   if (Date.now() - next.last > 55 * 60_000) { await store.setSetting(next.key, new Date().toISOString()); await next.crawl().catch(() => {}); }
   await syncAllCalendars(store, env.APP_TZ || 'America/New_York');

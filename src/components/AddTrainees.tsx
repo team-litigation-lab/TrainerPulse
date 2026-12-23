@@ -2,9 +2,10 @@ import { useState } from 'react';
 import { UserPlus } from 'lucide-react';
 import { useStore } from '../store';
 import { Badge, Modal } from './ui';
-import type { Row } from '../lib/metrics';
+import { cohortName, type Row } from '../lib/metrics';
 import { todayStr } from '../lib/util';
 import { scheduleOf, setRules } from '../lib/program';
+import { TRANSFERRED } from '../lib/moves';
 import { isRefresher, REFRESHER } from '../lib/refreshers';
 
 const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]+/g, ' ').trim();
@@ -31,12 +32,14 @@ export function AddTrainees({ cohortId, refresher, onClose }: { cohortId?: numbe
 
   const isNew = batch === 'new';
   const people = parse(text);
-  const existing = new Map(db.trainees.filter((t) => !isNew && t.cohort_id === Number(batch)).map((t) => [norm(t.full_name), t]));
+  // Who has a record already keeps it: a VA of this batch who comes back, or someone transferred from the last one.
+  const here = (t: Row) => !isNew && t.cohort_id === Number(batch), moving = (t: Row) => !back && !here(t) && t.deployment_status === TRANSFERRED;
+  const existing = new Map(db.trainees.filter((t) => here(t) || moving(t)).map((t) => [norm(t.full_name), t]));
   const seen = new Set<string>();
   const rows = people.map((p) => {
     const k = norm(p.name);
-    const was = existing.get(k); // already in the batch: a VA who comes back keeps their record
-    const dup = seen.has(k) || (!!was && (!back || isRefresher(was)));
+    const was = existing.get(k);
+    const dup = seen.has(k) || (!!was && !moving(was) && (!back || isRefresher(was)));
     seen.add(k);
     return { ...p, was, dup };
   });
@@ -57,7 +60,7 @@ export function AddTrainees({ cohortId, refresher, onClose }: { cohortId?: numbe
     }
     let n = 0;
     for (const p of toAdd) {
-      const ok = p.was ? await s.update('trainees', p.was.id, { deployment_status: REFRESHER }, { silent: true })
+      const ok = p.was ? await s.update('trainees', p.was.id, back ? { deployment_status: REFRESHER } : { cohort_id: cohort!.id }, { silent: true })
         : await s.create('trainees', { cohort_id: cohort!.id, full_name: p.name, email: p.email || null, overall_status: 'On Track', deployment_status: back ? REFRESHER : 'In Training' }, { silent: true });
       if (ok) n++;
     }
@@ -102,7 +105,7 @@ export function AddTrainees({ cohortId, refresher, onClose }: { cohortId?: numbe
         {rows.length > 0 && (
           <div className="add-preview">
             {rows.map((r, i) => (
-              <span key={i} className={`chip ${r.dup ? 'dup' : ''}`} title={r.dup ? 'Already in this list: skipped' : r.email || ''}>{r.name}{r.email && <small> · {r.email}</small>}{r.dup && <Badge t="warn">already added</Badge>}</span>
+              <span key={i} className={`chip ${r.dup ? 'dup' : ''}`} title={r.dup ? 'Already in this list: skipped' : r.email || ''}>{r.name}{r.email && <small> · {r.email}</small>}{r.dup && <Badge t="warn">already added</Badge>}{!r.dup && r.was && moving(r.was) && <Badge t="info">from {cohortName(db, r.was.cohort_id)}</Badge>}</span>
             ))}
           </div>
         )}

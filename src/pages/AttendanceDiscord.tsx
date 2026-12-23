@@ -1,54 +1,17 @@
 import { useMemo, useState } from 'react';
 import { BellRing, Upload } from 'lucide-react';
 import { http, useStore } from '../store';
+import { LateNotice, StatusPicker } from '../components/DayStatus';
+import { CheckBar } from '../components/ModuleHealth';
 import { Badge, Modal } from '../components/ui';
 import { cohortName, missingStamps, trainerName, type Row } from '../lib/metrics';
 import { useContact } from '../lib/fresh';
 import { fmtDate, nowIn, relTime } from '../lib/util';
 import { extractStamps, type SheetRow } from '../lib/attendance';
-import { statusPatch, type TraineeStatus } from '../lib/program';
-import { onRefresher } from '../lib/refreshers';
+import { savedMark } from '../lib/dayMarks';
+import { awayOn, joinedOn } from '../lib/moves';
 
-/** The only statuses a trainer sets by hand; everything else comes from the Discord time stamps (no stamp = NCNS). */
-export const MANUAL_STATUSES = ['Sick Leave', 'RL', 'EOP', 'Endorsed to Client'] as const;
-/** On a refresher's day nothing is assumed, so whether they came in can be set as well. */
-const REFRESHER_STATUSES = ['Present', 'NCNS', ...MANUAL_STATUSES] as const;
-
-/** Changes a day counted NCNS (or any day) to Sick Leave, RL, EOP or Endorsed to Client, a refresher's also to Present or NCNS. RL, EOP and Endorsed also end the trainee's training. */
-export function StatusPicker({ trainee, date, record, compact, wide }: { trainee: Row; date: string; record: Row | null; compact?: boolean; wide?: boolean }) {
-  const s = useStore();
-  const [busy, setBusy] = useState(false);
-  const back = onRefresher(trainee, date);
-  const set = async (st: string) => {
-    if (!st) return;
-    const leaves = ['RL', 'EOP', 'Endorsed to Client'].includes(st);
-    if (leaves && !window.confirm(`${trainee.full_name}: ${st} from ${fmtDate(date)}? This ends their ${back ? 'refresher' : 'training'} in TrainerPulse.`)) return;
-    setBusy(true);
-    let ok = true;
-    if (st === 'Endorsed to Client') {
-      // Endorsed: no longer expected in training, so an automatic NCNS for that day goes away.
-      if (record?.source === 'auto') ok = await http('DELETE', `/api/attendance_records/${record.id}`).then(() => true, (e) => { s.toast(e.message, 'error'); return false; });
-    } else {
-      const data = { status: st === 'Present' ? st : 'Absent', org_status: st, source: 'manual', logged_by_trainer_id: s.me || null };
-      ok = !!(record ? await s.update('attendance_records', record.id, data, { silent: true }) : await s.create('attendance_records', { trainee_id: trainee.id, date, ...data }, { silent: true }));
-    }
-    if (ok && leaves) {
-      const c = s.db.cohorts.find((x) => x.id === trainee.cohort_id);
-      ok = !!(await s.update('trainees', trainee.id, statusPatch(trainee, c, st as TraineeStatus, date), { silent: true }));
-    }
-    if (ok) s.toast(`${trainee.full_name} · ${fmtDate(date)}: ${st}`);
-    if (ok && st === 'Endorsed to Client') await s.refresh();
-    setBusy(false);
-  };
-  return (
-    <select className="input" style={{ maxWidth: wide ? undefined : compact ? 190 : 240 }} value="" disabled={busy} onChange={(e) => set(e.target.value)} aria-label={`Change status for ${trainee.full_name} on ${date}`}>
-      <option value="">Change to…</option>
-      {(back ? REFRESHER_STATUSES : MANUAL_STATUSES).map((o) => <option key={o}>{o}</option>)}
-    </select>
-  );
-}
-
-/** Training days with no Discord time stamp: counted NCNS automatically; a trainer changes one only for Sick Leave, RL, EOP or Endorsed. */
+/** Training days with no Discord time stamp: counted NCNS automatically; a trainer changes one that had another reason. */
 export function NeedsStatusPanel({ limit }: { limit?: number }) {
   const s = useStore();
   const { db } = s;
@@ -73,7 +36,7 @@ export function NeedsStatusPanel({ limit }: { limit?: number }) {
         <div className="row wrap">
           <BellRing size={16} color="var(--warn)" />
           <b>{items.length} trainee day{items.length === 1 ? '' : 's'} with no Discord time stamp — counted as NCNS automatically</b>
-          <span className="small muted">Change one only if it was Sick Leave, RL, EOP or Endorsed to Client.</span>
+          <span className="small muted">Change any that had another reason.</span>
           {mine.length > 0 && <Badge t="bad">{mine.length} in your cohorts</Badge>}
         </div>
       </div>
@@ -261,12 +224,6 @@ export function DiscordSheetCard() {
 }
 
 // ---- Auto-sync from the Discord sheet ------------------------------------------------------------
-/** What the hourly checks of the records and the app found broken. The Discord sheet's own errors are known at once, below. */
-const failedChecks = (st: Record<string, string>): string[] => {
-  try { return (JSON.parse(st.att_crawl_results || '[]') as Row[]).filter((r) => r.name !== 'Discord Sheet Crawler').flatMap((r) => r.findings.filter((f: Row) => f.level === 'fail').map((f: Row) => f.text)); }
-  catch { return []; }
-};
-
 /** Attendance page: is the Discord sheet syncing on its own, and what needs a trainer today. */
 export function AutoSyncBar({ onManual }: { onManual: () => void }) {
   const s = useStore();
@@ -286,23 +243,22 @@ export function AutoSyncBar({ onManual }: { onManual: () => void }) {
   // Set up once: while everything works, nothing shows here (the connection lives in Portal Sync & Settings); it appears only when something fails.
   // One missed read of the log-outs is made up 15 minutes later, so they count as stopped after an hour without one.
   const noOuts = state === 'live' && !!st.discord_log_error && !(age(st.discord_log_last) < 60);
-  const wrong = noOuts ? st.discord_log_error : state === 'live' ? failedChecks(st)[0] || '' : '';
-  if (state === 'live' && !wrong) return null;
+  if (state === 'live' && !noOuts) return <CheckBar of={['Records Crawler', 'App Crawler', 'Refreshers Crawler']} />; // what the Discord Sheet Crawler finds is what this bar says
   if (reading) return <div className="sync-bar live"><span className="sb-dot" /><div className="sb-main"><b>Reading The Discord Sheet Now</b><span>Last read {relTime(last)}. New times show here in a moment.</span></div></div>;
   return (
     <>
-      <div className={`sync-bar ${wrong ? 'stale' : state}`}>
+      <div className={`sync-bar ${noOuts ? 'stale' : state}`}>
         <span className="sb-dot" />
         <div className="sb-main">
-          <b>{noOuts ? 'Log-Outs Are Not Coming In' : wrong ? 'A Check Found A Problem' : state === 'stale' ? 'Discord Sheet Sync Has Stopped' : 'Discord Sheet Is Not Connected'}</b>
+          <b>{noOuts ? 'Log-Outs Are Not Coming In' : state === 'stale' ? 'Discord Sheet Sync Has Stopped' : 'Discord Sheet Is Not Connected'}</b>
           <span>
-            {wrong}
+            {noOuts && st.discord_log_error}
             {state === 'stale' && <>Last read {relTime(last)}. {st.discord_error}</>}
             {state === 'off' && <>{st.discord_error || 'Add TrainerPulse\'s robot email to the Discord sheet as a Viewer once; it then reads each trainee\'s Time In and Time Out every 15 minutes.'}</>}
           </span>
         </div>
         {needs > 0 && <button className="sb-needs" onClick={() => document.getElementById('needs-status')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>{needs} counted NCNS</button>}
-        {(noOuts || !wrong) && <button className="btn btn-primary" onClick={() => setSetup(true)}>{connected ? 'Fix It' : 'How To Connect'}</button>}
+        <button className="btn btn-primary" onClick={() => setSetup(true)}>{connected ? 'Fix It' : 'How To Connect'}</button>
       </div>
       {setup && <AutoSyncSetup onClose={() => setSetup(false)} />}
     </>
@@ -424,25 +380,23 @@ export function TodayWatch({ isTrainingDay, shiftOf }: { isTrainingDay: (cohort:
   const cohorts = new Map(db.cohorts.map((c) => [c.id, c]));
   const people = db.trainees
     .filter((t) => t.deployment_status === 'In Training' && (s.filters.cohortId === 'all' || t.cohort_id === s.filters.cohortId))
-    .filter((t) => isTrainingDay(cohorts.get(t.cohort_id), now.date));
+    .filter((t) => isTrainingDay(cohorts.get(t.cohort_id), now.date) && !awayOn(t, now.date));
   const rec = (t: Row) => db.attendance_records.find((a) => a.trainee_id === t.id && a.date === now.date) || null;
+  /** Moved here from another batch, with no log-in here yet: which day they start is not known, so nothing is assumed. */
+  const starting = (t: Row) => !!joinedOn(t) && !db.attendance_records.some((a) => a.trainee_id === t.id && a.time_in && a.date >= joinedOn(t));
 
   const late: { t: Row; r: Row; mins: number }[] = [], noShow: { t: Row; r: Row | null }[] = [], notYet: Row[] = [], absent: { t: Row; r: Row }[] = [];
   let onTime = 0;
   for (const t of people) {
     const r = rec(t);
-    if (r?.time_in) {
-      const start = shiftOf(cohorts.get(t.cohort_id), now.date)?.from || lateAfter;
-      const mins = start ? toMin(r.time_in) - toMin(start) - (start === lateAfter ? 0 : grace) : 0;
-      if (mins > 0 || r.status === 'Late') late.push({ t, r, mins: Math.max(mins, 0) });
-      else onTime++;
-    } else if (r && (r.org_status || r.status !== 'Absent')) {
-      if (r.status === 'Absent') absent.push({ t, r }); else if (r.status === 'Late') late.push({ t, r, mins: 0 }); else onTime++;
-    } else if (past) noShow.push({ t, r });
-    else notYet.push(t);
+    if (!r || (r.status === 'Absent' && !r.org_status && !r.time_in)) { if (past && (r || !starting(t))) noShow.push({ t, r }); else notYet.push(t); continue; }
+    if (r.status === 'Absent' || r.status === 'Excused') { absent.push({ t, r }); continue; } // NCNS, sick leave, OOO, an outage
+    const start = r.time_in ? shiftOf(cohorts.get(t.cohort_id), now.date)?.from || lateAfter : '';
+    const mins = start ? toMin(r.time_in) - toMin(start) - (start === lateAfter ? 0 : grace) : 0;
+    if (r.status === 'Late' || (mins > 0 && r.source !== 'manual')) late.push({ t, r, mins: Math.max(mins, 0) });
+    else onTime++;
   }
   late.sort((a, b) => b.mins - a.mins);
-
 
   if (!people.length) return null;
 
@@ -453,7 +407,7 @@ export function TodayWatch({ isTrainingDay, shiftOf }: { isTrainingDay: (cohort:
       </div>
       <div className="watch-grid">
         <div className="watch-col bad">
-          <div className="wc-head"><span className="wc-n">{noShow.length}</span> Did Not Come In{!past && <span className="small muted"> · checked after {hm12(cutoff)}</span>}</div>
+          <div className="wc-head"><span className="wc-n">{noShow.length + absent.length}</span> Did Not Come In{!past && <span className="small muted"> · checked after {hm12(cutoff)}</span>}</div>
           {noShow.map(({ t, r }) => (
             <div key={t.id} className="wc-row">
               <span className="grow"><b className="link" onClick={() => s.openTrainee(t.id)}>{t.full_name}</b><div className="small muted">{cohortName(db, t.cohort_id)} · no time stamp · NCNS</div></span>
@@ -463,7 +417,7 @@ export function TodayWatch({ isTrainingDay, shiftOf }: { isTrainingDay: (cohort:
           {absent.map(({ t, r }) => (
             <div key={t.id} className="wc-row">
               <span className="grow"><b className="link" onClick={() => s.openTrainee(t.id)}>{t.full_name}</b><div className="small muted">{cohortName(db, t.cohort_id)}</div></span>
-              <Badge t="bad">{r.org_status || 'Absent'}</Badge>
+              <Badge t={r.status === 'Excused' ? 'info' : 'bad'}>{savedMark(r).value}</Badge>
               {r.source === 'auto' && <StatusPicker trainee={t} date={now.date} record={r} compact />}
             </div>
           ))}
@@ -474,7 +428,8 @@ export function TodayWatch({ isTrainingDay, shiftOf }: { isTrainingDay: (cohort:
           {late.map(({ t, r, mins }) => (
             <div key={t.id} className="wc-row">
               <span className="grow"><b className="link" onClick={() => s.openTrainee(t.id)}>{t.full_name}</b><div className="small muted">{cohortName(db, t.cohort_id)}{r.time_in ? ` · in at ${hm12(r.time_in)}` : ''}</div></span>
-              <Badge t="warn">{mins ? `${mins >= 60 ? `${Math.floor(mins / 60)}h ` : ''}${mins % 60}m late` : r.org_status || 'Late'}</Badge>
+              <Badge t="warn">{mins ? `${mins >= 60 ? `${Math.floor(mins / 60)}h ` : ''}${mins % 60}m late` : 'Late'}</Badge>
+              <LateNotice trainee={t} record={r} />
             </div>
           ))}
           {!late.length && <div className="small muted">No late arrivals.</div>}
@@ -482,7 +437,7 @@ export function TodayWatch({ isTrainingDay, shiftOf }: { isTrainingDay: (cohort:
         <div className="watch-col">
           <div className="wc-head"><span className="wc-n">{notYet.length}</span> Not In Yet</div>
           {notYet.map((t) => (
-            <div key={t.id} className="wc-row"><span className="grow"><b className="link" onClick={() => s.openTrainee(t.id)}>{t.full_name}</b><div className="small muted">{cohortName(db, t.cohort_id)}</div></span></div>
+            <div key={t.id} className="wc-row"><span className="grow"><b className="link" onClick={() => s.openTrainee(t.id)}>{t.full_name}</b><div className="small muted">{cohortName(db, t.cohort_id)}{past ? ' · no log-in in this batch yet' : ''}</div></span></div>
           ))}
           {!notYet.length && <div className="small muted">{past ? 'Cut-off passed: anyone missing is under Did Not Come In.' : 'Everyone is in.'}</div>}
           <div className="wc-ok"><b>{onTime}</b> on time</div>

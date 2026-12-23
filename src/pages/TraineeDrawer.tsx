@@ -6,6 +6,7 @@ import { useStore } from '../store';
 import { Badge, Drawer, Empty, Kpi, Progress, Stars, Switch, Tabs } from '../components/ui';
 import { ChartTip, Legend, SERIES } from '../components/charts';
 import { attendanceFor, attendanceRate, cohortName, competencyDelta, consecutiveAbsences, isOverdueLog, planProgress, trainerName } from '../lib/metrics';
+import { movesOf } from '../lib/moves';
 import { fmtDate, fmtFull, pct } from '../lib/util';
 import { AttCell, portalUrl } from './Trainees';
 
@@ -44,31 +45,31 @@ export default function TraineeDrawer({ id }: { id: number }) {
       onClose={close}
       head={
         <>
-          <div className="row between">
-            <div>
+          <div className="row" style={{ alignItems: 'flex-start' }}>
+            <div className="grow">
               <h1>{t.full_name}</h1>
               <div className="muted small">{cohortName(db, t.cohort_id)} · {t.email || 'no email'}</div>
             </div>
-            <div className="row">
-              {t.external_portal_id && <a className="btn btn-sm" href={portalUrl(db.settings.portal_base_url, t)} target="_blank" rel="noreferrer"><ExternalLink size={13} /> Open in Portal</a>}
-              {t.deployment_status === 'In Training' && <button className="btn btn-sm btn-primary" onClick={() => setProfile(true)}><Sparkles size={13} /> Trainee Profile</button>}
-              <button className="btn btn-sm" onClick={() => s.openForm('trainee', t)}><Pencil size={13} /> Edit</button>
-              <button className="btn btn-sm" onClick={close}>Close</button>
-            </div>
+            <button className="btn btn-sm" onClick={close}>Close</button>
           </div>
           <div className="row wrap" style={{ margin: '10px 0' }}>
             <Badge>{t.overall_status}</Badge><Badge>{t.deployment_status}</Badge>
             {t.external_portal_id && <Badge outline>{t.external_portal_id}</Badge>}
             {abs >= 2 && <Badge t="bad">{abs} consecutive absences</Badge>}
             {t.retained_90_days !== null && <Badge t={t.retained_90_days ? 'good' : 'bad'}>{t.retained_90_days ? 'Retained 90 days' : 'Not retained at 90 days'}</Badge>}
+            <span className="grow" />
+            {t.external_portal_id && <a className="btn btn-sm" href={portalUrl(db.settings.portal_base_url, t)} target="_blank" rel="noreferrer"><ExternalLink size={13} /> Open in Portal</a>}
+            {t.deployment_status === 'In Training' && <button className="btn btn-sm btn-primary" onClick={() => setProfile(true)}><Sparkles size={13} /> Trainee Profile</button>}
+            <button className="btn btn-sm" onClick={() => s.openForm('trainee', t)}><Pencil size={13} /> Edit</button>
           </div>
+          {movesOf(t).map((m) => <div key={m.back} className="muted small mb">{m.why} on {fmtFull(m.from)}{m.stage ? ` (${cohortName(db, m.cohort)}, ${m.stage})` : ` (${cohortName(db, m.cohort)})`}, in training again since {fmtFull(m.back)}</div>)}
           <Tabs tabs={['Overview & Trends', ['Action Plans', `Action Plans (${plans.length})`], ['Coaching & Feedback', `Coaching & Feedback (${feed.length})`], ['Flags', `Red Flags (${flags.length})`]] as const} value={tab} onChange={setTab} />
         </>
       }
     >
       {tab === 'Overview & Trends' && (
         <div className="col" style={{ gap: 14 }}>
-          <div className="kpi-strip" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
+          <div className="kpi-strip four">
             <Kpi label="Attendance" value={pct(rate)} hint={`${att.length} days logged`} />
             <Kpi label="Assessment" value={t.assessment_score !== null ? `${t.assessment_score}%` : '—'} hint={`Baseline ${t.pre_training_score ?? '—'}%`} />
             <Kpi label="Mock / QA" value={`${t.mock_score ?? '—'} · ${t.qa_score !== null ? `${t.qa_score}%` : '—'}`} hint="Mock (1–5) · QA" />
@@ -113,7 +114,7 @@ export default function TraineeDrawer({ id }: { id: number }) {
           <div className="card">
             <div className="card-head">
               <h2>Attendance history</h2>
-              <span className="row small"><Badge t="good">{counts('Present')} Present</Badge><Badge t="warn">{counts('Late')} Late</Badge><Badge t="bad">{counts('Absent')} Absent</Badge><Badge t="info">{counts('Excused')} Excused</Badge></span>
+              <span className="row small"><Badge t="good">{counts('Present')} Present</Badge><Badge t="warn">{counts('Late')} Late</Badge><Badge t="bad">{counts('Absent')} Absent</Badge><Badge t="info">{counts('Excused')} OOO</Badge></span>
             </div>
             <div className="card-body">
               {att.length ? (
