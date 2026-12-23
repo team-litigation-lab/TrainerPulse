@@ -48,7 +48,7 @@
   --purple: #6a3fd0; --purple-bg: #efe9fd;
   --neutral: #515966; --neutral-bg: #eceef2;
 
-  /* one color per trainee status and kind of absence (StatusColors.tsx) */
+  /* one color per trainee status and kind of day (dayMarks.ts, StatusColors.tsx) */
   --c-training: #1b64be; --c-training-bg: #e3effd;
   --c-client: #0a7d33; --c-client-bg: #e4f5ea;
   --c-vlf: #0b7a75; --c-vlf-bg: #ddf4f2;
@@ -57,6 +57,10 @@
   --c-ncns: #c22b2b; --c-ncns-bg: #fde7e7;
   --c-sl: #7a3fc2; --c-sl-bg: #efe5fb;
   --c-an: #b3246f; --c-an-bg: #fbe4f0;
+  --c-unsaid: #ffffff; --c-unsaid-bg: #915d00;
+  --c-early: #566200; --c-early-bg: #eff4d2;
+  --c-issue: #3f46a8; --c-issue-bg: #e7e8fb;
+  --c-move: #0b658a; --c-move-bg: #dceff8;
 
   /* chart series (validated categorical order), schedule categories, roadmap sessions */
   --series-1: #257de0; --series-2: #f47230; --series-3: #00b894; --series-4: #f2a600;
@@ -126,6 +130,10 @@
     --c-ncns: #f58a8a; --c-ncns-bg: #3d1a1a;
     --c-sl: #c3a0f5; --c-sl-bg: #2b1d40;
     --c-an: #f59ac7; --c-an-bg: #3d1a2d;
+    --c-unsaid: #241a02; --c-unsaid-bg: #f0c060;
+    --c-early: #cbd86c; --c-early-bg: #2c3110;
+    --c-issue: #aeb4f8; --c-issue-bg: #23264d;
+    --c-move: #83cdea; --c-move-bg: #0f2f3d;
 
     --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05;
     --cat-training: #6aabf1; --cat-training-bg: #14283f;

@@ -6,9 +6,11 @@
  *  2. Calendar Crawler — every batch with people in training has training days, moved to where the Portal shows the batch;
  *     it is on the Trainer Calendar today, not in two trainings at once, and its plan is not over yet.
  *  3. Tracker Crawler — the Portal and its scores were read in the last hour; everyone shows on the Tracker, with scores
- *     from 0 to 5, one for each training that is over, and no two names that the Portal's records can't tell apart.
+ *     from 0 to 5, one for each training that is over, no two names that the Portal's records can't tell apart, and nobody
+ *     left waiting for their next batch.
  */
 import type { DB } from '../../src/lib/metrics.ts';
+import { TRANSFERRED } from '../../src/lib/moves.ts';
 import { isWorkday, scheduleOf, setRules, stageOn, tracksOf } from '../../src/lib/program.ts';
 import { isRefresher, onRefresher, ownTrainings, planOf } from '../../src/lib/refreshers.ts';
 import { five, progressOf, scoreOf, stampsOf, TRAININGS } from '../../src/lib/scorecard.ts';
@@ -85,7 +87,7 @@ export const trackerCrawler = (data: Promise<DB>, env: Env) => run('Tracker Craw
     tick(); if (old(read)) f.push({ level: 'fail', text: `The Training Portal was last read ${when(read)} (it is read every 15 minutes).` });
     tick(); if (env.COURSE_KV && saved && old(saved)) f.push({ level: 'fail', text: `The scores on the Portal were last read ${when(saved)} (they are read every 15 minutes).` });
   }
-  const lost: string[] = [], odd: string[] = [], missing: string[] = [], names = new Map<string, string[]>();
+  const lost: string[] = [], odd: string[] = [], missing: string[] = [], waiting: string[] = [], names = new Map<string, string[]>();
   for (const t of db.trainees) {
     const c = db.cohorts.find((x) => x.id === t.cohort_id), active = isRefresher(t) || t.deployment_status === 'In Training';
     tick(); if (!c) { lost.push(t.full_name); continue; }
@@ -96,6 +98,7 @@ export const trackerCrawler = (data: Promise<DB>, env: Env) => run('Tracker Craw
       tick(); if (off !== undefined) odd.push(`${t.full_name}, ${training.name} (${five(Number(off))} of 5)`);
       tick(); if (Number(x.done) > Number(x.total)) odd.push(`${t.full_name}, ${training.name} (${x.done} of ${x.total} done)`);
     }
+    tick(); if (t.deployment_status === TRANSFERRED && String(t.exit_date || '') < today) waiting.push(`${t.full_name}, ${c.name}`);
     if (!active) continue;
     names.set(ends(t.full_name), [...(names.get(ends(t.full_name)) || []), t.full_name]);
     const stages = isRefresher(t) ? ownTrainings(t) : scheduleOf(c);
@@ -105,6 +108,7 @@ export const trackerCrawler = (data: Promise<DB>, env: Env) => run('Tracker Craw
   say(f, 'fail', 'Not on the Tracker, as their batch is missing (edit them and choose one)', lost);
   say(f, 'fail', 'A score that cannot be right', odd);
   say(f, 'warn', 'The training is over, but there is no score yet', missing);
+  say(f, 'warn', 'Transferred to the next batch, but still in the old one on the Portal (change their batch there; TrainerPulse follows)', waiting);
   say(f, 'warn', 'The same first and last name twice, so their Portal scores can be mixed up', [...names.values()].filter((x) => { tick(); return x.length > 1; }).map((x) => x.join(' and ')));
 });
 

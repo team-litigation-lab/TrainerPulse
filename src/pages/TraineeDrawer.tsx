@@ -6,6 +6,7 @@ import { useStore } from '../store';
 import { Badge, Drawer, Empty, Kpi, Progress, Stars, Switch, Tabs } from '../components/ui';
 import { ChartTip, Legend, SERIES } from '../components/charts';
 import { attendanceFor, attendanceRate, cohortName, competencyDelta, consecutiveAbsences, isOverdueLog, planProgress, trainerName } from '../lib/metrics';
+import { movesOf } from '../lib/moves';
 import { fmtDate, fmtFull, pct } from '../lib/util';
 import { AttCell, portalUrl } from './Trainees';
 
@@ -61,6 +62,7 @@ export default function TraineeDrawer({ id }: { id: number }) {
             {t.deployment_status === 'In Training' && <button className="btn btn-sm btn-primary" onClick={() => setProfile(true)}><Sparkles size={13} /> Trainee Profile</button>}
             <button className="btn btn-sm" onClick={() => s.openForm('trainee', t)}><Pencil size={13} /> Edit</button>
           </div>
+          {movesOf(t).map((m) => <div key={m.back} className="muted small mb">{m.why} on {fmtFull(m.from)}{m.stage ? ` (${cohortName(db, m.cohort)}, ${m.stage})` : ` (${cohortName(db, m.cohort)})`}, in training again since {fmtFull(m.back)}</div>)}
           <Tabs tabs={['Overview & Trends', ['Action Plans', `Action Plans (${plans.length})`], ['Coaching & Feedback', `Coaching & Feedback (${feed.length})`], ['Flags', `Red Flags (${flags.length})`]] as const} value={tab} onChange={setTab} />
         </>
       }
@@ -112,7 +114,7 @@ export default function TraineeDrawer({ id }: { id: number }) {
           <div className="card">
             <div className="card-head">
               <h2>Attendance history</h2>
-              <span className="row small"><Badge t="good">{counts('Present')} Present</Badge><Badge t="warn">{counts('Late')} Late</Badge><Badge t="bad">{counts('Absent')} Absent</Badge><Badge t="info">{counts('Excused')} Excused</Badge></span>
+              <span className="row small"><Badge t="good">{counts('Present')} Present</Badge><Badge t="warn">{counts('Late')} Late</Badge><Badge t="bad">{counts('Absent')} Absent</Badge><Badge t="info">{counts('Excused')} OOO</Badge></span>
             </div>
             <div className="card-body">
               {att.length ? (

@@ -4,7 +4,7 @@ import { useStore } from '../store';
 import { activeTrainers, ALL_TRAINERS, canOpenWorkspace, type DB, type Row } from '../lib/metrics';
 import { addDays, thisYear, todayStr } from '../lib/util';
 import { Modal } from './ui';
-import { ORG_STATUSES, statusOfOrg } from '../lib/attendance';
+import { TO_NEXT, TRANSFERRED } from '../lib/moves';
 import { METRICS, OUTCOMES, RATING_AREAS, SECTIONS, TURNOVER_REASONS, type SectionKey } from '../lib/yearEnd';
 
 type Opt = { value: any; label: string };
@@ -40,7 +40,6 @@ export const FOCUS_METRICS = ['Communication', 'Accuracy', 'Attendance', 'Tool M
 export const PLAN_TYPES = ['Remediation / At-Risk', 'Skill Improvement', 'Attendance Recovery', 'Fast-Track / Upskill'];
 export const PLAN_STATUSES = ['Draft', 'Active', 'Completed', 'On Hold', 'Escalated'];
 export const TASK_STATUSES = ['To Do', 'In Progress', 'Blocked', 'Done'];
-export const ATT_STATUSES = ['Present', 'Late', 'Absent', 'Excused'];
 export const FLAG_CATEGORIES = ['Tech Issue', 'Tools & Access', 'Compliance', 'Other'];
 export const FLAG_SEVERITIES = ['Low', 'Medium', 'High', 'Critical'];
 export const FLAG_STATUSES = ['Open', 'In Progress', 'Resolved'];
@@ -156,34 +155,6 @@ export const FORMS: Record<string, FormDef> = {
     defaults: (s) => ({ assigned_by_id: s.me, assigned_to_id: s.me, priority: 'Normal', status: 'To Do', due_date: addDays(todayStr(), 2), personal: /^\/operations/.test(s.route) ? 0 : 1 }),
     after: async (_saved, row, s) => { if (Number(row.assigned_to_id) === ALL_TRAINERS) await s.refresh(); }, // the others' copies
   },
-  attendance: {
-    table: 'attendance_records', noun: 'Attendance',
-    fields: [
-      { name: 'trainee_id', label: 'Trainee', type: 'select', required: true, options: (db) => trainees(db).filter((o) => db.trainees.find((t) => t.id === o.value)?.deployment_status === 'In Training') },
-      { name: 'date', label: 'Date', type: 'date', required: true },
-      { name: 'status', label: 'Status', type: 'select', required: true, options: () => ATT_STATUSES },
-      { name: 'org_status', label: 'Attendance Sheet Status', type: 'select', options: (_db, row) => [none(row.status === 'Absent' ? '— Choose the absence —' : '—'), ...(ORG_STATUSES[row.status] || [])], help: 'As on the org attendance sheet (NCNS, RL, EOP, …)' },
-      { name: 'time_in', label: 'Time In', placeholder: 'HH:MM:SS (24-hour)' },
-      { name: 'time_out', label: 'Time Out', placeholder: 'HH:MM:SS (24-hour)' },
-      { name: 'notes', label: 'Notes', full: true },
-    ],
-    defaults: () => ({ date: todayStr(), status: 'Present', org_status: 'Present' }),
-    onChange: (row, name) => {
-      if (name === 'status') return { ...row, org_status: row.status === 'Absent' ? '' : (ORG_STATUSES[row.status] || [])[0] || '' };
-      if (name === 'org_status' && row.org_status) return { ...row, status: statusOfOrg(row.org_status) || row.status };
-      return row;
-    },
-    validate: (r) => {
-      if (r.status === 'Absent' && !r.org_status) return 'Choose the absence (NCNS, Sick Leave, RL, EOP or Absent with Notif)';
-      for (const k of ['time_in', 'time_out']) if (r[k] && !/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(r[k])) return 'Write times as HH:MM or HH:MM:SS (24-hour), e.g. 08:02:15';
-      return null;
-    },
-    submit: async (row, s) => {
-      const existing = s.db.attendance_records.find((a) => a.trainee_id === Number(row.trainee_id) && a.date === row.date);
-      const data = { ...row, logged_by_trainer_id: s.me, source: 'manual' };
-      return existing ? s.update('attendance_records', existing.id, data, { toast: 'Attendance updated' }) : s.create('attendance_records', data, { toast: 'Attendance marked' });
-    },
-  },
   feedback: {
     table: 'feedback_logs', noun: 'Feedback',
     fields: [
@@ -268,7 +239,7 @@ export const FORMS: Record<string, FormDef> = {
       { name: 'mock_score', label: 'Mock Call / Simulation (1–5)', type: 'number', min: 1, max: 5, step: 0.1 },
       { name: 'qa_score', label: 'QA Score (%)', type: 'number', min: 0, max: 100 },
       { name: 'overall_status', label: 'Status Badge', type: 'select', required: true, options: () => ['On Track', 'Needs Coaching', 'At Risk', 'Ready for Production'] },
-      { name: 'deployment_status', label: 'Deployment Status', type: 'select', required: true, options: () => ['In Training', 'Refresher', 'Graduated', 'Deployed', 'Dropped/Attrited'] },
+      { name: 'deployment_status', label: 'Deployment Status', type: 'select', required: true, options: () => ['In Training', 'Refresher', 'Graduated', 'Deployed', { value: TRANSFERRED, label: TO_NEXT }, 'Dropped/Attrited'] },
       { name: 'deployment_date', label: 'Deployment Date', type: 'date' },
       { name: 'retained_90_days', label: 'Retained 90 days?', type: 'select', options: () => [none('— Not yet known —'), { value: 1, label: 'Yes' }, { value: 0, label: 'No' }] },
       { name: 'outcome', label: 'Year-End Outcome', type: 'select', options: () => [none('— From deployment status —'), ...OUTCOMES] },
@@ -276,7 +247,7 @@ export const FORMS: Record<string, FormDef> = {
     ],
     defaults: (s) => ({ overall_status: 'On Track', deployment_status: 'In Training', cohort_id: s.filters.cohortId === 'all' ? '' : s.filters.cohortId }),
     validate: (r) => (r.deployment_status === 'Deployed' && !r.deployment_date ? 'Add a deployment date for deployed trainees' : null),
-    after: async (saved, _r, s, initial) => { if (initial.id && saved.deployment_status === 'Refresher' && initial.deployment_status !== 'Refresher') await s.refresh(); }, // absences that were only assumed are gone
+    after: async (saved, _r, s, initial) => { if (initial.id && saved.deployment_status !== initial.deployment_status) await s.refresh(); }, // absences that were only assumed are gone
   },
   cohort: {
     table: 'cohorts', noun: 'Batch',

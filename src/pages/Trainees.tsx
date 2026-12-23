@@ -1,46 +1,37 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, DownloadCloud, Eraser, ExternalLink, Pencil, Plus, UserPlus } from 'lucide-react';
+import { createPortal } from 'react-dom';
 import { AddTrainees } from '../components/AddTrainees';
+import { LateNotice, StatusPicker, useStatus } from '../components/DayStatus';
 import { CheckBar } from '../components/ModuleHealth';
 import { TraineeProfile } from '../components/TraineeProfile';
 import { http, useStore } from '../store';
-import { ABSENCE_CODE, fmtClock } from '../lib/attendance';
-import { StatusPicker } from './AttendanceDiscord';
+import { fmtClock } from '../lib/attendance';
+import { leavingMark } from '../lib/dayMarks';
 import { DayHours, ExtensionModal } from '../components/Overtime';
-import { decisionOf, fmtSpan, overtimeOf } from '../lib/overtime';
+import { batchOn, movesOf } from '../lib/moves';
+import { decisionOf, earlyBy, fmtSpan, markOf, overtimeOf } from '../lib/overtime';
 import { Five, ScoreModal } from '../components/ScoreModal';
 import { Badge, Empty, Modal, Progress, Seg } from '../components/ui';
 import { attendanceRate, cohortName, openPlans, planProgress, trainerName, type Row } from '../lib/metrics';
-import { LITIGATION, scheduleOf, setRules } from '../lib/program';
-import { isRefresher, onlyRefreshers, ownTrainings, trainedIn, type Own } from '../lib/refreshers';
+import { LITIGATION, scheduleOf, setRules, traineeStatus } from '../lib/program';
+import { isRefresher, onlyRefreshers, ownTrainings, standingOn, trainedIn, type Own } from '../lib/refreshers';
 import { batchTone } from '../lib/trainingDays';
 import { five, progressOf, scoreOf, stampsOf, totalOf, TRAININGS, type Training } from '../lib/scorecard';
+import { useClickAway } from '../lib/useClickAway';
 import { addDays, fmtDate, fmtFull, pct, popTop, startOfWeek, todayStr } from '../lib/util';
-
-const NEXT: Record<string, string> = { '': 'Present', Present: 'Late', Late: 'Absent', Absent: 'Excused', Excused: 'Present' };
 
 export function portalUrl(base: string, t: Row) {
   return `${(base || '').replace(/\/+$/, '')}/trainees/${encodeURIComponent(t.external_portal_id)}`;
 }
 
-// Clicking cycles the status; an Absent day then asks for its reason in "Needs a status" on the Attendance page.
-const ORG_FIRST: Record<string, string | null> = { Present: 'Present', Late: 'Late', Absent: null, Excused: null };
-export function useAttendance() {
-  const s = useStore();
-  return (traineeId: number, date: string, status?: string) => {
-    const cur = s.db.attendance_records.find((a) => a.trainee_id === traineeId && a.date === date);
-    const next = status || NEXT[cur?.status || ''];
-    return cur
-      ? s.update('attendance_records', cur.id, { status: next, org_status: ORG_FIRST[next] ?? null, source: 'manual', logged_by_trainer_id: s.me }, { silent: true })
-      : s.create('attendance_records', { trainee_id: traineeId, date, status: next, org_status: ORG_FIRST[next] ?? null, source: 'manual', logged_by_trainer_id: s.me }, { silent: true });
-  };
-}
-
 /** "07:56:00" → "7:56a" for the narrow day cells. */
 const shortClock = (t?: string | null) => { const m = /^(\d{2}):(\d{2})/.exec(String(t || '')); if (!m) return ''; const h = Number(m[1]); return `${h % 12 || 12}:${m[2]}${h % 24 < 12 ? 'a' : 'p'}`; };
 
+/** One day of a trainee's attendance: its mark, and the card a click opens, where it is changed. */
 export function AttCell({ traineeId, date, times: showTimes }: { traineeId: number; date: string; times?: boolean }) {
   const s = useStore();
+  const setStatus = useStatus();
   const [card, setCard] = useState<{ x: number; top: number; bottom: number } | null>(null);
   const [draft, setDraft] = useState<string | null>(null);
   const [lookup, setLookup] = useState(false);
@@ -51,16 +42,19 @@ export function AttCell({ traineeId, date, times: showTimes }: { traineeId: numb
   const trainee = s.db.trainees.find((t) => t.id === traineeId);
   const why = (s.db.attendance_reasons || []).find((a: Row) => a.trainee_id === traineeId && a.date === date);
   const reason = why?.reason as string | undefined;
-  const code = rec ? (rec.status === 'Absent' && rec.org_status ? ABSENCE_CODE[rec.org_status] || 'A' : rec.status[0]) : '·';
-  const what = rec ? (rec.org_status && rec.org_status !== rec.status ? `${rec.status} — ${rec.org_status}` : rec.status) : 'Not marked';
+  const { away, canReturn } = trainee ? standingOn(trainee, date) : { away: false, canReturn: false };
+  const mark = rec ? markOf(s.db, rec) : leavingMark(trainee, date), gone = away && !rec;
+  const code = mark?.code || (gone ? '–' : '·'), what = mark?.value || (gone ? 'Not in training' : 'Not marked');
   const from = rec?.source === 'discord' ? 'Discord sheet' : rec?.source === 'auto' ? 'no Discord time stamp' : rec?.source === 'portal' ? `the Portal${rec.notes ? `: ${rec.notes}` : ''}` : rec ? 'a trainer (set by hand)' : '';
   // A mark set by hand (or a portal check-in) can be cleared: the day goes back to blank, and the Discord sheet
   // fills it again if it has a stamp for that day. Discord and automatic NCNS marks come back on the next sync.
-  // The button always shows; on a day it can't clear, it says why.
-  const cantClear = !rec ? 'Nothing to clear: this day is already blank.'
+  // The button always shows; on a day it can't clear, it says why. Clearing how someone left puts them back in training from that day.
+  const undo = canReturn && !!mark && rec?.source !== 'auto' && mark.value === leavingMark(trainee, date)?.value;
+  const cantClear = undo ? '' : !rec ? 'Nothing to clear: this day is already blank.'
     : rec.source === 'discord' ? 'This mark comes from the Discord sheet, so the next sync would bring it back. If it is wrong, use Change to…'
     : rec.source === 'auto' ? 'NCNS was set because Discord has no time stamp, so the next sync would bring it back. If it is wrong, use Change to…' : '';
   const clear = async () => {
+    if (undo) { if (await setStatus(trainee!, 'In Training', date)) shut(); return; }
     if (!rec || cantClear) return s.toast(cantClear);
     const future = date > todayStr();
     if (!window.confirm(`Clear ${trainee?.full_name || 'this trainee'}'s ${what} mark on ${fmtDate(date, { weekday: 'short', month: 'short', day: 'numeric' })}?${future ? ' This day has not happened yet.' : ' If the Discord sheet has a stamp for this day, it fills the day again on the next sync.'}`)) return;
@@ -68,20 +62,20 @@ export function AttCell({ traineeId, date, times: showTimes }: { traineeId: numb
     catch (e: any) { s.toast(String(e?.message || e), 'error'); }
   };
   const beside = (el: Element) => { const b = el.getBoundingClientRect(); return { x: Math.min(Math.max(b.left + b.width / 2, 150), window.innerWidth - 150), top: b.top - 6, bottom: b.bottom + 6 }; };
-  const box = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLDivElement>(null), day = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => { if (card && box.current) box.current.style.top = `${popTop(card, box.current.offsetHeight)}px`; });
-  const ot = overtimeOf(s.db, rec);
-  // The card opens on hover (or focus) for a marked day, stays open while the pointer is on it, and edits the day's reason.
+  const ot = overtimeOf(s.db, rec), early = earlyBy(s.db, rec);
+  const left = trainee && gone ? movesOf(trainee).find((m) => date > m.from && date < m.back) || { why: traineeStatus(trainee), from: trainee.exit_date || trainee.deployment_date, back: '' } : null;
+  // The card opens on hover (or focus), stays open while the pointer is on it, and edits the day's reason. One opened with a click stays: no other day opens over it on hover.
   const open = (e: { currentTarget: Element }) => {
     window.clearTimeout(timer.current);
     if (pinned) return;
     const at = beside(e.currentTarget);
-    timer.current = window.setTimeout(() => setCard(at), reason ? 120 : 500);
+    timer.current = window.setTimeout(() => { if (!document.querySelector('.att-card.pinned')) setCard(at); }, reason ? 120 : 500);
   };
   const close = () => { window.clearTimeout(timer.current); if (draft === null && !pinned) timer.current = window.setTimeout(() => setCard(null), 220); };
   const shut = () => { window.clearTimeout(timer.current); setPinned(false); setDraft(null); setCard(null); };
-  // A pinned card closes on a click anywhere else.
-  useEffect(() => { if (!pinned) return; const off = () => shut(); const id = window.setTimeout(() => document.addEventListener('click', off), 0); return () => { window.clearTimeout(id); document.removeEventListener('click', off); }; }, [pinned]);
+  useClickAway(pinned, [box, day], shut);
   const keep = () => window.clearTimeout(timer.current);
   const saveReason = async () => {
     const text = (draft ?? '').trim();
@@ -91,10 +85,10 @@ export function AttCell({ traineeId, date, times: showTimes }: { traineeId: numb
     if (ok) { s.toast('Reason saved'); setDraft(null); setCard(null); }
   };
   const cell = (
-    <button className={`att ${rec ? (code.length === 2 ? code : rec.status[0]) : ''}${reason ? ' has-reason' : ''}`} aria-label={`${fmtDate(date)}: ${what}${reason ? ` — ${reason}` : ''}`}
+    <button ref={day} className={`att ${mark?.cls || (gone ? 'gone' : '')}${reason ? ' has-reason' : ''}`} aria-label={`${fmtDate(date)}: ${what}${reason ? ` — ${reason}` : ''}`}
       onMouseEnter={open} onMouseLeave={close} onFocus={open} onKeyDown={(e) => e.key === 'Escape' && shut()}
       onClick={(e) => {
-        // Attendance comes from the Discord sheet: a click opens the day's card (reason, sheet check, the four manual statuses).
+        // Attendance comes from the Discord sheet: a click opens the day's card (reason, sheet check, what it can be changed to).
         e.stopPropagation(); window.clearTimeout(timer.current);
         setCard(beside(e.currentTarget)); setPinned(true);
       }}>
@@ -102,14 +96,16 @@ export function AttCell({ traineeId, date, times: showTimes }: { traineeId: numb
     </button>
   );
   const pop = card ? (
-    <div className="att-card" ref={box} role="dialog" aria-label={`${fmtDate(date)} details`} style={{ left: card.x }} onMouseEnter={keep} onMouseLeave={close} onClick={(e) => e.stopPropagation()}>
+    <div className={`att-card${pinned ? ' pinned' : ''}`} ref={box} role="dialog" aria-label={`${fmtDate(date)} details`} style={{ left: card.x }} onMouseEnter={keep} onMouseLeave={close}>
       <div className="att-card-head row between">{fmtDate(date, { weekday: 'short', month: 'short', day: 'numeric' })} · {what}{pinned && <button className="icon-btn" aria-label="Close" onClick={shut}>×</button>}</div>
-      {(rec?.time_in || rec?.time_out) && <div className="small muted">{rec.time_in ? `In ${fmtClock(rec.time_in)}` : 'No log-in'}{rec.time_out && <> · <span className={ot ? `ot-out ${ot.state}` : ''}>Out {fmtClock(rec.time_out)}</span></>}</div>}
-      {trainee && <DayHours trainee={trainee} date={date} rec={rec || null} onExtend={() => { setExtend(true); shut(); }} onDone={shut} />}
+      {(rec?.time_in || rec?.time_out) && <div className="small muted">{rec.time_in ? `In ${fmtClock(rec.time_in)}` : 'No log-in'}{rec.time_out && <> · <span className={ot ? `ot-out ${ot.state}` : early ? 'early' : ''}>Out {fmtClock(rec.time_out)}</span></>}</div>}
+      {trainee && rec?.status === 'Late' && <LateNotice trainee={trainee} record={rec} />}
+      {trainee && !gone && <DayHours trainee={trainee} date={date} rec={rec || null} onExtend={() => { setExtend(true); shut(); }} onDone={shut} />}
       {from && <div className="small muted">From {from}</div>}
+      {left && <div className="small muted">{left.why} on {fmtDate(left.from)}{left.back ? `, back in training on ${fmtDate(left.back)}` : ''}</div>}
       <div className="att-card-do">
         <button className="btn btn-sm" onClick={() => { setLookup(true); shut(); }}>Check the Sheet</button>
-        <button className={`btn btn-sm ${cantClear ? 'off' : 'btn-danger'}`} aria-disabled={!!cantClear} onClick={clear} title={cantClear || 'Remove this mark: the day goes back to blank'}><Eraser size={13} /> Clear</button>
+        {!gone && <button className={`btn btn-sm ${cantClear ? 'off' : 'btn-danger'}`} aria-disabled={!!cantClear} onClick={clear} title={cantClear || (undo ? 'Take this back: they are in training again from this day' : 'Remove this mark: the day goes back to blank')}><Eraser size={13} /> Clear</button>}
         {trainee && <StatusPicker trainee={trainee} date={date} record={rec || null} wide />}
       </div>
       <div className="att-card-label">Reason</div>
@@ -130,14 +126,16 @@ export function AttCell({ traineeId, date, times: showTimes }: { traineeId: numb
     </div>
   ) : null;
   const look = lookup && trainee ? <SheetLookup name={trainee.full_name} date={date} onClose={() => setLookup(false)} /> : null;
-  const batch = extend && trainee ? s.db.cohorts.find((c) => c.id === trainee.cohort_id) : undefined;
+  const batch = extend && trainee ? s.db.cohorts.find((c) => c.id === batchOn(trainee, date)) : undefined;
   const more = batch ? <ExtensionModal c={batch} traineeId={traineeId} date={date} onClose={() => setExtend(false)} /> : null;
-  if (!showTimes || !(rec?.time_in || rec?.time_out)) return <>{cell}{pop}{look}{more}</>;
+  // Not in the table: the rows of those who left are faded, and a click on a row opens the trainee.
+  const over = (pop || look || more) && createPortal(<div onClick={(e) => e.stopPropagation()}>{pop}{look}{more}</div>, document.body);
+  if (!showTimes || !(rec?.time_in || rec?.time_out)) return <>{cell}{over}</>;
   return (
     <div className="att-times">
-      {cell}{pop}{look}{more}
+      {cell}{over}
       <span className="att-t" title="Log in (Discord)">{shortClock(rec.time_in) || '—'}</span>
-      <span className={`att-t out${ot ? ` ot-out ${ot.state}` : ''}`} title={`Log out (Discord)${ot ? `: ${fmtSpan(ot.over)} overtime, ${decisionOf(s.db, ot)}` : ''}`}>{shortClock(rec.time_out) || '—'}</span>
+      <span className={`att-t out${ot ? ` ot-out ${ot.state}` : early ? ' early' : ''}`} title={`Log out (Discord)${ot ? `: ${fmtSpan(ot.over)} overtime, ${decisionOf(s.db, ot)}` : early ? `: ${fmtSpan(early)} before the end` : ''}`}>{shortClock(rec.time_out) || '—'}</span>
     </div>
   );
 }

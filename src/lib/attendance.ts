@@ -1,22 +1,10 @@
 /**
- * Attendance rules shared by the app and the Worker: the org attendance sheet's statuses, and reading
- * time stamps from the Discord attendance sheet (trainees only).
+ * Reading time stamps from the Discord attendance sheet (trainees only), shared by the app and the Worker, and who should
+ * have one on a day. What a day can be marked is in dayMarks.ts.
  */
 import type { Row } from './metrics';
+import { awayOn, joinedOn } from './moves';
 import { scheduleOf } from './program';
-
-/** The org attendance sheet's Status dropdown, grouped under TrainerPulse's four statuses. */
-export const ORG_STATUSES: Record<string, string[]> = {
-  Present: ['Present', 'Early Out - POC Approved', 'Undertime - POC Approved', 'Undertime - No Approval'],
-  Late: ['Late', 'Late with Notif'],
-  Absent: ['NCNS', 'Sick Leave', 'RL', 'EOP', 'Absent with Notif'],
-  Excused: [],
-};
-export const ABSENCE_REASONS = ORG_STATUSES.Absent;
-/** TrainerPulse status for an org sheet status. */
-export const statusOfOrg = (org: string): string | null => Object.keys(ORG_STATUSES).find((k) => ORG_STATUSES[k].includes(org)) || null;
-/** Short code shown in an attendance cell. */
-export const ABSENCE_CODE: Record<string, string> = { NCNS: 'NC', 'Sick Leave': 'SL', RL: 'RL', EOP: 'EO', 'Absent with Notif': 'AN' };
 
 // ---- Discord sheet ------------------------------------------------------------------------------
 /** One row as read from the Discord sheet: who, when (the cell exactly as written), and optionally the message and role. */
@@ -191,17 +179,19 @@ export function extractStamps<T extends { id: number; full_name: string; discord
 /**
  * Who should have a time stamp on a date; without one the day counts as NCNS. Someone in training, on a training day of
  * their batch (no weekend, holiday or off day), once the batch is on the sheet and, for a day gone by, once they are too:
- * who has just joined a batch did not miss its first weeks. Never a refresher (src/lib/refreshers.ts).
- * `first`: each trainee's first day with a time stamp.
+ * who has just joined a batch did not miss its first weeks, and who was away did not miss the days until they came back
+ * (src/lib/moves.ts). Never a refresher (src/lib/refreshers.ts).
+ * `first`: each trainee's first day with a time stamp in the batch they have now. Who moved to it from another one is
+ * expected only after that day: nobody told TrainerPulse which day they start.
  */
 export function whoIsExpected(trainees: Row[], cohorts: Row[], first: Map<number, string>, today: string): (t: Row, date: string) => boolean {
   const byId = new Map(cohorts.map((c) => [c.id, c])), began = new Map<number, string>(), days = new Map<number, Set<string>>();
-  for (const t of trainees) { const d = first.get(t.id); if (d && t.deployment_status !== 'Refresher' && d < (began.get(t.cohort_id) || '9')) began.set(t.cohort_id, d); }
+  for (const t of trainees) { const d = first.get(t.id); if (d && t.deployment_status !== 'Refresher' && !joinedOn(t) && d < (began.get(t.cohort_id) || '9')) began.set(t.cohort_id, d); }
   const trainingDays = (c: Row) => { let x = days.get(c.id); if (!x) days.set(c.id, x = new Set(scheduleOf(c).flatMap((s) => s.days))); return x; };
   return (t, date) => {
     const c = byId.get(t.cohort_id);
-    return t.deployment_status === 'In Training' && !!c?.start_date && date >= c.start_date && !(c.end_date && date > c.end_date)
-      && (began.get(c.id) || '9') <= date && (date === today || (first.get(t.id) || '9') < date) && trainingDays(c).has(date);
+    return t.deployment_status === 'In Training' && !!c?.start_date && date >= c.start_date && !(c.end_date && date > c.end_date) && !awayOn(t, date)
+      && (began.get(c.id) || '9') <= date && ((date === today && !joinedOn(t)) || (first.get(t.id) || '9') < date) && trainingDays(c).has(date);
   };
 }
 

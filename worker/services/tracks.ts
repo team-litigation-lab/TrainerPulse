@@ -6,6 +6,7 @@
  * Litigation is not on the Portal (it is still taught from the deck): it follows Foundational and runs until the batch
  * starts the next course. A time stamp on those days means the trainee is in Litigation.
  */
+import { joinedOn } from '../../src/lib/moves.ts';
 import { isWorkday, LITIGATION, overridesOf, ROUTE, scheduleOf, setRules, tracksOf, type Stage } from '../../src/lib/program.ts';
 import type { Row, Store } from '../db.ts';
 import type { Seen } from './courseScores.ts';
@@ -16,7 +17,7 @@ export function nextTrack(c: Row, team: Row[], seen: Seen, today: string): { sta
   const at = stages.reduce((n, s, i) => (s.start <= today ? i : n), -1);
   if (at < 0 || !team.length) return null;
   const most = Math.floor(team.length / 2) + 1;
-  const days = (course: string, what: 'first' | 'last') => team.map((t) => seen.get(`${t.id}|${course}`)?.[what] || '').filter(Boolean).sort();
+  const days = (course: string, what: 'first' | 'last') => team.map((t) => { const d = seen.get(`${t.id}|${course}`)?.[what] || ''; return d >= joinedOn(t) ? d : ''; }).filter(Boolean).sort(); // not from a batch they had before
   const follows = (s?: Stage) => !!s && s.by === 'plan' && s.course !== LITIGATION;
   const now = stages[at], next = stages[at + 1];
   // They opened a course later than planned: until then it was still the training before it. Looks back over trainings

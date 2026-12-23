@@ -18,7 +18,8 @@ import { getPortalApi, getPortalConfig, getPortalMode } from './services/portalA
 import { autoNcns, importDiscordRows } from './discord.ts';
 import { COURSES, syncCourseScores, type Seen } from './services/courseScores.ts';
 import { followTracks } from './services/tracks.ts';
-import { followRefreshers, setTrainings, withRefresher } from './services/refreshers.ts';
+import { withHistory } from './services/moves.ts';
+import { followRefreshers, setTrainings } from './services/refreshers.ts';
 import { calendarStatus, checkIcsUrl, syncAllCalendars, syncCalendar } from './services/calendar.ts';
 import { applyAssessments, applyAttendance, applyFeedback, applyTrainees, runSync } from './services/sync.ts';
 import { changeLeadPin, changeTeamPassword, cookieOf, enter, hex, listDevices, revoke, same, sessionOf, setCookie, sha256, signInTrainers, trainerRegister, trainerSignIn, resetTrainerPassword, changeMyPassword, sessionTrainer, setTrainingRate, verifyLeadPin } from './auth.ts';
@@ -428,7 +429,7 @@ async function api(req: Request, env: Env, store: Store, path: string, ctx: Exec
     const sent = async () => {
       const b = await body(req);
       if (table === 'cohorts') delete b.tracks;
-      return table === 'trainees' ? await withRefresher(store, id === null ? null : await store.get(table, id), b, todayIn(trainingZone(await store.getSettings()))) : b;
+      return table === 'trainees' ? await withHistory(store, id === null ? null : await store.get(table, id), b, todayIn(trainingZone(await store.getSettings()))) : b;
     };
     if (m === 'POST' && id === null) return json(await store.insert(table, await sent()), 201);
     if (m === 'PATCH' && id !== null) return json(await store.update(table, id, await sent()));

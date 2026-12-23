@@ -20,7 +20,7 @@ export function comesBack(c: Row | undefined, today: string): boolean {
 const onlyBack = (c: Row | undefined, first: string | undefined, today: string) => comesBack(c, today) && (!first || (!!routeEnd(c) && first > routeEnd(c)));
 /** Someone TrainerPulse never had in training: what they did on the Portal in the last two weeks is already the refresher. */
 export const newRefresher = (today: string) => ({ deployment_status: REFRESHER, refresher: planText({ since: addDays(today, -14), taken: {} }) });
-const dropAssumed = (store: Store, id: number, since: string) => store.db.prepare("DELETE FROM attendance_records WHERE trainee_id = ? AND source = 'auto' AND date >= ?").bind(id, since);
+export const dropAssumed = (store: Store, id: number, since: string) => store.db.prepare("DELETE FROM attendance_records WHERE trainee_id = ? AND source = 'auto' AND date >= ?").bind(id, since);
 /** For them, the log-ins the sheet gave are of their client work. Those of a training are read again once it is followed; what a trainer marked stays. */
 const dropRead = (store: Store, id: number) => store.db.prepare("DELETE FROM attendance_records WHERE trainee_id = ? AND source IN ('auto', 'discord')").bind(id);
 

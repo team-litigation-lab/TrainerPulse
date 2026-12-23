@@ -4,6 +4,8 @@ import { useStore } from '../store';
 import { Empty } from '../components/ui';
 import { ChartTip, DownloadAllCharts, DownloadChart, SERIES } from '../components/charts';
 import { byId, inRange, rangeBounds, trainerName, type Row } from '../lib/metrics';
+import { statusName } from '../lib/dayMarks';
+import { batchOn } from '../lib/moves';
 import { batchPeople } from '../lib/refreshers';
 import { fmtMonth } from '../lib/util';
 
@@ -32,8 +34,8 @@ export default function AtAGlance() {
   const cohortOf = (tid: any) => byId(db.trainees, tid)?.cohort_id;
 
   // Attendance mix (donut)
-  const att = db.attendance_records.filter((a) => inRange(a.date, b) && inCohort(cohortOf(a.trainee_id)));
-  const mix = ATT.map((k) => ({ name: k, value: att.filter((a) => a.status === k).length }));
+  const att = db.attendance_records.filter((a) => inRange(a.date, b) && inCohort(batchOn(byId(db.trainees, a.trainee_id), a.date)));
+  const mix = ATT.map((k) => ({ name: statusName(k), value: att.filter((a) => a.status === k).length }));
   const counted = att.filter((a) => a.status !== 'Excused');
   const rate = counted.length ? Math.round((counted.filter((a) => a.status !== 'Absent').length / counted.length) * 1000) / 10 : null;
 

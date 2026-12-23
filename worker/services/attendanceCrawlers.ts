@@ -9,7 +9,7 @@
  *     log-in; Time Out after Time In; nothing on a day that has not come yet;
  *     Present/Late matches the shift start; times fall in working hours (a time zone slip shows up here).
  *  3. App Crawler — the app serves the Attendance Sheet with its Export to Sheets, Attendance Report, Check the Sheet,
- *     Expected Hours, overtime approval and color key, and the Refreshers, Trainer Calendar and Tracker.
+ *     Expected Hours, overtime approval, statuses and color key, and the Refreshers, Trainer Calendar and Tracker.
  */
 import type { Env, Row, Store } from '../db.ts';
 import type { Seen } from './courseScores.ts';
@@ -17,7 +17,9 @@ import { openSheet } from './googleSheet.ts';
 import { run, type CrawlResult } from './profileCrawlers.ts';
 import { PORTAL_WORK } from './refreshers.ts';
 import { list, trainingCrawlers } from './trainingCrawlers.ts';
-import { arrival, expectedOnSheet, nowIn } from '../discord.ts';
+import { expectedOnSheet, nowIn } from '../discord.ts';
+import { arrival } from '../../src/lib/dayMarks.ts';
+import { batchOn } from '../../src/lib/moves.ts';
 import { setRules, stageOn } from '../../src/lib/program.ts';
 import { trainingOn } from '../../src/lib/refreshers.ts';
 import { fmtDate } from '../../src/lib/util.ts';
@@ -90,7 +92,7 @@ export function recordsCrawler(store: Store) {
     const offAuto: string[] = [], backwards: string[] = [], wrongStatus: string[] = [], oddHours: string[] = [], noTimes: string[] = [], noOut: string[] = [];
     for (const r of recs) {
       const t = trainees.find((x) => x.id === r.trainee_id);
-      const c = cohortOf.get(t?.cohort_id), at = trainingOn(t, c, r.date);
+      const c = cohortOf.get(batchOn(t, r.date)), at = trainingOn(t, c, r.date);
       tick(); if (r.source === 'auto' && !stageOn(c, r.date)) offAuto.push(`${name(r.trainee_id)} on ${fmtDate(r.date)}`);
       tick(); if (r.time_in && r.time_out && mins(r.time_out) < mins(r.time_in)) backwards.push(`${name(r.trainee_id)} on ${fmtDate(r.date)}`);
       // A time zone slip moves the whole day; a late log-out after a normal log-in is overtime, which the Lead decides on.
@@ -123,7 +125,7 @@ export function attendanceAppCrawler(env: Env) {
     const js = /src="(\/assets\/[^"]+\.js)"/.exec(await page.text())?.[1];
     tick(); if (!js) { f.push({ level: 'fail', text: 'The app page has no script.' }); return; }
     const code = await (await env.ASSETS.fetch(new Request(`https://app.local${js}`))).text();
-    for (const [what, needle] of [['Attendance Sheet page', 'Attendance Sheet'], ['Export to Sheets button', 'Export to Sheets'], ['Attendance Report', 'Attendance Summary'], ['Check the Sheet button', 'Check the Sheet'], ['Expected Hours', 'Expected Hours'], ['overtime approval', 'Overtime To Approve'], ['color key', 'Color key'], ['Holidays & Off Days', 'Holidays & Off Days'],
+    for (const [what, needle] of [['Attendance Sheet page', 'Attendance Sheet'], ['Export to Sheets button', 'Export to Sheets'], ['Attendance Report', 'Attendance Summary'], ['Check the Sheet button', 'Check the Sheet'], ['Expected Hours', 'Expected Hours'], ['overtime approval', 'Overtime To Approve'], ['color key', 'Color key'], ['list of statuses', 'From This Day On'], ['Holidays & Off Days', 'Holidays & Off Days'],
       ['Training Days window', 'Reset to Standard'], ['Refreshers section', 'Not tracked yet. It starts by itself'], ['Trainer Calendar', 'training days fill in by themselves'], ['Trainee Tracker', 'Attendance Matrix']]) {
       tick(); if (!code.includes(needle)) f.push({ level: 'fail', text: `The ${what} is missing from the app.` });
     }
