@@ -68,7 +68,7 @@ export const calendarCrawler = (data: Promise<DB>, seen?: Seen) => run('Calendar
     }
   }
   say(f, 'fail', 'No training days yet, so the Trainer Calendar is empty (set them in Attendance, Training Days)', none);
-  say(f, 'fail', 'Moved to a day that has not come yet', ahead);
+  say(f, 'fail', 'A training was moved to a day that has not come yet', ahead);
   say(f, 'fail', 'The calendar did not follow the Portal', behind);
   say(f, 'fail', 'Missing from the Trainer Calendar today', gone);
   say(f, 'warn', 'Two trainings on the same day (change one in Attendance, Training Days)', twice);

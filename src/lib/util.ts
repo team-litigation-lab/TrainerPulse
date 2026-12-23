@@ -67,3 +67,9 @@ export function downloadCsv(filename: string, rows: Record<string, unknown>[]) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   return true;
 }
+
+/** Where a pop-up this high starts: under what was clicked, or above it when there is no room below; always whole on the screen, so nothing in it is cut off. */
+export const popTop = (at: { top: number; bottom: number }, h: number): number => {
+  const end = window.innerHeight - 8;
+  return at.bottom + h <= end ? at.bottom : at.top - h >= 8 ? at.top - h : Math.max(8, end - h);
+};

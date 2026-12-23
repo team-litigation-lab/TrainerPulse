@@ -15,7 +15,7 @@ import { LITIGATION, scheduleOf, setRules } from '../lib/program';
 import { isRefresher, onlyRefreshers, ownTrainings, trainedIn, type Own } from '../lib/refreshers';
 import { batchTone } from '../lib/trainingDays';
 import { five, progressOf, scoreOf, stampsOf, totalOf, TRAININGS, type Training } from '../lib/scorecard';
-import { addDays, fmtDate, fmtFull, pct, startOfWeek, todayStr } from '../lib/util';
+import { addDays, fmtDate, fmtFull, pct, popTop, startOfWeek, todayStr } from '../lib/util';
 
 const NEXT: Record<string, string> = { '': 'Present', Present: 'Late', Late: 'Absent', Absent: 'Excused', Excused: 'Present' };
 
@@ -68,13 +68,8 @@ export function AttCell({ traineeId, date, times: showTimes }: { traineeId: numb
     catch (e: any) { s.toast(String(e?.message || e), 'error'); }
   };
   const beside = (el: Element) => { const b = el.getBoundingClientRect(); return { x: Math.min(Math.max(b.left + b.width / 2, 150), window.innerWidth - 150), top: b.top - 6, bottom: b.bottom + 6 }; };
-  // Under the cell, or above it when there is no room below; always whole on the screen, so no button is cut off.
   const box = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    if (!card || !box.current) return;
-    const h = box.current.offsetHeight, end = window.innerHeight - 8;
-    box.current.style.top = `${card.bottom + h <= end ? card.bottom : card.top - h >= 8 ? card.top - h : Math.max(8, end - h)}px`;
-  });
+  useLayoutEffect(() => { if (card && box.current) box.current.style.top = `${popTop(card, box.current.offsetHeight)}px`; });
   const ot = overtimeOf(s.db, rec);
   // The card opens on hover (or focus) for a marked day, stays open while the pointer is on it, and edits the day's reason.
   const open = (e: { currentTarget: Element }) => {

@@ -20,6 +20,7 @@ import { list, trainingCrawlers } from './trainingCrawlers.ts';
 import { arrival, expectedOnSheet, nowIn } from '../discord.ts';
 import { setRules, stageOn } from '../../src/lib/program.ts';
 import { trainingOn } from '../../src/lib/refreshers.ts';
+import { fmtDate } from '../../src/lib/util.ts';
 
 const addDays = (d: string, n: number) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
 const mins = (hm: string) => { const m = /^(\d{1,2}):(\d{2})/.exec(hm || ''); return m ? Number(m[1]) * 60 + Number(m[2]) : NaN; };
@@ -81,29 +82,29 @@ export function recordsCrawler(store: Store) {
         if (!expected(t, d) || (d === now.date && now.hm < cutoff)) continue;
         tick();
         if (!fed.has(d)) { quiet.add(d); continue; }
-        if (!byKey.has(`${t.id}|${d}`)) missing.push(`${t.full_name} on ${d}`);
+        if (!byKey.has(`${t.id}|${d}`)) missing.push(`${t.full_name} on ${fmtDate(d)}`);
       }
     }
     if (missing.length) f.push({ level: 'fail', text: `No record on a training day (the automatic NCNS missed it): ${list(missing)}` });
-    if (quiet.size) f.push({ level: 'warn', text: `Training day(s) with no Discord stamps from anyone, so nobody was marked: ${list([...quiet].sort())}` });
+    if (quiet.size) f.push({ level: 'warn', text: `Training day(s) with no Discord stamps from anyone, so nobody was marked: ${list([...quiet].sort().map((d) => fmtDate(d)))}` });
     const offAuto: string[] = [], backwards: string[] = [], wrongStatus: string[] = [], oddHours: string[] = [], noTimes: string[] = [], noOut: string[] = [];
     for (const r of recs) {
       const t = trainees.find((x) => x.id === r.trainee_id);
       const c = cohortOf.get(t?.cohort_id), at = trainingOn(t, c, r.date);
-      tick(); if (r.source === 'auto' && !stageOn(c, r.date)) offAuto.push(`${name(r.trainee_id)} on ${r.date}`);
-      tick(); if (r.time_in && r.time_out && mins(r.time_out) < mins(r.time_in)) backwards.push(`${name(r.trainee_id)} on ${r.date}`);
+      tick(); if (r.source === 'auto' && !stageOn(c, r.date)) offAuto.push(`${name(r.trainee_id)} on ${fmtDate(r.date)}`);
+      tick(); if (r.time_in && r.time_out && mins(r.time_out) < mins(r.time_in)) backwards.push(`${name(r.trainee_id)} on ${fmtDate(r.date)}`);
       // A time zone slip moves the whole day; a late log-out after a normal log-in is overtime, which the Lead decides on.
       const first = r.time_in || r.time_out;
-      tick(); if (first && (mins(first) < 300 || mins(first) > 23 * 60)) oddHours.push(`${name(r.trainee_id)} ${r.date} ${String(first).slice(0, 5)}`);
-      tick(); if (r.time_in && !r.time_out && r.date < now.date && ['In Training', 'Refresher'].includes(t?.deployment_status) && at) noOut.push(`${name(r.trainee_id)} on ${r.date}`);
+      tick(); if (first && (mins(first) < 300 || mins(first) > 23 * 60)) oddHours.push(`${name(r.trainee_id)} on ${fmtDate(r.date)} at ${String(first).slice(0, 5)}`);
+      tick(); if (r.time_in && !r.time_out && r.date < now.date && ['In Training', 'Refresher'].includes(t?.deployment_status) && at) noOut.push(`${name(r.trainee_id)} on ${fmtDate(r.date)}`);
       if (r.source === 'discord' && (r.status === 'Present' || r.status === 'Late')) {
-        tick(); if (!r.time_in) { noTimes.push(`${name(r.trainee_id)} on ${r.date}`); continue; }
+        tick(); if (!r.time_in) { noTimes.push(`${name(r.trainee_id)} on ${fmtDate(r.date)}`); continue; }
         const should = t ? arrival(settings, t, c, r.date, r.time_in) : '';
-        tick(); if (should && should !== r.status) wrongStatus.push(`${name(r.trainee_id)} on ${r.date} (${r.status}, in at ${String(r.time_in).slice(0, 5)}${at?.stage.from ? `, shift ${at.stage.from}` : ''})`);
+        tick(); if (should && should !== r.status) wrongStatus.push(`${name(r.trainee_id)} on ${fmtDate(r.date)} (${r.status}, in at ${String(r.time_in).slice(0, 5)}${at?.stage.from ? `, shift ${at.stage.from}` : ''})`);
       }
     }
     // A day that has not come yet: marked by a trainer it is a click to undo; TrainerPulse itself never should.
-    const ahead = (own: boolean) => recs.filter((r) => r.date > now.date && own === (['auto', 'discord'].includes(r.source) || String(r.notes || '').startsWith(PORTAL_WORK))).map((r) => `${name(r.trainee_id)} on ${r.date} (${r.org_status || r.status})`);
+    const ahead = (own: boolean) => recs.filter((r) => r.date > now.date && own === (['auto', 'discord'].includes(r.source) || String(r.notes || '').startsWith(PORTAL_WORK))).map((r) => `${name(r.trainee_id)} on ${fmtDate(r.date)} (${r.org_status || r.status})`);
     tick(); if (ahead(true).length) f.push({ level: 'fail', text: `TrainerPulse marked a day that has not come yet: ${list(ahead(true))}` });
     tick(); if (ahead(false).length) f.push({ level: 'warn', text: `Marked ahead of time (probably an accidental click; open the day and click Clear): ${list(ahead(false))}` });
     if (offAuto.length) f.push({ level: 'fail', text: `Automatic NCNS on a day off: ${list(offAuto)}` });
@@ -123,7 +124,7 @@ export function attendanceAppCrawler(env: Env) {
     tick(); if (!js) { f.push({ level: 'fail', text: 'The app page has no script.' }); return; }
     const code = await (await env.ASSETS.fetch(new Request(`https://app.local${js}`))).text();
     for (const [what, needle] of [['Attendance Sheet page', 'Attendance Sheet'], ['Export to Sheets button', 'Export to Sheets'], ['Attendance Report', 'Attendance Summary'], ['Check the Sheet button', 'Check the Sheet'], ['Expected Hours', 'Expected Hours'], ['overtime approval', 'Overtime To Approve'], ['color key', 'Color key'], ['Holidays & Off Days', 'Holidays & Off Days'],
-      ['Training Days', 'Training Days'], ['Refreshers section', 'Refreshers'], ['Trainer Calendar', 'Trainer Calendar'], ['Trainee Tracker', 'Trainee Tracker']]) {
+      ['Training Days window', 'Reset to Standard'], ['Refreshers section', 'Not tracked yet. It starts by itself'], ['Trainer Calendar', 'training days fill in by themselves'], ['Trainee Tracker', 'Attendance Matrix']]) {
       tick(); if (!code.includes(needle)) f.push({ level: 'fail', text: `The ${what} is missing from the app.` });
     }
   });

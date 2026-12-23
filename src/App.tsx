@@ -78,7 +78,8 @@ function Shell() {
           <span className="brand-plate"><img src="/lsh-mark.png" alt="LSH" /></span>
           <span className="brand-title"><span className="bt-top">Legal Support Help</span><span className="bt-main">TrainerPulse</span></span>
         </div>
-        <nav className="nav">
+        {/* on a phone, whatever is chosen closes the menu: also the page that is open already */}
+        <nav className="nav" onClick={(e) => { const b = (e.target as Element).closest('button'); if (b && !b.hasAttribute('aria-expanded')) setMenu(false); }}>
           {NAV.map((n) => item(n, n[0] === '/trainees' ? openFlags : n[0] === '/attendance' ? missing + overtime : 0))}
           {workspaceAccess(s.db) !== 'all' ? (<>
             <button className={`nav-item ${onWorkspace ? 'active' : ''}`} onClick={() => s.navigate(`/workspace/${workspaceAccess(s.db) === 'own' ? s.me : 'mine'}`)}>
@@ -230,7 +231,7 @@ function QuickAction() {
         <Plus size={15} /> Create <ChevronDown size={14} />
       </button>
       {open && (
-        <div className="popover" role="menu">
+        <div className={`popover ${(ref.current?.getBoundingClientRect().right ?? 999) < 240 ? 'left' : ''}`} role="menu">{/* on a phone the button is at the left, with room only to its right */}
           {actions.map(([kind, label]) => (
             <button key={kind} className="item" role="menuitem" onClick={() => { setOpen(false); s.openForm(kind); }}>
               <Plus size={14} /> {label}

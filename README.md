@@ -69,6 +69,16 @@ Two ways in, both needing only **view** access to the sheet:
 
 **The sync repairs itself, and pages stay current.** Should the sheet not have been read for 20 minutes, the next open page starts the reading again (at most once in 5 minutes). *Discord Sheet Sync Has Stopped* shows only when that has not helped for 40 minutes, with the reason. A page left open asks the server every two minutes, and at once when someone comes back to it, whether anything has changed (`GET /api/fresh`, a very small request), and loads the data again only then: never while a window is open or someone is typing. After an update, a page nobody has touched for 5 minutes moves on to the new version by itself. Nothing is asked while the page is out of sight, so this stays well inside the free plan.
 
+**Crawlers check it all every hour.** Nine of them read what the app has and compare it with where it came from. None changes a record. They take turns, a few each quarter of an hour. Their last run is listed, with *Run Now*, on *Portal Sync & Settings* (the first six) and at the bottom of *Trainee Profiles* (the last three).
+
+| Crawlers | What they check |
+| --- | --- |
+| Discord Sheet, Records, App | the sheet can be read and has its columns; two weeks of attendance have no missing days, odd times or days ahead; the app serves every screen |
+| Refreshers, Calendar, Tracker | nobody back for a training is assumed absent; each batch's training days fit today and the Portal; every trainee's scores are there |
+| Sheet, Profile, App (Trainee Profiles) | the profile sheet's tabs and headings; each saved profile; pictures and photos, a few trainees an hour in turn |
+
+A page says so only when a crawler finds something broken in it (*A Check Found A Problem*, with *Check Again*); what is only worth knowing stays in those lists. One run of the 15-minute job may make 50 requests and ask the database 50 times on the free plan, so what several parts need is read once (`Store.people()`), and look-ups that grow with the number of trainees take turns. The code is in [`attendanceCrawlers.ts`](worker/services/attendanceCrawlers.ts), [`trainingCrawlers.ts`](worker/services/trainingCrawlers.ts) and [`profileCrawlers.ts`](worker/services/profileCrawlers.ts).
+
 ## Portal integration
 
 All portal traffic goes through one abstraction: [`worker/services/portalApi.ts`](worker/services/portalApi.ts).

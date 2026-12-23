@@ -70,8 +70,8 @@ export function ModuleHealth({ of = 'crawl_results' }: { of?: Group }) {
   const state = (r: Result) => (r.findings.some((f) => f.level === 'fail') ? 'fail' : r.findings.length ? 'warn' : 'pass');
   return (
     <div className="card pad mb">
-      <div className="row between wrap">
-        <div>
+      <div className="row between">
+        <div className="grow">
           <b><Activity size={15} /> {title}</b>
           <div className="small muted">{note}</div>
         </div>

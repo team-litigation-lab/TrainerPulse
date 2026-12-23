@@ -123,9 +123,9 @@ export function TeamAccess() {
 
   return (
     <div className="card mb">
-      <div className="card-head">
+      <div className="card-head wrap">
         <h2><MonitorSmartphone size={17} /> Team Access</h2>
-        <span className="row">
+        <span className="row wrap">
           {s.db.signed_in_as ? <button className="btn btn-sm" onClick={() => setDialog('mine')}><KeyRound size={14} /> Change My Password</button> : null}
           <button className="btn btn-sm" onClick={() => setDialog('password')}><KeyRound size={14} /> Change Team Password</button>
           <button className="btn btn-sm" onClick={() => setDialog('pin')}><KeyRound size={14} /> Change Lead PIN</button>

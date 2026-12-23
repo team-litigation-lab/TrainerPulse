@@ -6,7 +6,8 @@
  *     Learning Curve the tracker can color; the last sync had no error. Their Requirements folders were read and hold
  *     DOPE, VARK and PC Specs pictures, and the saved pictures open (a few each hour, taking turns).
  *  3. App Crawler — the page and its script are served with the Profiles tab, Learning Curve column and profile
- *     window in them; each trainee's profile and photo can be built (the photo lookup must answer, a photo is optional).
+ *     window in them; each trainee's profile and photo can be built (the photo lookup must answer, a photo is optional;
+ *     eight each hour, taking turns).
  * Each finding is "fail" (the module is broken for someone) or "warn" (it works, but data is missing or odd).
  */
 import { isStyle } from '../../src/lib/learningCurve.ts';
@@ -31,6 +32,9 @@ export async function run(name: string, fn: (f: Finding[], tick: () => void) => 
   catch (e: any) { findings.push({ level: 'fail', text: `Crawler stopped: ${String(e?.message || e).slice(0, 200)}` }); }
   return { name, checks, findings, ran_at: new Date().toISOString(), ms: Date.now() - t0 };
 }
+
+/** A few of them each hour, taking turns: each takes outside calls, and Cloudflare's free plan allows 50 in one run. */
+export const turn = <T>(all: T[], n: number): T[] => { const from = all.length > n ? (Math.floor(Date.now() / 3600_000) * n) % all.length : 0; return [...all.slice(from), ...all.slice(0, from)].slice(0, n); };
 
 export function sheetCrawler(store: Store) {
   return run('Sheet Crawler', async (f, tick) => {
@@ -114,8 +118,7 @@ export function profileCrawler(store: Store) {
     const missing = Object.entries(r.missing || {});
     tick(); if (missing.length) f.push({ level: 'warn', text: `Not found in the Requirements folder: ${missing.map(([n, what]) => `${n} (${what.join(', ')}${plain(n)})`).join(', ')}. The file names should say DOPE, VARK or PC Specs.` });
     const shots = (await store.db.prepare("SELECT s.id, s.label, t.full_name FROM trainee_screenshots s JOIN trainees t ON t.id = s.trainee_id WHERE s.section <> '_resume' ORDER BY s.id").all<Row>()).results;
-    const from = shots.length ? (Math.floor(Date.now() / 3600_000) * 4) % shots.length : 0; // four each hour, taking turns
-    for (const s of [...shots.slice(from), ...shots.slice(0, from)].slice(0, 4)) {
+    for (const s of turn(shots, 4)) {
       tick();
       try { await (await screenshotImage(store, Number(s.id), false)).body?.cancel(); }
       catch (e: any) { f.push({ level: 'fail', text: `${s.full_name}'s ${s.label} picture does not open: ${String(e?.message || e).slice(0, 120)}` }); }
@@ -135,11 +138,11 @@ export function appCrawler(store: Store, env: Env) {
       tick(); if (!code.includes(needle)) f.push({ level: 'fail', text: `The ${what} is missing from the app.` });
     }
     const settings = await store.getSettings();
-    const people = await active(store);
+    const people = await active(store), looked = turn(people, 8);
     const [profiles, resumes] = (await store.db.batch<Row>([store.db.prepare('SELECT trainee_id, sections FROM trainee_profiles'), resumesOf(store, null)])).map((r) => r.results);
     const snaps = new Map(profiles.map((r) => [Number(r.trainee_id), r]));
     let photos = 0;
-    for (const t of people) {
+    for (const t of looked) {
       let secs: Row = {}; try { secs = JSON.parse(String(snaps.get(Number(t.id))?.sections || '{}')); } catch { /* the Profile Crawler reports it */ }
       tick();
       try {
@@ -152,7 +155,7 @@ export function appCrawler(store: Store, env: Env) {
         if ((secs._resume?.[0]?.value || secs._photo?.[0]?.value) && !img) f.push({ level: 'warn', text: `${t.full_name} has a Resume/Photo link but no photo could be taken from it (is it shared with the robot account?).` });
       } catch (e: any) { f.push({ level: 'fail', text: `Photo lookup failed for ${t.full_name}: ${String(e?.message || e).slice(0, 120)}` }); }
     }
-    tick(); if (people.length && !photos) f.push({ level: 'warn', text: 'No trainee has a photo yet (share the resumes with the robot account, or add a Resume column).' });
+    tick(); if (looked.length && !photos) f.push({ level: 'warn', text: `${looked.length < people.length ? `None of the ${looked.length} trainees looked at this hour` : 'No trainee'} has a photo yet (share the resumes with the robot account, or add a Resume column).` });
   });
 }
 

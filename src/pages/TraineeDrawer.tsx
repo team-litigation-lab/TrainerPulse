@@ -44,23 +44,22 @@ export default function TraineeDrawer({ id }: { id: number }) {
       onClose={close}
       head={
         <>
-          <div className="row between">
-            <div>
+          <div className="row" style={{ alignItems: 'flex-start' }}>
+            <div className="grow">
               <h1>{t.full_name}</h1>
               <div className="muted small">{cohortName(db, t.cohort_id)} · {t.email || 'no email'}</div>
             </div>
-            <div className="row">
-              {t.external_portal_id && <a className="btn btn-sm" href={portalUrl(db.settings.portal_base_url, t)} target="_blank" rel="noreferrer"><ExternalLink size={13} /> Open in Portal</a>}
-              {t.deployment_status === 'In Training' && <button className="btn btn-sm btn-primary" onClick={() => setProfile(true)}><Sparkles size={13} /> Trainee Profile</button>}
-              <button className="btn btn-sm" onClick={() => s.openForm('trainee', t)}><Pencil size={13} /> Edit</button>
-              <button className="btn btn-sm" onClick={close}>Close</button>
-            </div>
+            <button className="btn btn-sm" onClick={close}>Close</button>
           </div>
           <div className="row wrap" style={{ margin: '10px 0' }}>
             <Badge>{t.overall_status}</Badge><Badge>{t.deployment_status}</Badge>
             {t.external_portal_id && <Badge outline>{t.external_portal_id}</Badge>}
             {abs >= 2 && <Badge t="bad">{abs} consecutive absences</Badge>}
             {t.retained_90_days !== null && <Badge t={t.retained_90_days ? 'good' : 'bad'}>{t.retained_90_days ? 'Retained 90 days' : 'Not retained at 90 days'}</Badge>}
+            <span className="grow" />
+            {t.external_portal_id && <a className="btn btn-sm" href={portalUrl(db.settings.portal_base_url, t)} target="_blank" rel="noreferrer"><ExternalLink size={13} /> Open in Portal</a>}
+            {t.deployment_status === 'In Training' && <button className="btn btn-sm btn-primary" onClick={() => setProfile(true)}><Sparkles size={13} /> Trainee Profile</button>}
+            <button className="btn btn-sm" onClick={() => s.openForm('trainee', t)}><Pencil size={13} /> Edit</button>
           </div>
           <Tabs tabs={['Overview & Trends', ['Action Plans', `Action Plans (${plans.length})`], ['Coaching & Feedback', `Coaching & Feedback (${feed.length})`], ['Flags', `Red Flags (${flags.length})`]] as const} value={tab} onChange={setTab} />
         </>
