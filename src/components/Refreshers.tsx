@@ -2,25 +2,15 @@ import { useState } from 'react';
 import { CalendarCog, ChevronDown, ChevronRight, UserPlus } from 'lucide-react';
 import { http, useStore } from '../store';
 import { Modal } from './ui';
+import { useStatus } from './DayStatus';
 import { StatusMenu } from './StatusColors';
 import { AttCell } from '../pages/Trainees';
 import { cohortName, type Row } from '../lib/metrics';
-import { isRefresher, ownTrainings, planOf, planText, type Own, type Taken } from '../lib/refreshers';
+import { ownTrainings, planOf, planText, type Own, type Taken } from '../lib/refreshers';
 import { TRAININGS } from '../lib/scorecard';
 import { fmtClock } from '../lib/attendance';
-import { statusPatch, TRAINEE_STATUSES, traineeStatus, type TraineeStatus } from '../lib/program';
+import { TRAINEE_STATUSES, traineeStatus, type TraineeStatus } from '../lib/program';
 import { fmtDate, todayStr } from '../lib/util';
-
-/** Saves a trainee's standing from its color-coded menu. */
-export function useStatus() {
-  const s = useStore();
-  return async (t: Row, st: TraineeStatus) => {
-    if (st === traineeStatus(t)) return;
-    if (st === 'In Training' && isRefresher(t) && !window.confirm(`${t.full_name}: In Training? The training days of their refresher are cleared, and they are tracked with ${cohortName(s.db, t.cohort_id)} again.`)) return;
-    const ok = await s.update('trainees', t.id, statusPatch(t, s.db.cohorts.find((c) => c.id === t.cohort_id), st), { toast: `${t.full_name}: ${st}` });
-    if (ok && st === 'Refresher') await s.refresh(); // absences that were only assumed are gone
-  };
-}
 
 /** Attendance page: the VAs back for a training, apart from the batches, each with the days of what they take and no others. */
 export function Refreshers({ people, open, toggle, onAdd }: { people: Row[]; open: boolean; toggle: () => void; onAdd: () => void }) {

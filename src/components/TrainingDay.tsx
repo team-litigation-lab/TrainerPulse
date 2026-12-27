@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { CalendarCog, ClipboardCheck } from 'lucide-react';
 import { useStore } from '../store';
 import { fmtClock } from '../lib/attendance';
+import { markOf } from '../lib/overtime';
 import { ROUTE } from '../lib/program';
 import { batchTone, type TrainingDay } from '../lib/trainingDays';
 import { fmtDate, fmtFull, todayStr } from '../lib/util';
@@ -39,22 +40,24 @@ export function TrainingDayModal({ d, onClose }: { d: TrainingDay; onClose: () =
           {fmtClock(d.stage.from)} – {fmtClock(d.stage.to)}{cameOf(d) && <> · <b>{cameOf(d)}</b></>}
         </p>
         {!d.team.length ? <p className="muted">No trainees in this batch yet.</p> : (
-          <table className="table">
-            <thead><tr><th>Trainee</th><th>Log In</th><th>Log Out</th><th>Attendance</th></tr></thead>
-            <tbody>
-              {d.team.map((t) => {
-                const r = recordOf(t.id);
-                return (
-                  <tr key={t.id}>
-                    <td><b>{t.full_name}</b></td>
-                    <td className="nowrap">{r?.time_in ? fmtClock(r.time_in.slice(0, 5)) : <span className="faint">—</span>}</td>
-                    <td className="nowrap">{r?.time_out ? fmtClock(r.time_out.slice(0, 5)) : <span className="faint">—</span>}</td>
-                    <td>{r ? (r.status === 'Absent' && r.org_status) || r.status : <span className="faint">{d.date > todayStr() ? 'Not yet' : 'Not marked'}</span>}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+          <div className="table-wrap">
+            <table className="table">
+              <thead><tr><th>Trainee</th><th>Log In</th><th>Log Out</th><th>Attendance</th></tr></thead>
+              <tbody>
+                {d.team.map((t) => {
+                  const r = recordOf(t.id);
+                  return (
+                    <tr key={`${t.id}|${t.past || ''}`}>
+                      <td><b>{t.full_name}</b></td>
+                      <td className="nowrap">{r?.time_in ? fmtClock(r.time_in.slice(0, 5)) : <span className="faint">—</span>}</td>
+                      <td className="nowrap">{r?.time_out ? fmtClock(r.time_out.slice(0, 5)) : <span className="faint">—</span>}</td>
+                      <td>{r ? markOf(s.db, r).value : <span className="faint">{d.date > todayStr() ? 'Not yet' : 'Not marked'}</span>}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         )}
         <p className="small muted day-why">{why(d)}</p>
       </div>

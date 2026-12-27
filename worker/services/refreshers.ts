@@ -20,13 +20,13 @@ export function comesBack(c: Row | undefined, today: string): boolean {
 const onlyBack = (c: Row | undefined, first: string | undefined, today: string) => comesBack(c, today) && (!first || (!!routeEnd(c) && first > routeEnd(c)));
 /** Someone TrainerPulse never had in training: what they did on the Portal in the last two weeks is already the refresher. */
 export const newRefresher = (today: string) => ({ deployment_status: REFRESHER, refresher: planText({ since: addDays(today, -14), taken: {} }) });
-const dropAssumed = (store: Store, id: number, since: string) => store.db.prepare("DELETE FROM attendance_records WHERE trainee_id = ? AND source = 'auto' AND date >= ?").bind(id, since);
+export const dropAssumed = (store: Store, id: number, since: string) => store.db.prepare("DELETE FROM attendance_records WHERE trainee_id = ? AND source = 'auto' AND date >= ?").bind(id, since);
 /** For them, the log-ins the sheet gave are of their client work. Those of a training are read again once it is followed; what a trainer marked stays. */
 const dropRead = (store: Store, id: number) => store.db.prepare("DELETE FROM attendance_records WHERE trainee_id = ? AND source IN ('auto', 'discord')").bind(id);
 
 /** Upgrading: those who came in from an old batch as In Training, and never logged in for its training, are on a refresher; nothing was theirs to track. */
 export async function markRefreshers(store: Store, today: string): Promise<void> {
-  const [trainees, cohorts, settings] = await Promise.all([store.all('trainees'), store.all('cohorts'), store.getSettings()]);
+  const [{ trainees, cohorts }, settings] = await Promise.all([store.people(), store.getSettings()]);
   setRules({ settings } as any);
   const first = new Map((await store.db.prepare('SELECT trainee_id, MIN(date) AS first FROM attendance_records WHERE time_in IS NOT NULL GROUP BY trainee_id').all<Row>()).results.map((r) => [r.trainee_id, String(r.first)]));
   const stmts: D1PreparedStatement[] = [];
@@ -101,6 +101,8 @@ export async function setTrainings(store: Store, id: number, sent: Row, today: s
   return await store.update('trainees', id, { refresher: planText(plan) });
 }
 
+/** How the note of a day marked for work on the Portal begins. */
+export const PORTAL_WORK = 'Worked in the';
 /**
  * After each Portal sync: a refresher who opened a course since they came back takes that training from that day, and a day
  * they work in it is a day they came in, unless something else is known about it. What a trainer set stays. Returns what
@@ -108,7 +110,7 @@ export async function setTrainings(store: Store, id: number, sent: Row, today: s
  */
 export async function followRefreshers(store: Store, seen: Seen, today: string): Promise<string[]> {
   const notes: string[] = [], began: string[] = [], present: string[] = [], stmts: D1PreparedStatement[] = [];
-  for (const t of (await store.all('trainees')).filter(isRefresher)) {
+  for (const t of (await store.people()).trainees.filter(isRefresher)) {
     const plan = planOf(t), before = planText(plan), worked = new Map<string, string[]>(), checked = new Set<string>();
     plan.since ||= today;
     for (const x of TRAININGS) {
@@ -137,7 +139,7 @@ export async function followRefreshers(store: Store, seen: Seen, today: string):
     if (after === before) { for (const [k, ds] of worked) worked.set(k, ds.filter((d) => d === today)); }
     else stmts.push(store.updateStmt('trainees', t.id, { refresher: after })!);
     for (const x of ownTrainings({ ...t, refresher: after })) {
-      const note = `Worked in the ${x.name} course on the Portal`;
+      const note = `${PORTAL_WORK} ${x.name} course on the Portal`;
       // Days marked that were none: after the last one they worked, or none of the training.
       if (checked.has(x.course)) stmts.push(store.db.prepare(`DELETE FROM attendance_records WHERE trainee_id = ? AND source = 'portal' AND notes = ? AND (date > ? OR date NOT IN (${x.days.map(lit).join(',')}))`).bind(t.id, note, plan.taken[x.course].last || ''));
       for (const d of new Set(worked.get(x.course))) if (x.days.includes(d)) present.push(`(${[t.id, d, 'Present', 'Present', 'portal', note].map(lit).join(',')})`);

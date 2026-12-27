@@ -2,13 +2,15 @@ import { useState } from 'react';
 import { FileBarChart, CalendarCog, CalendarOff, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Clock, Download, DownloadCloud, Plus, Trash2, UserPlus } from 'lucide-react';
 import { useStore } from '../store';
 import { Badge, Empty, Kpi, Modal, Seg } from '../components/ui';
-import { attendanceRate, consecutiveAbsences, trainerName, type Row } from '../lib/metrics';
+import { attendanceRate, cohortName, consecutiveAbsences, trainerName, type Row } from '../lib/metrics';
 import { cellRange, downloadXlsx, type Dropdown, type Note } from '../lib/xlsx';
 import { fmtDate, fmtFull, pct, thisYear, todayStr } from '../lib/util';
 import { fmtClock } from '../lib/attendance';
+import { leavingMark, statusName } from '../lib/dayMarks';
+import { awayOn, inStay, leftOn, TO_NEXT } from '../lib/moves';
 import { useFolds } from '../lib/useFolds';
-import { decisionOf, extensionOf, fmtSpan, overtimeOf, toMinutes } from '../lib/overtime';
-import { isRefresher, onlyRefreshers, onRefresher, ownTrainings, trainedIn } from '../lib/refreshers';
+import { decisionOf, earlyBy, extensionOf, fmtSpan, markOf, overtimeOf, toMinutes } from '../lib/overtime';
+import { isRefresher, onlyRefreshers, onRefresher, ownTrainings, standingOn, teamOf } from '../lib/refreshers';
 import {
   offDaysBetween, shiftOn, offRulesOf, overridesOf, ROUTE, scheduleOf, setRules, stageOn, standardHours,
   TRAINEE_STATUSES, traineeStatus, usHolidays, type Stage, type TraineeStatus,
@@ -16,12 +18,14 @@ import {
 import { AttCell } from './Trainees';
 import { ExpectedHours, ExtensionModal, isLead, OvertimePanel } from '../components/Overtime';
 import { BatchReport } from '../components/BatchReport';
-import { DayLegend, SHEET_DAY_LIST, SHEET_STATUS_LIST, StatusMenu } from '../components/StatusColors';
+import { useStatus } from '../components/DayStatus';
+import { DayLegend, SHEET_DAY_LIST, SHEET_STATUS_LIST, STATUS_CLASS, StatusMenu } from '../components/StatusColors';
 import { AddTrainees } from '../components/AddTrainees';
-import { Refreshers, useStatus } from '../components/Refreshers';
+import { Refreshers } from '../components/Refreshers';
 import { AutoSyncBar, DiscordImport, NeedsStatusPanel, TodayWatch } from './AttendanceDiscord';
 
 const STATUSES = ['Present', 'Late', 'Absent', 'Excused'] as const;
+const HEADS = { Present: 'P', Late: 'L', Absent: 'A', Excused: 'OOO' };
 
 export default function Attendance() {
   const s = useStore();
@@ -43,9 +47,10 @@ export default function Attendance() {
   // VAs back for a training: a section of their own, those whose refresher is over only with All Batches.
   const back = db.trainees.filter((t) => (isRefresher(t) || (scope === 'All Batches' && ownTrainings(t).length > 0)) && (filters.cohortId === 'all' || t.cohort_id === filters.cohortId))
     .sort((a, b) => a.full_name.localeCompare(b.full_name));
-  const active = db.trainees.filter((t) => t.deployment_status === 'In Training' && cohorts.some((c) => c.id === t.cohort_id));
+  const active = db.trainees.filter((t) => t.deployment_status === 'In Training' && !awayOn(t, today) && cohorts.some((c) => c.id === t.cohort_id));
   const todays = db.attendance_records.filter((a) => a.date === today && active.some((t) => t.id === a.trainee_id));
   const count = (st: string) => todays.filter((a) => a.status === st).length;
+  const failed = todays.filter((a) => a.status === 'Excused' && markOf(db, a).cls === 'IS').length; // no log-in for an outage or a device
 
   const batchOpen = (c: Row) => folds[`b${c.id}`] ?? c.status === 'Active';
   const setAll = (open: boolean) => setFolds((f) => ({ ...f, refreshers: open, ...Object.fromEntries(cohorts.map((c) => [`b${c.id}`, open])) }));
@@ -57,7 +62,7 @@ export default function Attendance() {
     const lines: { row: Record<string, string>; why: Record<string, string> }[] = [];
     const reasonOf = new Map((db.attendance_reasons || []).map((r: Row) => [`${r.trainee_id}|${r.date}`, String(r.reason)]));
     const groups = [
-      ...cohorts.map((c) => ({ c, stages: scheduleOf(c), people: db.trainees.filter((t) => t.cohort_id === c.id && trainedIn(db, t)) })),
+      ...cohorts.map((c) => ({ c, stages: scheduleOf(c), people: teamOf(db, c) })),
       ...back.map((t) => ({ c: db.cohorts.find((c) => c.id === t.cohort_id)!, stages: ownTrainings(t).sort((a, b) => a.start.localeCompare(b.start)), people: [t] })),
     ];
     for (const { c, stages, people } of groups) {
@@ -66,15 +71,16 @@ export default function Attendance() {
         const why: Record<string, string> = {};
         stages.forEach((st) => st.days.forEach((d, i) => {
           const k = `${st.name} D${i + 1} (${d.slice(5).replace('-', '/')})`;
-          const r = db.attendance_records.find((a) => a.trainee_id === t.id && a.date === d);
-          if (!r) return;
+          if (!inStay(t, d)) return; // in another batch by then
+          const r = db.attendance_records.find((a) => a.trainee_id === t.id && a.date === d), mark = r ? markOf(db, r) : leavingMark(t, d);
+          if (!mark) return;
           if (!cols.includes(k)) cols.push(k);
           // the cell holds only the day's status (a color-coded dropdown); the times and the reason go in its note
-          row[k] = r.status === 'Absent' && r.org_status ? r.org_status : r.status;
-          const times = [r.time_in ? `In ${fmtClock(r.time_in)}` : '', r.time_out ? `Out ${fmtClock(r.time_out)}` : ''].filter(Boolean).join(' · ');
-          const ot = overtimeOf(db, r);
+          row[k] = mark.value;
+          const times = [r?.time_in ? `In ${fmtClock(r.time_in)}` : '', r?.time_out ? `Out ${fmtClock(r.time_out)}` : ''].filter(Boolean).join(' · ');
+          const ot = overtimeOf(db, r), early = earlyBy(db, r);
           const w = reasonOf.get(`${t.id}|${d}`);
-          const note = [times, ot ? `Overtime ${fmtSpan(ot.over)}, ${decisionOf(db, ot)}` : '', w ? `Reason: ${w}` : ''].filter(Boolean).join('\n');
+          const note = [times, ot ? `Overtime ${fmtSpan(ot.over)}, ${decisionOf(db, ot)}` : early ? `Left ${fmtSpan(early)} early` : '', w ? `Reason: ${w}` : ''].filter(Boolean).join('\n');
           if (note) why[k] = note;
         }));
         lines.push({ row, why });
@@ -117,7 +123,7 @@ export default function Attendance() {
         <Kpi label="Present today" value={count('Present')} toneCls="good" hint={`of ${active.length} in training`} />
         <Kpi label="Late today" value={count('Late')} toneCls="warn" />
         <Kpi label="Absent today" value={count('Absent')} toneCls="bad" />
-        <Kpi label="Excused today" value={count('Excused')} toneCls="info" />
+        <Kpi label="OOO today" value={count('Excused')} toneCls="info" hint={failed ? `${failed} for an outage or a device` : undefined} />
         <Kpi label="Not yet marked" value={Math.max(0, active.length - todays.length)} />
       </div>
 
@@ -153,16 +159,18 @@ function BatchBlock({ c, open, folds, toggle, setFold, onSchedule, onAdd }: { c:
   const today = todayStr();
   const stages = scheduleOf(c).filter((st) => st.days.length);
   const now = stageOn(c, today);
-  const all = db.trainees.filter((t) => t.cohort_id === c.id && trainedIn(db, t));
+  const all = teamOf(db, c); // with those who have moved on to another batch, as they left this one
   const rank = (t: Row) => (traineeStatus(t) === 'In Training' ? 0 : 1);
   const list = [...all].sort((a, b) => rank(a) - rank(b) || a.full_name.localeCompare(b.full_name));
   const inTraining = all.filter((t) => t.deployment_status === 'In Training');
   const endorsed = all.filter((t) => traineeStatus(t).startsWith('Endorsed')).length;
   const back = all.filter(isRefresher).length;
-  const left = all.length - inTraining.length - endorsed - back;
-  /** Past someone's time in the batch: they left it, or are on a refresher of their own. */
-  const gone = (t: Row, d: string) => onRefresher(t, d) || (!!t.exit_date && d > t.exit_date);
-  const rec = (t: Row, d: string) => (onRefresher(t, d) ? undefined : db.attendance_records.find((a) => a.trainee_id === t.id && a.date === d));
+  const next = all.filter((t) => traineeStatus(t) === TO_NEXT).length;
+  const left = all.length - inTraining.length - endorsed - back - next;
+  /** Not part of someone's time in this batch: they were in another one, or are on a refresher of their own. */
+  const other = (t: Row, d: string) => onRefresher(t, d) || !inStay(t, d);
+  const rec = (t: Row, d: string) => (other(t, d) ? undefined : db.attendance_records.find((a) => a.trainee_id === t.id && a.date === d));
+  const cell = (t: Row, d: string) => ((t.past ? leftOn(t, d) || other(t, d) : other(t, d) && !standingOn(t, d).away) ? <span className="faint">–</span> : <AttCell traineeId={t.id} date={d} times />);
   const scheduled = stages.flatMap((st) => st.days);
   const [report, setReport] = useState(false);
   const [extend, setExtend] = useState(false);
@@ -184,7 +192,7 @@ function BatchBlock({ c, open, folds, toggle, setFold, onSchedule, onAdd }: { c:
         <Badge>{c.status}</Badge>
         {now && <span className="batch-now">{now.stage.name} · Day {now.day} of {now.stage.days.length}{now.stage.from ? ` · ${fmtClock(now.stage.from)} – ${fmtClock(now.stage.to)}` : ''}</span>}
         {longer.length > 0 && <span className="batch-now more" title={longer.map((x) => `${x.t.full_name}: until ${fmtClock(x.until)}`).join('\n')}>Extended today {sameFor ? `until ${fmtClock(longer[0].until)}` : `for ${longer.length} trainee${longer.length === 1 ? '' : 's'}`}</span>}
-        <span className="small muted">Lead: {trainerName(db, c.lead_trainer_id)} · {inTraining.length} in training{endorsed ? ` · ${endorsed} endorsed` : ''}{back ? ` · ${back} on a refresher` : ''}{left ? ` · ${left} left` : ''}</span>
+        <span className="small muted">Lead: {trainerName(db, c.lead_trainer_id)} · {inTraining.length} in training{endorsed ? ` · ${endorsed} endorsed` : ''}{back ? ` · ${back} on a refresher` : ''}{next ? ` · ${next} transferred` : ''}{left ? ` · ${left} left` : ''}</span>
         <span className="grow" />
         <span className="row" onClick={(e) => e.stopPropagation()}>
           <button className="btn btn-sm" onClick={onAdd}><UserPlus size={13} /> Add Names</button>
@@ -215,7 +223,7 @@ function BatchBlock({ c, open, folds, toggle, setFold, onSchedule, onAdd }: { c:
                       </th>
                     );
                   })}
-                  <th rowSpan={2} className="num">P</th><th rowSpan={2} className="num">L</th><th rowSpan={2} className="num">A</th><th rowSpan={2} className="num">E</th><th rowSpan={2} className="num">Rate</th>
+                  {STATUSES.map((x) => <th key={x} rowSpan={2} className="num" title={x === 'Excused' ? 'Out of office, or no log-in because of an outage or a device' : statusName(x)}>{HEADS[x]}</th>)}<th rowSpan={2} className="num">Rate</th>
                 </tr>
                 <tr>
                   {stages.map((st) => (stageOpen(st)
@@ -228,16 +236,18 @@ function BatchBlock({ c, open, folds, toggle, setFold, onSchedule, onAdd }: { c:
                 {list.map((t) => {
                   const st = traineeStatus(t);
                   const out = st !== 'In Training';
-                  const rate = attendanceRate(db, t.id);
+                  const rate = attendanceRate(db, t.id, (a) => inStay(t, a.date));
                   const streak = consecutiveAbsences(db, t.id);
                   const n = (x: string) => scheduled.filter((d) => rec(t, d)?.status === x).length;
                   return (
-                    <tr key={t.id} className={out ? 'exited' : ''}>
+                    <tr key={`${t.id}|${t.past || ''}`} className={out ? 'exited' : ''}>
                       <td className="nowrap sticky-col"><a style={{ cursor: 'pointer' }} onClick={() => s.openTrainee(t.id)}><b>{t.full_name}</b></a> {streak >= 2 && !out && <Badge t="bad">{streak} absences in a row</Badge>}</td>
                       <td className="nowrap">
-                        <StatusMenu value={st} options={TRAINEE_STATUSES} onChange={(v) => setStatus(t, v as TraineeStatus)}
-                          title={out && t.exit_stage ? `${st} at ${t.exit_stage}${t.exit_date ? ` on ${fmtFull(t.exit_date)}` : ''}` : 'Update when a trainee is endorsed or leaves'} />
+                        {t.past ? <span className={`st-pill ${STATUS_CLASS[st] || ''}`}>{st}</span>
+                          : <StatusMenu value={st} options={TRAINEE_STATUSES} onChange={(v) => setStatus(t, v as TraineeStatus)}
+                            title={out && t.exit_stage ? `${st} at ${t.exit_stage}${t.exit_date ? ` on ${fmtFull(t.exit_date)}` : ''}` : 'Update when a trainee is endorsed or leaves'} />}
                         {out && t.exit_stage && <div className="tiny muted">at {t.exit_stage}</div>}
+                        {t.past && <div className="tiny muted">now in {cohortName(db, db.trainees.find((x) => x.id === t.id)?.cohort_id)}</div>}
                       </td>
                       {stages.map((sg) => {
                         if (!stageOpen(sg)) {
@@ -247,12 +257,12 @@ function BatchBlock({ c, open, folds, toggle, setFold, onSchedule, onAdd }: { c:
                         }
                         return sg.days.map((d) => (
                           <td key={d} className={`day-cell ${d === today ? 'is-today' : ''}`}>
-                            {out && gone(t, d) && !rec(t, d) ? <span className="faint">–</span> : <AttCell traineeId={t.id} date={d} times />}
+                            {cell(t, d)}
                           </td>
                         ));
                       })}
                       {STATUSES.map((x) => <td key={x} className="num">{n(x)}</td>)}
-                      <td className="num strong" style={rate !== null && rate < 90 ? { color: 'var(--bad)' } : undefined} title="Overall attendance rate (excused days excluded)">{pct(rate)}</td>
+                      <td className="num strong" style={rate !== null && rate < 90 ? { color: 'var(--bad)' } : undefined} title="Overall attendance rate (OOO days excluded)">{pct(rate)}</td>
                     </tr>
                   );
                 })}
@@ -345,9 +355,9 @@ function OffDaysEditor({ onClose }: { onClose: () => void }) {
         <div>
           <div className="row between mb">
             <h3>US Holidays</h3>
-            <select value={year} onChange={(e) => setYear(Number(e.target.value))}>{[y - 1, y, y + 1].map((x) => <option key={x}>{x}</option>)}</select>
+            <select className="input sm" value={year} aria-label="Year" onChange={(e) => setYear(Number(e.target.value))}>{[y - 1, y, y + 1].map((x) => <option key={x}>{x}</option>)}</select>
           </div>
-          <table className="table">
+          <table className="table off-days">
             <tbody>
               {usHolidays(year).map((h) => {
                 const working = work.includes(h.date);
@@ -366,11 +376,11 @@ function OffDaysEditor({ onClose }: { onClose: () => void }) {
           <h3 className="mb">Moved & Extra Off Days</h3>
           <p className="small muted">Moving a holiday? Set it to Working, then add the new off day here.</p>
           <div className="row wrap mb">
-            <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-            <input placeholder="Reason, e.g. Moved Thanksgiving" value={name} onChange={(e) => setName(e.target.value)} />
+            <input type="date" className="input sm" value={date} aria-label="New off day" onChange={(e) => setDate(e.target.value)} />
+            <input className="input sm" placeholder="Reason, e.g. Moved Thanksgiving" value={name} onChange={(e) => setName(e.target.value)} />
             <button className="btn btn-primary btn-sm" disabled={!date} onClick={() => { setAdd((a) => [...a.filter((x) => x.date !== date), { date, name: name || 'Off Day' }]); setDate(''); setName(''); }}><Plus size={13} /> Add Off Day</button>
           </div>
-          <table className="table">
+          <table className="table off-days">
             <tbody>
               {!add.length && <tr><td className="faint">No extra off days.</td></tr>}
               {[...add].sort((a, b) => a.date.localeCompare(b.date)).map((a) => (

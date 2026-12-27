@@ -21,7 +21,8 @@ export const COURSES = [
 const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const avg = (xs: unknown[]) => { const v = xs.filter(num); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null; };
 const words = (s: string) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]+/g, ' ').trim().split(' ').filter(Boolean);
-const ends = (s: string) => { const w = words(s); return w.length ? `${w[0]} ${w[w.length - 1]}` : ''; };
+/** A name's first and last word: what the Portal's records and TrainerPulse's trainees are matched by. */
+export const ends = (s: string) => { const w = words(s); return w.length ? `${w[0]} ${w[w.length - 1]}` : ''; };
 
 /** A course record's scores, as the Portal's program-progress summarizes it. */
 export function scoreOf(rec: any, c: (typeof COURSES)[number]) {
@@ -49,7 +50,7 @@ export async function syncCourseScores(store: Store, kv: KVNamespace, tz = 'Amer
   let known: Record<string, string[]> = {}, asked = false, problem = '';
   try { known = JSON.parse((await store.getSettings()).course_keys || '{}') || {}; } catch { /* looked for again */ }
   const dayOf = (at: unknown) => { const t = new Date(String(at || '')); return Number.isNaN(t.getTime()) ? '' : t.toLocaleDateString('en-CA', { timeZone: tz }); };
-  const [trainees, cohorts] = await Promise.all([store.all('trainees'), store.all('cohorts')]);
+  const { trainees, cohorts } = await store.people();
   const live = new Set(cohorts.filter((c) => c.status !== 'Completed').map((c) => c.id));
   const mine = trainees.filter((t) => live.has(t.cohort_id) || isRefresher(t));
   const byEnds = new Map<string, Row[]>();

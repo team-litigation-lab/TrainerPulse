@@ -9,6 +9,7 @@
  * `since`: they came back that day; only what they do on the Portal from then on counts. `until`: the day that ended.
  */
 import type { DB, Row } from './metrics';
+import { joinedOn, leftOn, movesOf, pastSelves } from './moves';
 import { isWorkday, stageOn, type Stage } from './program';
 import { TRAININGS } from './scorecard';
 import { addDays } from './util';
@@ -61,16 +62,34 @@ export function trainingOn(t: Row | undefined, c: Row | undefined, date: string)
   return onRefresher(t, date) ? null : stageOn(c, date);
 }
 
-/** Whether a time stamp in the Discord sheet is part of someone's training: not a refresher's other days, and nobody's once they left or were endorsed. */
+/** Whether a time stamp in the Discord sheet is part of someone's training: not a refresher's other days, and nobody's once they left or were endorsed, until they are back. */
 export function countsOn(t: Row, date: string): boolean {
   if (onRefresher(t, date)) return !!trainingOn(t, undefined, date);
+  if (leftOn(t, date)) return false;
   const last = t.exit_date || t.deployment_date;
   return t.deployment_status === 'In Training' || (last ? date <= last : !t.refresher);
 }
 
+/**
+ * Where someone stood on a date. away: they had left the training by then, and were not back. canReturn: they can be put
+ * back in it from that day; on the day they left, that takes it back. canLeave: that can be set from that day, or the way
+ * they left corrected: not while they were away, nor in the batch they had before.
+ */
+export function standingOn(t: Row, date: string): { away: boolean; canReturn: boolean; canLeave: boolean } {
+  const moves = movesOf(t), i = moves.findIndex((m) => date >= m.from && date < m.back), gap = moves[i], now = t.deployment_status === 'In Training';
+  const out = !now && !onRefresher(t, date), left = (out && (t.exit_date || t.deployment_date)) || '';
+  const same = !!gap && gap.cohort === (moves[i + 1]?.cohort ?? t.cohort_id); // back in the same batch
+  const away = gap ? date > gap.from : !!left && date > left;
+  return { away, canReturn: gap ? now && (same || away) : out && date >= left, canLeave: !away && !gap && date >= joinedOn(t) };
+}
+
 /** Whether someone was in their batch's training here, and not only came in as a refresher. */
 export const trainedIn = (db: DB, t: Row) => !t.refresher || db.attendance_records.some((a) => a.trainee_id === t.id && !onRefresher(t, a.date));
+/** Everyone, and those who moved on to another batch once more for each one they left, as they left it. */
+export const everyone = (db: DB): Row[] => [...db.trainees, ...db.trainees.flatMap(pastSelves)];
+/** Everyone who is or was in a batch's training. */
+export const teamOf = (db: DB, c: Row): Row[] => everyone(db).filter((t) => t.cohort_id === c.id && trainedIn(db, t));
 /** A batch TrainerPulse only knows from its refreshers: there is nothing to show for the batch itself. */
-export const onlyRefreshers = (db: DB, c: Row) => { const all = db.trainees.filter((t) => t.cohort_id === c.id); return all.length > 0 && !all.some((t) => trainedIn(db, t)); };
+export const onlyRefreshers = (db: DB, c: Row) => db.trainees.some((t) => t.cohort_id === c.id) && !teamOf(db, c).length;
 /** The people a batch's results are about, a refresher among them as the endorsed VA they are. */
-export const batchPeople = (db: DB): Row[] => db.trainees.filter((t) => trainedIn(db, t)).map((t) => (isRefresher(t) ? { ...t, deployment_status: 'Deployed' } : t));
+export const batchPeople = (db: DB): Row[] => everyone(db).filter((t) => trainedIn(db, t)).map((t) => (isRefresher(t) ? { ...t, deployment_status: 'Deployed' } : t));

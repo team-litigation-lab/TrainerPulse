@@ -5,7 +5,7 @@ import { Modal } from './ui';
 import { cohortName, type DB, type Row } from '../lib/metrics';
 import { hourRulesOf, overridesOf, ROUTE, stageOn, type StageKey } from '../lib/program';
 import { isRefresher } from '../lib/refreshers';
-import { decidedBy, decisionOf, expectedOn, extensionOf, fmtSpan, hhmm, leadName, otAllowance, overtimeOf, pendingOvertime, stretches, toMinutes, type Overtime } from '../lib/overtime';
+import { decidedBy, decisionOf, earlyBy, expectedOn, extensionOf, fmtSpan, hhmm, leadName, otAllowance, overtimeOf, pendingOvertime, stretches, toMinutes, type Overtime } from '../lib/overtime';
 import { fmtClock } from '../lib/attendance';
 import { fmtDate, todayStr } from '../lib/util';
 
@@ -59,7 +59,7 @@ function OvertimeList({ items, busy, decide }: { items: Overtime[] } & Decide) {
           {isLead(db) && (
             <div className="row ot-act">
               <button className="btn btn-sm btn-primary" disabled={busy} onClick={() => decide([on(x, 'approve')], `${x.trainee.full_name}, ${day(x.date)}: overtime approved`)}>Approve</button>
-              <button className="btn btn-sm" disabled={busy} onClick={() => decide([on(x, 'decline')], `${x.trainee.full_name}, ${day(x.date)}: overtime not approved`)}>Don't Approve</button>
+              <button className="btn btn-sm" disabled={busy} onClick={() => decide([on(x, 'decline')], `${x.trainee.full_name}, ${day(x.date)}: overtime not approved`)}>Not Approved</button>
             </div>
           )}
         </div>
@@ -122,7 +122,7 @@ export function OvertimePrompt() {
   return (
     <Modal wide title={`Overtime To Approve (${items.length})`} onClose={close} footer={<><button className="btn" onClick={close}>Later</button><ApproveAll items={items} {...act} /></>}>
       <div className="modal-body">
-        <p className="mb" style={{ marginTop: 0 }}>{items.length === 1 ? 'This trainee' : 'These trainees'} logged out after the expected hours. Approved overtime turns green and counts in the salary hours. Overtime you don't approve stays red and is not paid.</p>
+        <p className="mb" style={{ marginTop: 0 }}>{items.length === 1 ? 'This trainee' : 'These trainees'} logged out after the expected hours. Approved overtime turns green and counts in the salary hours. Overtime that is not approved stays red and is not paid.</p>
         <OvertimeList items={items} {...act} />
       </div>
     </Modal>
@@ -183,20 +183,21 @@ export function DayHours({ trainee, date, rec, onExtend, onDone }: { trainee: Ro
   const { busy, decide } = useDecide();
   const sh = expectedOn(db, trainee, date);
   if (!sh?.to) return null;
-  const ot = overtimeOf(db, rec), ext = extensionOf(db, trainee.id, date);
+  const ot = overtimeOf(db, rec), ext = extensionOf(db, trainee.id, date), early = earlyBy(db, rec);
   const until = ext?.approved_until ? fmtClock(ext.approved_until) : '';
   const act = async (items: Decision[], said: string) => { if (await decide(items, said)) onDone(); };
   return (
     <>
       {rec && stretches(rec).length > 1 && <div className="small muted">Logged in {spans(rec)}</div>}
       <div className="small muted">Expected {fmtClock(sh.from)} – {fmtClock(sh.to)} · {sh.stage}</div>
+      {early > 0 && <div className="ot-line early">Left {fmtSpan(early)} early</div>}
       {ot ? <div className={`ot-line ${ot.state}`}>{fmtSpan(ot.over)} overtime, {ot.state === 'pending' ? `needs ${leadName(db)}'s approval` : decisionOf(db, ot)}{until && ot.state !== 'approved' ? ` (approved until ${until})` : ''}</div>
         : until ? <div className="ot-line approved">Extension until {until}, approved by {decidedBy(db, ext)}</div> : null}
       {ext?.note && <div className="small muted">{ext.note}</div>}
       {isLead(db) && (
         <div className="row wrap ot-act">
           {ot && ot.state !== 'approved' && <button className="btn btn-sm btn-primary" disabled={busy} onClick={() => act([on(ot, 'approve')], 'Overtime approved')}>Approve</button>}
-          {ot?.state === 'pending' && <button className="btn btn-sm" disabled={busy} onClick={() => act([on(ot, 'decline')], 'Overtime not approved')}>Don't Approve</button>}
+          {ot?.state === 'pending' && <button className="btn btn-sm" disabled={busy} onClick={() => act([on(ot, 'decline')], 'Overtime not approved')}>Not Approved</button>}
           {!ot && <button className="btn btn-sm" onClick={onExtend}>{until ? 'Change Extension' : 'Approve Extension'}</button>}
           {ext && <button className="btn btn-sm" disabled={busy} title="Takes back the approval or the refusal" onClick={() => act([{ trainee_id: trainee.id, date, action: 'remove' }], 'Decision taken back')}>Undo</button>}
         </div>

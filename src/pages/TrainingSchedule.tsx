@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Plus } from 'lucide-react';
 import { useStore } from '../store';
+import { CheckBar } from '../components/ModuleHealth';
 import { Seg } from '../components/ui';
 import type { Row } from '../lib/metrics';
 import Roadmap from './Roadmap';
@@ -29,6 +30,7 @@ export default function TrainingSchedule({ view }: { view: (typeof VIEWS)[number
           <button className="btn btn-primary" onClick={() => s.openForm('event')}><Plus size={14} /> New Schedule Block</button>
         </div>
       </div>
+      <CheckBar of={['Calendar Crawler']} />
       <Schedule onRoadmap={(r) => { setFocus({ ...r }); go('Roadmap'); }} />
       <p className="small muted mt">Each batch's training days fill in by themselves: from its Training Days (Attendance), and from the Portal, where a training starts the day most of the batch starts its course. Litigation is taught from the deck, so it follows Foundational; a time stamp on those days means the trainee is in Litigation. Dashed blocks are Training Roadmap sessions.</p>
     </>

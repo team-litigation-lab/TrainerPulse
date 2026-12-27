@@ -7,7 +7,10 @@ import {
   attendanceRate, byId, cohortName, competencyDelta, eventHours, inRange, planProgress, teamTasks, traineeName, trainerName,
   type DB, type Row,
 } from './metrics';
-import { decisionOf, fmtSpan, overtimeOf } from './overtime';
+import { statusName } from './dayMarks';
+import { batchOn, inStay } from './moves';
+import { decisionOf, earlyBy, fmtSpan, markOf, overtimeOf } from './overtime';
+import { everyone } from './refreshers';
 
 /** A column's kind tells the Google script how to format it. */
 export type ColType = 'text' | 'date' | 'number' | 'percent' | 'money' | 'status';
@@ -17,23 +20,24 @@ export type Scope = { db: DB; from: string; to: string; cohortId: number | 'all'
 
 const r1 = (n: number | null | undefined) => (n == null || Number.isNaN(n) ? null : Math.round(n * 10) / 10);
 const inCohort = (s: Scope, cohortId: any) => s.cohortId === 'all' || Number(cohortId) === s.cohortId;
-const traineesOf = (s: Scope) => s.db.trainees.filter((t) => inCohort(s, t.cohort_id));
+const traineesOf = (s: Scope, of = s.db.trainees) => of.filter((t) => inCohort(s, t.cohort_id));
 const cohortOfTrainee = (s: Scope, traineeId: any) => byId(s.db.trainees, traineeId)?.cohort_id;
 const sec = (name: string, cols: [string, ColType?][], rows: Section['rows']): Section => ({ name, columns: cols.map(([title, type]) => ({ title, type: type || 'text' })), rows });
 
 function attendance(s: Scope): Section[] {
   const { db } = s;
+  const batch = (a: Row) => batchOn(byId(db.trainees, a.trainee_id), a.date); // the one they were in that day
   const recs = db.attendance_records
-    .filter((a) => inRange(a.date, s) && inCohort(s, cohortOfTrainee(s, a.trainee_id)))
+    .filter((a) => inRange(a.date, s) && inCohort(s, batch(a)))
     .sort((a, b) => a.date.localeCompare(b.date) || traineeName(db, a.trainee_id).localeCompare(traineeName(db, b.trainee_id)));
-  const daily = sec('Attendance Log', [['Date', 'date'], ['Trainee'], ['Cohort'], ['Status', 'status'], ['Attendance Sheet Status', 'status'], ['Time In'], ['Time Out'], ['Overtime'], ['Overtime Approval'], ['Source'], ['Notes']],
+  const daily = sec('Attendance Log', [['Date', 'date'], ['Trainee'], ['Cohort'], ['Status', 'status'], ['Marked As', 'status'], ['Time In'], ['Time Out'], ['Left Early'], ['Overtime'], ['Overtime Approval'], ['Source'], ['Notes']],
     recs.map((a) => {
-      const ot = overtimeOf(db, a);
-      return [a.date, traineeName(db, a.trainee_id), cohortName(db, cohortOfTrainee(s, a.trainee_id)), a.status, a.org_status || '', a.time_in || '', a.time_out || '', ot ? fmtSpan(ot.over) : '', ot ? decisionOf(db, ot) : '', a.source || '', a.notes || ''];
+      const ot = overtimeOf(db, a), early = earlyBy(db, a);
+      return [a.date, traineeName(db, a.trainee_id), cohortName(db, batch(a)), statusName(a.status), markOf(db, a).value, a.time_in || '', a.time_out || '', early ? fmtSpan(early) : '', ot ? fmtSpan(ot.over) : '', ot ? decisionOf(db, ot) : '', a.source || '', a.notes || ''];
     }));
-  const summary = sec('Attendance Summary', [['Trainee'], ['Cohort'], ['Present', 'number'], ['Late', 'number'], ['Absent', 'number'], ['Excused', 'number'], ['NCNS', 'number'], ['Attendance Rate', 'percent']],
-    traineesOf(s).map((t) => {
-      const mine = recs.filter((a) => a.trainee_id === t.id);
+  const summary = sec('Attendance Summary', [['Trainee'], ['Cohort'], ['Present', 'number'], ['Late', 'number'], ['Absent', 'number'], ['OOO', 'number'], ['NCNS', 'number'], ['Attendance Rate', 'percent']],
+    traineesOf(s, everyone(db)).map((t) => {
+      const mine = recs.filter((a) => a.trainee_id === t.id && inStay(t, a.date));
       const n = (st: string) => mine.filter((a) => a.status === st).length;
       const counted = mine.filter((a) => a.status !== 'Excused');
       return [t.full_name, cohortName(db, t.cohort_id), n('Present'), n('Late'), n('Absent'), n('Excused'), mine.filter((a) => a.org_status === 'NCNS').length,

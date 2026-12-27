@@ -13,6 +13,7 @@
  */
 import { setRules } from '../../src/lib/program.ts';
 import type { Row, Store } from '../db.ts';
+import { fromPortal } from './moves.ts';
 import { comesBack, newRefresher } from './refreshers.ts';
 
 export interface PortalEnv { PORTAL_DB?: D1Database; COURSE_KV?: KVNamespace }
@@ -67,8 +68,10 @@ export async function syncLshPortal(store: Store, env: PortalEnv, look = true, t
   }
   const find = (u: Row) => byKey.get(`u:${String(u.username).toLowerCase()}`) || (u.email && byKey.get(`e:${String(u.email).toLowerCase()}`)) || byKey.get(`n:${norm(`${u.first_name} ${u.last_name}`)}`);
   let added = 0;
-  const back: string[] = []; // VAs from an old batch, here for a refresher
+  const back: string[] = [], moved: string[] = [], behind: string[] = []; // VAs from an old batch, here for a refresher; who has another batch now; who has one here, but not there yet
   setRules({ settings } as any);
+  let came: Promise<Set<number>> | undefined; // who has logged in before today: asked once, when somebody has another batch now
+  const cameBefore = async (id: number) => (await (came ??= store.db.prepare('SELECT DISTINCT trainee_id AS id FROM attendance_records WHERE time_in IS NOT NULL AND date < ?').bind(today).all<Row>().then((r) => new Set(r.results.map((x) => Number(x.id)))))).has(id);
   const stmts: D1PreparedStatement[] = [];
   const now = new Date().toISOString();
   for (const u of approved) {
@@ -83,7 +86,9 @@ export async function syncLshPortal(store: Store, env: PortalEnv, look = true, t
       byKey.set(`u:${String(u.username).toLowerCase()}`, row);
       added++;
     } else {
-      const s = store.updateStmt('trainees', t.id, { external_portal_id: u.username, cohort_id: cohort.id, email: u.email || t.email, last_synced_at: now });
+      const { data, note } = await fromPortal(t, cohort, tp.cohorts, today, () => cameBefore(t.id));
+      if (note === 'moved') moved.push(`${name} to ${cohort.name}`); else if (note) behind.push(name);
+      const s = store.updateStmt('trainees', t.id, { external_portal_id: u.username, email: u.email || t.email, last_synced_at: now, ...data });
       if (s) stmts.push(s);
     }
   }
@@ -92,15 +97,14 @@ export async function syncLshPortal(store: Store, env: PortalEnv, look = true, t
   // Trainees TrainerPulse tracks whose Portal account is no longer approved: listed for a trainer to set their status.
   const live = new Set(approved.map((u) => String(u.username).toLowerCase()));
   const portalNames = new Set(users.map((u) => String(u.username).toLowerCase()));
-  const inactive = (await store.all('trainees'))
+  const { trainees, cohorts } = await store.people(); // with whoever has just come in
+  const inactive = trainees
     .filter((t) => ['In Training', 'Refresher'].includes(t.deployment_status) && t.external_portal_id && portalNames.has(String(t.external_portal_id).toLowerCase()) && !live.has(String(t.external_portal_id).toLowerCase()))
     .map((t) => t.full_name);
 
   // 3. Attendance the trainers took in the Portal, for the batches TrainerPulse tracks.
   let attendance = 0, skipped = 0, looked = look || added > 0 || newBatches > 0, problem = '';
   if (env.COURSE_KV && looked) try {
-    const trainees = await store.all('trainees');
-    const cohorts = await store.all('cohorts');
     const tracked = cohorts.filter((c) => c.external_portal_id && c.status !== 'Completed');
     const nameIndex = new Map<string, Row>();
     for (const t of trainees) nameIndex.set(`${t.cohort_id}|${norm(t.full_name)}`, t);
@@ -152,7 +156,7 @@ export async function syncLshPortal(store: Store, env: PortalEnv, look = true, t
   } catch (e: any) { looked = false; problem = ` The attendance taken in the Portal could not be read: ${String(e?.message || e).slice(0, 120)}`; }
 
   await store.setSetting('portal_last_sync', now);
-  const message = `${approved.length} trainee(s) in training on the Portal · ${added} new · ${newBatches} new batch(es)` + (back.length ? ` · back for a refresher: ${back.join(', ')}` : '')
+  const message = `${approved.length} trainee(s) in training on the Portal · ${added} new · ${newBatches} new batch(es)` + (back.length ? ` · back for a refresher: ${back.join(', ')}` : '') + (moved.length ? ` · moved to another batch: ${moved.join(', ')}` : '') + (behind.length ? ` · still in their last batch on the Portal: ${behind.join(', ')}` : '')
     + (looked ? ` · ${attendance} Portal attendance day(s)` : '') + problem + (skipped ? ` · ${skipped} row(s) with no matching trainee` : '') + (inactive.length ? ` · no longer approved on the Portal: ${inactive.join(', ')}` : '');
   return { trainees: approved.length, added, batches: newBatches, attendance, skipped, inactive, message, looked };
 }
