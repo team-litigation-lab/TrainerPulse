@@ -63,9 +63,12 @@ export async function saveSurvey(req: Request, store: Store): Promise<void> {
     ON CONFLICT(sent_id) DO NOTHING`).bind(id, now.toISOString(), todayIn(trainingZone(await store.getSettings())), cohort?.id ?? null, batch, line(b.name, 80) || null, JSON.stringify(ratings), JSON.stringify(comments)).run();
 }
 
-/** For every trainer: how often each rating was given, by batch and by the month it was sent in. No name and nothing anyone wrote. */
-export async function surveyResults(store: Store): Promise<{ batches: BatchCounts[] }> {
-  const rows = (await store.db.prepare('SELECT cohort_id, substr(date, 1, 7) AS month, ratings FROM survey_responses').all<Row>()).results, batches = new Map<string, BatchCounts>();
+/**
+ * For every trainer: how often each rating was given, by batch and by the month it was sent in. No name and nothing anyone
+ * wrote. `last` is the newest survey in them.
+ */
+export async function surveyResults(store: Store): Promise<{ batches: BatchCounts[]; last: number }> {
+  const rows = (await store.db.prepare('SELECT id, cohort_id, substr(date, 1, 7) AS month, ratings FROM survey_responses ORDER BY id').all<Row>()).results, batches = new Map<string, BatchCounts>();
   for (const r of rows) {
     const key = `${r.month} ${r.cohort_id}`;
     if (!batches.has(key)) batches.set(key, { cohort_id: r.cohort_id, month: r.month, answers: 0, counts: {} });
@@ -76,7 +79,18 @@ export async function surveyResults(store: Store): Promise<{ batches: BatchCount
       (b.counts[key] ||= (yesno ? [0, 0] : SCALE.map(() => 0)))[yesno ? n : n - 1]++;
     }
   }
-  return { batches: [...batches.values()] };
+  return { batches: [...batches.values()], last: rows[rows.length - 1]?.id ?? 0 };
+}
+
+// The menu counts the new ones: for each trainer, those that came in since they last had Survey Summary open. The devices
+// that only entered the team password have one count together.
+const seenKey = (trainer: number | null) => `survey_seen_${trainer ?? 0}`;
+export const countNew = (store: Store, trainer: number | null) =>
+  store.db.prepare('SELECT COUNT(*) AS n FROM survey_responses WHERE id > COALESCE((SELECT CAST(value AS INTEGER) FROM system_settings WHERE key = ?), 0)').bind(seenKey(trainer));
+/** This trainer's page has shown every survey up to this one. */
+export async function saw(store: Store, trainer: number | null, last: unknown): Promise<void> {
+  if (!Number.isSafeInteger(last) || Number(last) < 1) throw new HttpError(400, 'Say which survey was the last one.');
+  await store.setSetting(seenKey(trainer), String(last));
 }
 
 /** Every survey as it was sent, newest first: only with the Lead PIN (see worker/index.ts). */
