@@ -1200,6 +1200,7 @@ table.table { font-size: 17.5px; }
 .sv-all p { display: flex; justify-content: space-between; gap: 16px; padding: 4px 0; border-top: 1px solid var(--line-2); font-size: 16px; }
 @media (max-width: 860px) { /* on a phone the questions stay in sight while the trainers scroll by */
   .sv-results .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .table.sv-table { border-collapse: separate; border-spacing: 0; } /* the cells that stay in place keep their lines */
   .sv-table th, .sv-table td { padding-left: 10px; padding-right: 10px; }
   .sv-table td:first-child { font-size: 16px; }
   .sv-table thead th:first-child, .sv-table thead + tbody td:first-child { position: sticky; left: 0; z-index: 1; }
