@@ -70,14 +70,23 @@ export const FEEDBACK: Part = {
   ],
 };
 
-const named = (t: Choice): Part => ({
-  id: `t${t.id}`, title: t.name, intro: `Please rate the following aspects of ${t.name} as your trainer.`,
-  questions: TRAINER.questions.map((q) => ({ ...q, text: q.text.replace('the trainer', t.name) })),
-});
+const about = (who: string) => TRAINER.questions.map((q) => ({ ...q, text: q.text.replace('the trainer', who) }));
+const named = (t: Choice): Part => ({ id: `t${t.id}`, title: t.name, intro: `Please rate the following aspects of ${t.name} as your trainer.`, questions: about(t.name) });
 /** Everything someone is asked: a page for each of their trainers, then the rest. */
 export const partsFor = (trainers: Choice[]): Part[] => [...trainers.map(named), MATERIALS, NEXUS, FEEDBACK];
-/** Before this survey there was a Google Form, on which trainees could rate the training team without naming anyone. */
+
+// Before this survey there was a Google Form. Trainees could rate the training team there without naming anyone, and what
+// they wrote could be about several trainers at once.
 export const WHOLE_TEAM: Choice = { id: 0, name: 'Whole Team' };
+const TEAM: Part = { ...named(WHOLE_TEAM), questions: about('the training team') };
+const SEVERAL: Part = { ...TRAINER, questions: about('the trainers').filter((q) => q.kind === 'write') };
+/** Everything a survey can have an answer to, also one from the Google Form. */
+export const everyPart = (trainers: Choice[]): Part[] => [...trainers.map(named), TEAM, SEVERAL, MATERIALS, NEXUS, FEEDBACK];
+/** What these surveys have answers to. */
+export function partsIn(surveys: Answers[], trainers: Choice[]): Part[] {
+  const ids = new Set(surveys.flatMap((answers) => Object.keys(answers).map((key) => key.split('.')[0])));
+  return everyPart(trainers).filter((part) => ids.has(part.id));
+}
 
 export const keyOf = (part: Part, q: Question) => `${part.id}.${q.id}`;
 /** The questions of a part that these answers lead to. */
@@ -88,6 +97,8 @@ export function answerTo(q: Question, given: unknown): number | string | undefin
   const known = q.kind === 'rate' ? SCALE.map((_, i) => i + 1) : [0, 1];
   return known.find((n) => n === given);
 }
+/** Whether what someone wrote only says that they have nothing to say, such as "N/A" or "None so far". */
+export const saysNothing = (text: string) => /^((n ?a|no|none|nothing|not applicable)( (so far|for now|at all|comments?|feedback|suggestions?))?)?$/i.test(text.replace(/[\s.,:;!*/_()~-]+/g, ' ').trim());
 /** The questions of a part that still need an answer. */
 export const missingIn = (part: Part, answers: Answers) => askedIn(part, answers).filter((q) => !q.optional && answerTo(q, answers[keyOf(part, q)]) === undefined);
 

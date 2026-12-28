@@ -1,10 +1,10 @@
-import { Fragment, useEffect, useMemo, useState, type FormEvent } from 'react';
-import { BookOpen, CalendarDays, Copy, Download, Lock, MonitorCheck, Trash2, Users } from 'lucide-react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { BookOpen, CalendarDays, ChevronRight, Copy, Download, Lock, MonitorCheck, Trash2, Users } from 'lucide-react';
 import { http, useStore } from '../store';
 import { Card, Empty, Kpi, Modal } from '../components/ui';
 import { leftAt, setRules } from '../lib/program';
 import type { DB, Row } from '../lib/metrics';
-import { averageOf, batchOf, FEEDBACK, keyOf, MATERIALS, NEXUS, partsFor, SCALE, together, TRAINER, WHOLE_TEAM, type Answers, type BatchCounts, type Choice, type Counts, type Part } from '../lib/survey';
+import { averageOf, batchOf, FEEDBACK, keyOf, MATERIALS, NEXUS, partsIn, saysNothing, SCALE, together, TRAINER, WHOLE_TEAM, type Answers, type BatchCounts, type Choice, type Counts, type Part } from '../lib/survey';
 import { downloadCsv, fmtDate, fmtFull } from '../lib/util';
 
 const LINK = `${location.origin}/survey`;
@@ -181,7 +181,7 @@ export default function SurveySummary() {
             </div>
           </div>
         )}
-      {details !== null && <Sent db={db} total={total - onForm(batches || [])} form={form} batch={batch} name={name} span={details} onChange={s.refresh} onClose={() => setDetails(null)} />}
+      {details !== null && <Sent db={db} total={total} batch={batch} name={name} span={details} onChange={s.refresh} onClose={() => setDetails(null)} />}
     </>
   );
 }
@@ -202,10 +202,10 @@ function Ratings({ part, icon, counts }: { part: Part; icon: React.ReactNode; co
 
 type Survey = Row & { answers: Answers; parts: Part[] };
 /**
- * Each survey as it was sent, month by month, with the name and what the trainee wrote. The Lead PIN opens them until the
- * pop-up is closed. TrainerPulse only has the ratings of the Google Form: the names and comments are in the form.
+ * Each survey as it was sent, with the name and what the trainee wrote; an answer that only says "None" is left to the CSV
+ * file. The months fold, and the newest is open. The Lead PIN opens them until the pop-up is closed.
  */
-function Sent({ db, total, form, batch, name, span, onChange, onClose }: { db: DB; total: number; form: number; batch: string; name: string; span: string; onChange: () => Promise<unknown>; onClose: () => void }) {
+function Sent({ db, total, batch, name, span, onChange, onClose }: { db: DB; total: number; batch: string; name: string; span: string; onChange: () => Promise<unknown>; onClose: () => void }) {
   const s = useStore();
   const [pin, setPin] = useState('');
   const [rows, setRows] = useState<Row[] | null>(null);
@@ -217,24 +217,20 @@ function Sent({ db, total, form, batch, name, span, onChange, onClose }: { db: D
     setBusy(false);
   };
   useEffect(() => { if (rows && rows.length !== total) ask('answers'); }, [total]); // a new one has come in
-  const surveys = useMemo(() => (rows || []).filter((r) => (batch === 'all' || batchOf(r as BatchCounts) === batch) && r.date.startsWith(span)).sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id).map((r): Survey => {
+  const surveys = useMemo(() => (rows || []).filter((r) => (batch === 'all' || batchOf(r as BatchCounts) === batch) && r.date.startsWith(span)).map((r): Survey => {
     const answers: Answers = { ...JSON.parse(r.ratings), ...JSON.parse(r.comments) };
-    const ids = new Set(Object.keys(answers).map((k) => Number(/^t(\d+)\./.exec(k)?.[1])));
-    return { ...r, answers, parts: partsFor(db.trainers.filter((t) => ids.has(t.id)) as Choice[]) };
+    return { ...r, answers, parts: partsIn([answers], db.trainers as Choice[]) };
   }), [rows, batch, span, db.trainers]);
-  const monthHead = (i: number) => {
-    const m = surveys[i].date.slice(0, 7), n = surveys.filter((r) => r.date.startsWith(m)).length;
-    return i && surveys[i - 1].date.startsWith(m) ? null : <h3 className="sv-month">{spanName(m)}<small>{n} survey{n === 1 ? '' : 's'}</small></h3>;
-  };
+  const months = [...new Set(surveys.map((r) => r.date.slice(0, 7)))].map((month) => ({ month, sent: surveys.filter((r) => r.date.startsWith(month)) }));
   const trainingOf = (r: Row) => leftAt(db.cohorts.find((c) => c.id === r.cohort_id), r.date);
   const wordOf = (kind: string, v: number | string | undefined) => (v === undefined ? '' : kind === 'rate' ? SCALE[Number(v) - 1] : kind === 'yesno' ? (v ? 'Yes' : 'No') : String(v));
 
   // Whoever has the link can write anything: a spreadsheet must take it as text, never as a formula.
   const typed = (v: string) => (/^[=+\-@\t\r]/.test(v) ? `'${v}` : v);
   const open = (e: FormEvent) => { e.preventDefault(); if (pin) ask('answers'); };
-  const remove = async (r: Row) => { if (!confirm(`Delete this survey${r.name ? ` from ${r.name}` : ''} for good? Its ratings leave the averages too.`)) return; await ask('delete', r.id); await onChange(); };
+  const remove = async (r: Row) => { if (!confirm(`Delete this survey${r.name ? ` from ${r.name}` : ''} for good? Its ratings leave the averages too.${r.id < 0 ? ' It stays in the Google Form.' : ''}`)) return; await ask('delete', r.id); await onChange(); };
   const csv = () => {
-    const parts = partsFor(db.trainers.filter((t) => surveys.some((r) => r.parts.some((p) => p.id === `t${t.id}`))) as Choice[]);
+    const parts = partsIn(surveys.map((r) => r.answers), db.trainers as Choice[]);
     downloadCsv(fileName('trainee-surveys', name, span), surveys.map((r) => ({ Date: r.date, Month: monthOf(r.date.slice(0, 7)), Year: r.date.slice(0, 4), Batch: typed(r.batch), Training: trainingOf(r), Name: typed(r.name || ''),
       ...Object.fromEntries(parts.flatMap((p) => p.questions.map((q) => [`${p.title}: ${q.text}`, typed(wordOf(q.kind, r.answers[keyOf(p, q)]))]))) })));
   };
@@ -243,7 +239,7 @@ function Sent({ db, total, form, batch, name, span, onChange, onClose }: { db: D
   if (!rows) return (
     <Modal title={title} onClose={onClose}>
       <form className="modal-body" onSubmit={open}>
-        <p style={{ marginTop: 0 }}>Who sent each survey and what they wrote open with the Lead PIN.{form > 0 && ' For the answers from the Google Form, please look in the form itself.'}</p>
+        <p style={{ marginTop: 0 }}>Who sent each survey and what they wrote open with the Lead PIN.</p>
         <label className="field"><span>Lead PIN</span><input className="input" type="password" inputMode="numeric" autoComplete="off" autoFocus value={pin} onChange={(e) => setPin(e.target.value)} /></label>
         {err && <p className="sv-bad" role="alert">{err}</p>}
         <div className="row mt" style={{ justifyContent: 'flex-end' }}><button className="btn btn-primary" disabled={busy || !pin}>{busy ? 'Opening…' : 'Open'}</button></div>
@@ -253,26 +249,31 @@ function Sent({ db, total, form, batch, name, span, onChange, onClose }: { db: D
   return (
     <Modal wide title={title} onClose={onClose} footer={surveys.length > 0 && <button className="btn btn-sm" onClick={csv}><Download size={14} /> CSV</button>}>
       {err && <p className="sv-bad" role="alert" style={{ padding: '12px 20px 0' }}>{err}</p>}
-      {surveys.map((r, i) => (
-        <Fragment key={r.id}>
-          {monthHead(i)}
-          <article className="sv-sent">
-            <header>
-              <div className="grow"><h3 className="nocap">{r.name || 'No name given'}</h3><div className="small muted">{[r.batch, trainingOf(r), fmtFull(r.date)].filter(Boolean).join(' · ')}</div></div>
-              <button className="icon-btn no-print" onClick={() => remove(r)} disabled={busy} title="Delete this survey" aria-label="Delete this survey"><Trash2 size={17} /></button>
-            </header>
-            <p className="sv-overall">{r.parts.filter((p) => r.answers[`${p.id}.overall`]).map((p) => <span key={p.id}>{p.title} <b className={`badge ${TONES[Number(r.answers[`${p.id}.overall`]) - 1]}`}>{wordOf('rate', r.answers[`${p.id}.overall`])}</b></span>)}</p>
-            <dl>
-              {r.parts.flatMap((p) => p.questions.filter((q) => q.kind !== 'rate' && r.answers[keyOf(p, q)] !== undefined).map((q) => <div key={keyOf(p, q)}><dt>{q.text}</dt><dd>{wordOf(q.kind, r.answers[keyOf(p, q)])}</dd></div>))}
-            </dl>
-            <details>
-              <summary>All Ratings</summary>
-              {r.parts.map((p) => { const qs = ratingsOf(p).filter((q) => r.answers[keyOf(p, q)] !== undefined); return qs.length > 0 && <div key={p.id} className="sv-all"><h4>{p.title}</h4>{qs.map((q) => <p key={q.id}><span>{q.text}</span><b>{wordOf('rate', r.answers[keyOf(p, q)])}</b></p>)}</div>; })}
-            </details>
-          </article>
-        </Fragment>
+      {months.map(({ month, sent }, i) => (
+        <details key={month} className="sv-group" open={!i}>
+          <summary className="sv-month"><ChevronRight size={18} className="fold-chev" /><h3>{spanName(month)}</h3><small>{sent.length} survey{sent.length === 1 ? '' : 's'}</small></summary>
+          {sent.map((r) => (
+            <article key={r.id} className="sv-sent">
+              <header>
+                <div className="grow"><h3 className="nocap">{r.name || 'No name given'}</h3><div className="small muted">{[r.batch, trainingOf(r), fmtFull(r.date)].filter(Boolean).join(' · ')}</div></div>
+                <button className="icon-btn no-print" onClick={() => remove(r)} disabled={busy} title="Delete this survey" aria-label="Delete this survey"><Trash2 size={17} /></button>
+              </header>
+              <p className="sv-overall">
+                {r.parts.filter((p) => r.answers[`${p.id}.overall`]).map((p) => <span key={p.id}>{p.title} <b className={`badge ${TONES[Number(r.answers[`${p.id}.overall`]) - 1]}`}>{wordOf('rate', r.answers[`${p.id}.overall`])}</b></span>)}
+                <span>Recommends It <b className={`badge ${r.answers['f.recommend'] ? 'good' : 'bad'}`}>{wordOf('yesno', r.answers['f.recommend'])}</b></span>
+              </p>
+              <dl>
+                {r.parts.flatMap((p) => p.questions.map((q) => ({ key: keyOf(p, q), q, said: wordOf('write', r.answers[keyOf(p, q)]) }))).filter(({ q, said }) => q.kind === 'write' && !saysNothing(said)).map(({ key, q, said }) => <div key={key}><dt>{q.text}</dt><dd>{said}</dd></div>)}
+              </dl>
+              <details>
+                <summary>All Ratings</summary>
+                {r.parts.map((p) => { const qs = ratingsOf(p).filter((q) => r.answers[keyOf(p, q)] !== undefined); return qs.length > 0 && <div key={p.id} className="sv-all"><h4>{p.title}</h4>{qs.map((q) => <p key={q.id}><span>{q.text}</span><b>{wordOf('rate', r.answers[keyOf(p, q)])}</b></p>)}</div>; })}
+              </details>
+            </article>
+          ))}
+        </details>
       ))}
-      {!surveys.length && <Empty>{form ? 'The answers here are all from the Google Form: their names and comments are in the form itself.' : 'No surveys here.'}</Empty>}
+      {!surveys.length && <Empty>No surveys here.</Empty>}
     </Modal>
   );
 }

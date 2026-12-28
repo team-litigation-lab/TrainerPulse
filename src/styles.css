@@ -1189,9 +1189,15 @@ table.table { font-size: 17.5px; }
 .sv-bad { color: var(--bad); font-weight: 700; }
 .sv-sent { padding: 16px 20px; }
 .sv-sent + .sv-sent { border-top: 1px solid var(--edge); }
-.sv-month { display: flex; align-items: baseline; gap: 10px; padding: 9px 20px; background: var(--tint-2); border-block: 1px solid var(--edge); font-size: 17px; font-weight: 800; }
-.modal-head + .sv-month { border-top: 0; }
-.sv-month small { font-size: 15px; font-weight: 600; color: var(--text-2); text-transform: none; }
+.sv-group + .sv-group { border-top: 1px solid var(--edge); }
+.sv-month { display: flex; align-items: center; gap: 8px; padding: 9px 20px; background: var(--tint-2); cursor: pointer; }
+.sv-month::-webkit-details-marker { display: none; }
+.sv-month:hover { background: var(--hover); }
+.sv-month h3 { font-size: 17px; font-weight: 800; }
+.sv-month small { font-size: 15px; font-weight: 600; color: var(--text-2); }
+.sv-month .fold-chev { flex: none; margin: 0; color: var(--text-2); }
+.sv-group[open] > .sv-month { border-bottom: 1px solid var(--edge); }
+.sv-group[open] > .sv-month .fold-chev { transform: rotate(90deg); }
 .sv-sent header { display: flex; align-items: flex-start; gap: 10px; }
 .sv-overall { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 8px; font-size: 15.5px; color: var(--text-2); }
 .sv-sent dl { margin: 10px 0; }

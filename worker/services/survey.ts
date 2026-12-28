@@ -3,7 +3,7 @@
  * read none. The trainers read how often each rating was given; names and what trainees wrote open with the Lead PIN.
  */
 import { HttpError, todayIn, trainingZone, type Row, type Store } from '../db.ts';
-import { answerTo, askedIn, batchCode, batchOf, keyOf, partsFor, SCALE, WHOLE_TEAM, type Answers, type BatchCounts, type Choice } from '../../src/lib/survey.ts';
+import { answerTo, askedIn, batchCode, batchOf, everyPart, keyOf, partsFor, SCALE, type Answers, type BatchCounts, type Choice } from '../../src/lib/survey.ts';
 
 const MAX_SIZE = 150_000; // bytes: every question answered in full, for eight trainers
 /** Far more than the trainees send, and little enough that a flood fills neither the free database nor the results. */
@@ -28,12 +28,14 @@ function countAddress(req: Request) {
 }
 const tooMany = () => new HttpError(429, 'Too many surveys are coming in right now. Your answers are still on this page: please press Submit again in an hour.');
 
+const line = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '');
+
 /** Checks and keeps one survey. The page gives each one an id, so one that is sent again, after a lost connection, counts once. */
 export async function saveSurvey(req: Request, store: Store): Promise<void> {
   const text = Number(req.headers.get('Content-Length')) > MAX_SIZE ? '' : await req.text();
   let b: Row | null = null;
   try { if (text.length <= MAX_SIZE) b = JSON.parse(text); } catch { /* said below */ }
-  const id = String(b?.id || ''), line = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '');
+  const id = String(b?.id || '');
   if (!b || !/^[\w-]{20,60}$/.test(id)) throw new HttpError(400, 'This survey could not be read. Please open it again from its link.');
 
   const other = line(b.other, 40), now = new Date(), ago = (hours: number) => new Date(now.getTime() - hours * 3600_000).toISOString();
@@ -64,23 +66,25 @@ export async function saveSurvey(req: Request, store: Store): Promise<void> {
 }
 
 /**
- * The answers trainees gave on the Google Form, before this survey: a list of { date, batch, ratings }, without names and
- * without anything they wrote. Whoever sends the list again replaces all of them; an empty one takes them out. Their ids
- * are below zero, which keeps them out of the count of new surveys and out of the names and comments.
+ * The answers trainees gave on the Google Form, before this survey: a list of { date, batch, name, ratings, comments }.
+ * Names and comments open with the Lead PIN only, like those of this survey. Whoever sends the list again replaces all of
+ * them; an empty one takes them out. Their ids are below zero, which keeps them out of the count of new surveys.
  */
 export async function keepFormAnswers(store: Store, list: unknown): Promise<{ answers: number }> {
   const trainers = (await store.db.prepare('SELECT id, name FROM trainers').all<Choice>()).results;
-  const asked = new Map(partsFor([WHOLE_TEAM, ...trainers]).flatMap((part) => part.questions.filter((q) => q.kind !== 'write').map((q) => [keyOf(part, q), q] as const)));
+  const asked = new Map(everyPart(trainers).flatMap((part) => part.questions.map((q) => [keyOf(part, q), q] as const)));
+  const rating = ([key, n]: [string, unknown]) => { const q = asked.get(key); return q && q.kind !== 'write' && answerTo(q, n) !== undefined; };
+  const comment = ([key, text]: [string, unknown]) => asked.get(key)?.kind === 'write' && typeof text === 'string' && text.length <= 10_000;
   if (!Array.isArray(list) || list.length > 1000) throw new HttpError(400, 'Send the answers as a list, 1,000 at most.');
   const rows = list.map((a: Row | null, i) => {
-    const ratings = Object.entries(a?.ratings || {});
-    if (!/^20\d\d-[01]\d-[0-3]\d$/.test(a?.date) || !ratings.length || ratings.some(([key, n]) => !asked.has(key) || answerTo(asked.get(key)!, n) === undefined)) throw new HttpError(400, `Answer ${i + 1} has no date, or a rating that is not in the survey.`);
-    return { id: -1 - i, date: a!.date, batch: batchCode(String(a!.batch || '')), ratings: JSON.stringify(a!.ratings) };
+    const ratings = Object.entries(a?.ratings || {}), comments = Object.entries(a?.comments || {});
+    if (!/^20\d\d-[01]\d-[0-3]\d$/.test(a?.date) || !ratings.length || !ratings.every(rating) || !comments.every(comment)) throw new HttpError(400, `Answer ${i + 1} has no date, or something that is not in the survey.`);
+    return { id: -1 - i, date: a!.date, batch: batchCode(String(a!.batch || '')), name: line(a!.name, 80) || null, ratings: JSON.stringify(a!.ratings), comments: JSON.stringify(Object.fromEntries(comments)) };
   });
   await store.db.batch([
     store.db.prepare('DELETE FROM survey_responses WHERE id < 0'),
-    store.db.prepare(`INSERT INTO survey_responses (id, sent_id, submitted_at, date, batch, ratings, comments)
-      SELECT value ->> 'id', 'form:' || (value ->> 'id'), value ->> 'date', value ->> 'date', value ->> 'batch', value ->> 'ratings', '{}' FROM json_each(?)`).bind(JSON.stringify(rows)),
+    store.db.prepare(`INSERT INTO survey_responses (id, sent_id, submitted_at, date, batch, name, ratings, comments)
+      SELECT value ->> 'id', 'form:' || (value ->> 'id'), value ->> 'date', value ->> 'date', value ->> 'batch', value ->> 'name', value ->> 'ratings', value ->> 'comments' FROM json_each(?)`).bind(JSON.stringify(rows)),
   ]);
   return { answers: rows.length };
 }
@@ -124,9 +128,9 @@ export async function saw(store: Store, trainer: number | null, last: unknown): 
   await store.setSetting(seenKey(trainer), String(last));
 }
 
-/** Every survey as it was sent, newest first: only with the Lead PIN (see worker/index.ts). Those of the Google Form have no names or comments here. */
+/** Every survey as it was sent, those of the Google Form too: only with the Lead PIN (see worker/index.ts). */
 export const surveyAnswers = async (store: Store): Promise<Row[]> =>
-  (await store.db.prepare(`SELECT s.id, s.submitted_at, s.date, c.id AS cohort_id, COALESCE(c.name, s.batch) AS batch, s.name, s.ratings, s.comments FROM ${SURVEYS} WHERE s.id > 0 ORDER BY s.id DESC`).all<Row>()).results;
+  (await store.db.prepare(`SELECT s.id, s.submitted_at, s.date, c.id AS cohort_id, COALESCE(c.name, s.batch) AS batch, s.name, s.ratings, s.comments FROM ${SURVEYS} ORDER BY s.date DESC, abs(s.id) DESC`).all<Row>()).results;
 
 /** Takes out a survey for good, such as one that was only sent to try the page. */
 export const deleteSurvey = (store: Store, id: number) => store.db.prepare('DELETE FROM survey_responses WHERE id = ?').bind(id).run();
