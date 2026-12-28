@@ -126,9 +126,11 @@ export function attendanceAppCrawler(env: Env) {
     tick(); if (!js) { f.push({ level: 'fail', text: 'The app page has no script.' }); return; }
     const code = await (await env.ASSETS.fetch(new Request(`https://app.local${js}`))).text();
     for (const [what, needle] of [['Attendance Sheet page', 'Attendance Sheet'], ['Export to Sheets button', 'Export to Sheets'], ['Attendance Report', 'Attendance Summary'], ['Check the Sheet button', 'Check the Sheet'], ['Expected Hours', 'Expected Hours'], ['overtime approval', 'Overtime To Approve'], ['color key', 'Color key'], ['list of statuses', 'From This Day On'], ['Holidays & Off Days', 'Holidays & Off Days'],
-      ['Training Days window', 'Reset to Standard'], ['Refreshers section', 'Not tracked yet. It starts by itself'], ['Trainer Calendar', 'training days fill in by themselves'], ['Trainee Tracker', 'Attendance Matrix']]) {
+      ['Training Days window', 'Reset to Standard'], ['Refreshers section', 'Not tracked yet. It starts by itself'], ['Trainer Calendar', 'training days fill in by themselves'], ['Trainee Tracker', 'Attendance Matrix'], ['Survey Summary', 'Copy Survey Link']]) {
       tick(); if (!code.includes(needle)) f.push({ level: 'fail', text: `The ${what} is missing from the app.` });
     }
+    const survey = await (await env.ASSETS.fetch(new Request('https://app.local/survey'))).text();
+    tick(); if (!survey.includes('/assets/survey-')) f.push({ level: 'fail', text: "The trainees' survey page does not open." });
   });
 }
 

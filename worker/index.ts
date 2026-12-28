@@ -22,6 +22,7 @@ import { withHistory } from './services/moves.ts';
 import { followRefreshers, setTrainings } from './services/refreshers.ts';
 import { calendarStatus, checkIcsUrl, syncAllCalendars, syncCalendar } from './services/calendar.ts';
 import { applyAssessments, applyAttendance, applyFeedback, applyTrainees, runSync } from './services/sync.ts';
+import { deleteSurvey, saveSurvey, surveyAnswers, surveyForm, surveyResults } from './services/survey.ts';
 import { changeLeadPin, changeTeamPassword, cookieOf, enter, hex, listDevices, revoke, same, sessionOf, setCookie, sha256, signInTrainers, trainerRegister, trainerSignIn, resetTrainerPassword, changeMyPassword, sessionTrainer, setTrainingRate, verifyLeadPin } from './auth.ts';
 
 const SECRET_KEYS = ['portal_api_token', 'portal_webhook_secret', 'discord_sheet_key', 'sheets_report_key', 'google_sa_key'];
@@ -141,6 +142,9 @@ async function api(req: Request, env: Env, store: Store, path: string, ctx: Exec
   if (path === '/api/auth/trainers' && m === 'GET') return json(await signInTrainers(store));
   if (path === '/api/auth/register' && m === 'POST') return json({ ok: true }, 200, { 'Set-Cookie': await trainerRegister(req, store, await body(req)) });
   if (path === '/api/auth/signin' && m === 'POST') return json({ ok: true }, 200, { 'Set-Cookie': await trainerSignIn(req, store, await body(req)) });
+  // The trainees' survey: whoever has its link can answer it, and sees nobody's answers.
+  if (path === '/api/survey' && m === 'GET') return json(await surveyForm(store));
+  if (path === '/api/survey' && m === 'POST') { await saveSurvey(req, store); return json({ ok: true }, 201); }
 
   // Everything else needs a device that has entered the team password.
   const session = await sessionOf(req, env, store);
@@ -227,6 +231,15 @@ async function api(req: Request, env: Env, store: Store, path: string, ctx: Exec
     }
     await store.batch(stmts);
     return json(publicSettings(env, await store.getSettings()));
+  }
+
+  // The survey's results: how often each rating was given, for every trainer; names and what trainees wrote, with the Lead PIN.
+  if (path === '/api/survey/results' && m === 'GET') return json(await surveyResults(store));
+  if ((path === '/api/survey/answers' || path === '/api/survey/delete') && m === 'POST') {
+    const b = await body(req);
+    if (!authOff(env)) await verifyLeadPin(req, store, b.pin);
+    if (path === '/api/survey/delete') await deleteSurvey(store, Number(b.id));
+    return json(await surveyAnswers(store));
   }
 
   if (path === '/api/attendance/discord' && m === 'POST') {
@@ -543,7 +556,7 @@ export default {
       await ensureSchema(store, env.APP_TZ);
       const path = url.pathname.replace(/\/+$/, '');
       const res = await api(req, env, store, path, ctx);
-      if (req.method !== 'GET' && res.ok && !path.startsWith('/api/auth/')) ctx.waitUntil(changed(store));
+      if (req.method !== 'GET' && res.ok && !path.startsWith('/api/auth/') && path !== '/api/survey/answers') ctx.waitUntil(changed(store));
       return res;
     } catch (e: any) {
       const status = e instanceof HttpError ? e.status : /constraint/i.test(e?.message || '') ? 400 : 500;

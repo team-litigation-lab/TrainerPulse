@@ -13,7 +13,7 @@ export interface Env {
 }
 export type Row = Record<string, any>;
 
-export const SCHEMA_VERSION = '21';
+export const SCHEMA_VERSION = '22';
 export const DDL = `
 CREATE TABLE IF NOT EXISTS trainers (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -357,6 +357,17 @@ CREATE TABLE IF NOT EXISTS attendance_reasons (
   reason TEXT NOT NULL,
   UNIQUE (trainee_id, date)
 );
+CREATE TABLE IF NOT EXISTS survey_responses (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  sent_id TEXT NOT NULL UNIQUE,
+  submitted_at TEXT NOT NULL,
+  date TEXT NOT NULL,
+  cohort_id INTEGER REFERENCES cohorts(id) ON DELETE SET NULL,
+  batch TEXT NOT NULL,
+  name TEXT,
+  ratings TEXT NOT NULL,
+  comments TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS trainer_calendars (
   trainer_id INTEGER PRIMARY KEY REFERENCES trainers(id) ON DELETE CASCADE,
   ics_url TEXT NOT NULL,
@@ -388,7 +399,7 @@ CREATE TABLE IF NOT EXISTS login_attempts (
 );
 `;
 
-/** Tables exposed through the generic CRUD API (system_settings and sessions are handled separately). */
+/** Tables exposed through the generic CRUD API (system_settings, sessions and the trainees' survey are handled separately). */
 export const TABLES = [
   'trainers', 'daily_pulse_updates', 'cohorts', 'trainees', 'attendance_records', 'coaching_logs',
   'trainee_action_plans', 'action_plan_milestones', 'competency_scores', 'dept_costs', 'feedback_logs',

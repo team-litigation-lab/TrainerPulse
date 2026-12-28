@@ -1,0 +1,86 @@
+/**
+ * The trainees' survey (its questions: src/lib/survey.ts). Anyone with its link can send answers, without signing in, and
+ * read none. The trainers read how often each rating was given; names and what trainees wrote open with the Lead PIN.
+ */
+import { HttpError, todayIn, trainingZone, type Row, type Store } from '../db.ts';
+import { answerTo, askedIn, keyOf, partsFor, SCALE, type Answers, type BatchCounts, type Choice } from '../../src/lib/survey.ts';
+
+const MAX_SIZE = 150_000; // bytes: every question answered in full, for eight trainers
+/** Far more than the trainees send, and little enough that a flood fills neither the free database nor the results. */
+const LIMIT = { address: 20, hour: 120, day: 400 };
+
+/** What the page needs to ask: the batches, newest first, and the trainers. Nothing about any trainee. */
+export async function surveyForm(store: Store): Promise<{ batches: Choice[]; trainers: Choice[] }> {
+  const [batches, trainers] = await store.db.batch<Choice>([
+    store.db.prepare('SELECT id, name FROM cohorts ORDER BY start_date DESC, id DESC LIMIT 12'),
+    store.db.prepare('SELECT id, name FROM trainers WHERE is_active = 1 ORDER BY id'),
+  ]);
+  return { batches: batches.results, trainers: trainers.results };
+}
+
+const recent = new Map<string, number[]>(); // when an address sent a survey: in memory only, as nobody's address is to be kept with a survey
+function countAddress(req: Request) {
+  const from = Date.now() - 3600_000, who = req.headers.get('CF-Connecting-IP') || '';
+  for (const [k, times] of recent) if (times[times.length - 1] < from) recent.delete(k);
+  const times = (recent.get(who) || []).filter((t) => t > from);
+  if (times.length >= LIMIT.address) throw tooMany();
+  recent.set(who, [...times, Date.now()]);
+}
+const tooMany = () => new HttpError(429, 'Too many surveys are coming in right now. Your answers are still on this page: please press Submit again in an hour.');
+
+/** Checks and keeps one survey. The page gives each one an id, so one that is sent again, after a lost connection, counts once. */
+export async function saveSurvey(req: Request, store: Store): Promise<void> {
+  const text = Number(req.headers.get('Content-Length')) > MAX_SIZE ? '' : await req.text();
+  let b: Row | null = null;
+  try { if (text.length <= MAX_SIZE) b = JSON.parse(text); } catch { /* said below */ }
+  const id = String(b?.id || ''), line = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '');
+  if (!b || !/^[\w-]{20,60}$/.test(id)) throw new HttpError(400, 'This survey could not be read. Please open it again from its link.');
+
+  const other = line(b.other, 40), now = new Date(), ago = (hours: number) => new Date(now.getTime() - hours * 3600_000).toISOString();
+  const [cohorts, trainers, before] = await store.db.batch<Row>([
+    store.db.prepare('SELECT id, name FROM cohorts WHERE id = ? OR name = ? COLLATE NOCASE LIMIT 1').bind(Number(b.batch) || 0, other),
+    store.db.prepare('SELECT id, name FROM trainers ORDER BY id'),
+    store.db.prepare('SELECT COUNT(*) FILTER (WHERE sent_id = ?) AS same, COUNT(*) FILTER (WHERE submitted_at > ?) AS hour, COUNT(*) FILTER (WHERE submitted_at > ?) AS day FROM survey_responses').bind(id, ago(1), ago(24)),
+  ]);
+  const seen = before.results[0];
+  if (seen.same) return;
+
+  const cohort = cohorts.results[0], batch = cohort?.name || other;
+  if (!batch) throw new HttpError(400, 'Please choose your batch.');
+  const chosen = new Set([b.trainers].flat());
+  const rated = (trainers.results as Choice[]).filter((t) => chosen.has(t.id));
+  if (!rated.length) throw new HttpError(400, 'Please choose who trained you.');
+  const given: Answers = { ...(b.answers && typeof b.answers === 'object' ? b.answers : {}) }, ratings: Answers = {}, comments: Answers = {};
+  for (const part of partsFor(rated)) for (const q of askedIn(part, given)) {
+    const answer = answerTo(q, given[keyOf(part, q)]);
+    if (answer === undefined && !q.optional) throw new HttpError(400, `Please answer this one too: ${q.text} (If it is not on your page, reload the page: your answers stay.)`);
+    if (answer !== undefined) (q.kind === 'write' ? comments : ratings)[keyOf(part, q)] = answer;
+  }
+
+  if (seen.hour >= LIMIT.hour || seen.day >= LIMIT.day) throw tooMany();
+  countAddress(req);
+  await store.db.prepare(`INSERT INTO survey_responses (sent_id, submitted_at, date, cohort_id, batch, name, ratings, comments) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(sent_id) DO NOTHING`).bind(id, now.toISOString(), todayIn(trainingZone(await store.getSettings())), cohort?.id ?? null, batch, line(b.name, 80) || null, JSON.stringify(ratings), JSON.stringify(comments)).run();
+}
+
+/** For every trainer: how often each rating was given, batch by batch. No name and nothing anyone wrote. */
+export async function surveyResults(store: Store): Promise<{ batches: BatchCounts[] }> {
+  const rows = (await store.db.prepare('SELECT cohort_id, ratings FROM survey_responses').all<Row>()).results, batches = new Map<number | null, BatchCounts>();
+  for (const r of rows) {
+    if (!batches.has(r.cohort_id)) batches.set(r.cohort_id, { cohort_id: r.cohort_id, answers: 0, counts: {} });
+    const b = batches.get(r.cohort_id)!;
+    b.answers++;
+    for (const [key, n] of Object.entries<number>(JSON.parse(r.ratings))) {
+      const yesno = key === 'f.recommend';
+      (b.counts[key] ||= (yesno ? [0, 0] : SCALE.map(() => 0)))[yesno ? n : n - 1]++;
+    }
+  }
+  return { batches: [...batches.values()] };
+}
+
+/** Every survey as it was sent, newest first: only with the Lead PIN (see worker/index.ts). */
+export const surveyAnswers = async (store: Store): Promise<Row[]> =>
+  (await store.db.prepare('SELECT id, submitted_at, date, cohort_id, batch, name, ratings, comments FROM survey_responses ORDER BY id DESC').all<Row>()).results;
+
+/** Takes out a survey for good, such as one that was only sent to try the page. */
+export const deleteSurvey = (store: Store, id: number) => store.db.prepare('DELETE FROM survey_responses WHERE id = ?').bind(id).run();
