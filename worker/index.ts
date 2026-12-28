@@ -346,7 +346,7 @@ async function api(req: Request, env: Env, store: Store, path: string, ctx: Exec
   }
   if (path === '/api/discord/pull' && m === 'POST') {
     try {
-      const r = await pullDiscordSheet(store);
+      const r = await pullDiscordSheet(store, 'now');
       await store.setSetting('discord_error', '');
       return json({ ok: true, ...r, data: await boot() });
     } catch (e: any) { await store.setSetting('discord_error', String(e.message).slice(0, 300)); throw new HttpError(400, e.message); }

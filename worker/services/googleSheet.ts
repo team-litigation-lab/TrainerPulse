@@ -8,6 +8,7 @@
 import type { Row, Store } from '../db.ts';
 import { autoNcns, importDiscordRows, nowIn } from '../discord.ts';
 import { matchTrainee, parseStamp } from '../../src/lib/attendance.ts';
+import { isWorkday, setRules } from '../../src/lib/program.ts';
 import { ownTrainings } from '../../src/lib/refreshers.ts';
 
 export const DISCORD_SHEET_ID = '1s2919BfaxPvt3y5EeEfuxJeWpvn2Z0NVoo_tAXOfNOs';
@@ -15,6 +16,10 @@ export const DISCORD_SHEET_GID = 564695155;
 const LAST_ROWS = 3000;
 /** How far back every run reads the log tab again, for log-outs that came in later. */
 const LOG_DAYS = 7;
+/** When to look through every tab for the time stamps: now (a trainer clicked Read Now or Check Now), seldom (the 15-minute job) or never (one day's look-up). */
+type Search = 'now' | 'seldom' | 'never';
+/** Looking through every tab takes about a hundred requests, twice what Cloudflare's free plan allows a run, so the job does it at most this often. */
+const SEARCH_EVERY = 6 * 3600_000;
 const GUESS: Record<string, RegExp> = {
   name: /^(trainee ?)?(full ?)?name$|display ?name|user ?name|member|author|discord ?name|nickname|^user$/i,
   timestamp: /time ?stamp|date ?time|^date$|^time$|logged ?at|posted|sent/i,
@@ -145,8 +150,8 @@ async function publicCsv(id: string, gid: number): Promise<Grid> {
  * Prefers the tab that already lists a Time In and a Time Out per trainee per day (found by its column headers,
  * remembered once found); falls back to the raw Discord log tab when the file has no such tab.
  */
-export async function pullDiscordSheet(store: Store): Promise<Row> {
-  const r = await readSheet(store);
+export async function pullDiscordSheet(store: Store, search: Search = 'seldom'): Promise<Row> {
+  const r = await readSheet(store, search);
   const ncns = await autoNcns(store);
   return { ...r, ncns };
 }
@@ -200,6 +205,16 @@ const firstDay = async (store: Store) => {
 /** The attendance day a number of days ago (YYYY-MM-DD). */
 const daysAgo = (settings: Record<string, string>, n: number) =>
   new Date(Date.parse(`${nowIn(settings.attendance_tz || 'America/New_York').date}T12:00:00Z`) - n * 864e5).toISOString().slice(0, 10);
+/**
+ * Three training days ago: a time stamps tab with anything since then is in use. Days off don't count, because after a
+ * long weekend or a holiday nobody has logged in for days and nothing is wrong.
+ */
+function inUseSince(settings: Record<string, string>): string {
+  setRules({ settings } as any);
+  let n = 0;
+  for (let left = 3; left > 0;) if (isWorkday(daysAgo(settings, ++n))) left--;
+  return daysAgo(settings, n);
+}
 
 /**
  * Read-only: every row in any tab of the Discord sheet that names a trainee (first and last name) on a date, with
@@ -212,7 +227,7 @@ export async function lookupSheet(store: Store, name: string, date: string, all 
   // For a day of the last week, read the time stamps again first and save them, so a late log-in or log-out shows at once.
   let refreshed: Row | null = null;
   if (date >= daysAgo(settings, LOG_DAYS) && date <= daysAgo(settings, 0) && !all) {
-    try { const r = await readSheet(store, true, opened); refreshed = { saved: r.saved ?? 0, tab: r.tab || settings.timesheet_tab }; await autoNcns(store); }
+    try { const r = await readSheet(store, 'never', opened); refreshed = { saved: r.saved ?? 0, tab: r.tab || settings.timesheet_tab }; await autoNcns(store); }
     catch (e: any) { refreshed = { error: String(e?.message || e).slice(0, 200) }; }
   }
   const { tabs: all0, read, logGid } = opened;
@@ -250,8 +265,7 @@ export async function lookupSheet(store: Store, name: string, date: string, all 
   return { name, date, tabs: tabs.length, found, unchecked, refreshed };
 }
 
-/** fastOnly: read only the remembered time stamps tab, and fail rather than scan every tab. */
-async function readSheet(store: Store, fastOnly = false, open?: Opened): Promise<Row> {
+async function readSheet(store: Store, search: Search, open?: Opened): Promise<Row> {
   const settings = await store.getSettings();
   const opened = open || await openSheet(settings);
   const { read, logGid, tz } = opened;
@@ -295,21 +309,23 @@ async function readSheet(store: Store, fastOnly = false, open?: Opened): Promise
   // Otherwise every tab with Name / Time In / Time Out headers is a candidate; the one with the most rows wins
   // (a small legend or look-up tab can have the same headers).
   let best: { t: Tab; g: Grid; cols: TsCols; rows: number; latest: string } | null = null;
-  const recent = new Date(Date.now() - 3 * 864e5).toISOString().slice(0, 10);
   const seen: string[] = [];
   const looked: string[] = [];
-  // Once the time stamps tab is known, read only it (a full scan is many downloads); scan again only if it stops working.
+  // Once the time stamps tab is known, read only it. With nothing on it for three training days, the team may have gone on
+  // in another tab, so every tab is looked at. Until the next look, the known tab and the log go on as they are.
   const remembered = !manual && known && settings.timesheet_tab ? tabs.find((t) => t.gid === known) : undefined;
   if (remembered) {
+    const notNow = search === 'never' || (search === 'seldom' && Date.now() - Date.parse(settings.discord_search_at || '') < SEARCH_EVERY);
     try {
       const g = await read(remembered);
       const cols = timesheetColumns(g.disp);
-      const sum = cols && timesheetRows(g.disp, cols, remembered.title);
-      if (cols && sum && sum.rows.length && sum.latest >= recent) return { ...(await importTimesheet(store, g.disp, cols, remembered.title, sheetTz(settings, g.disp, cols.head))), candidates: [`${remembered.title} (newest ${sum.latest})`], looked: [], history: await history() };
-    } catch (e) { if (fastOnly) throw e; /* fall through to a full scan */ }
-    if (fastOnly) throw new Error(`The "${remembered.title}" tab has no time stamps from the last 3 days.`);
+      const latest = cols && timesheetRows(g.disp, cols, remembered.title).latest;
+      if (cols && (notNow || latest! >= inUseSince(settings))) return { ...(await importTimesheet(store, g.disp, cols, remembered.title, sheetTz(settings, g.disp, cols.head))), candidates: [`${remembered.title} (${latest ? `newest ${latest}` : 'empty'})`], looked: [], history: await history() };
+    } catch (e) { if (search === 'never') throw e; /* it can't be read: look at every tab */ }
+    if (search === 'never') throw new Error(`The "${remembered.title}" tab has no Name / Time In / Time Out columns.`);
   }
-  if (fastOnly) throw new Error('The time stamps tab is not known yet; click Sync Discord once.');
+  if (search === 'never') throw new Error('The time stamps tab is not known yet; click Read Now in Portal Sync & Settings once.');
+  if (!manual) await store.setSetting('discord_search_at', new Date().toISOString()); // before it starts: a look that is cut short must not start again at the next run
   for (const t of order.slice(0, 25)) {
     let g: Grid;
     try { g = await read(t); } catch (e: any) { looked.push(`${t.title}: could not be read: ${e?.message || e}`); continue; }
