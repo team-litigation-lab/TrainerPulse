@@ -91,8 +91,9 @@ export const missingIn = (part: Part, answers: Answers) => askedIn(part, answers
 
 /** How often each answer was given, by question: [Poor, Average, Good, Excellent], or [No, Yes]. */
 export type Counts = Record<string, number[]>;
-export type BatchCounts = { cohort_id: number | null; answers: number; counts: Counts };
-/** Several batches counted as one. */
+/** What one batch sent in one month, such as 2026-12. */
+export type BatchCounts = { cohort_id: number | null; month: string; answers: number; counts: Counts };
+/** Several of them counted as one. */
 export function together(batches: BatchCounts[]): { answers: number; counts: Counts } {
   const counts: Counts = {};
   for (const b of batches) for (const [key, n] of Object.entries(b.counts)) counts[key] = n.map((x, i) => x + (counts[key]?.[i] || 0));

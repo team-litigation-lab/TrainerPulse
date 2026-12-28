@@ -1,16 +1,27 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { BookOpen, Copy, Download, Lock, MonitorCheck, Trash2, Users } from 'lucide-react';
+import { Fragment, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { BookOpen, CalendarDays, Copy, Download, Lock, MonitorCheck, Trash2, Users } from 'lucide-react';
 import { http, useStore } from '../store';
 import { Card, Empty, Kpi, Modal } from '../components/ui';
 import { leftAt, setRules } from '../lib/program';
 import type { DB, Row } from '../lib/metrics';
 import { averageOf, FEEDBACK, keyOf, MATERIALS, NEXUS, partsFor, SCALE, together, TRAINER, type Answers, type BatchCounts, type Choice, type Counts, type Part } from '../lib/survey';
-import { downloadCsv, fmtFull } from '../lib/util';
+import { downloadCsv, fmtDate, fmtFull } from '../lib/util';
 
 const LINK = `${location.origin}/survey`;
 const TONES = ['bad', 'warn', 'info', 'good']; // as on the page the trainees fill in
 const ratingsOf = (part: Part) => part.questions.filter((q) => q.kind === 'rate');
 const shown = (n: number | null) => (n === null ? '—' : n.toFixed(1));
+/** Who would recommend the training. */
+function recommend(counts: Counts) {
+  const [no, yes] = counts['f.recommend'] || [0, 0], all = no + yes;
+  return { yes, no, all, share: all ? `${Math.round((yes / all) * 100)}%` : '—' };
+}
+// The surveys are split by the day they were sent. A span is a month (2026-12), a year (2026), or every year ('').
+const monthOf = (span: string) => fmtDate(`${span}-01`, { month: 'long' });
+const spanName = (span: string) => (span.length > 4 ? `${monthOf(span)} ${span.slice(0, 4)}` : span || 'All Years');
+const batchName = (db: DB, id: number | 'all') => db.cohorts.find((c) => c.id === id)?.name || '';
+/** Such as survey-summary-B112526-2026-12.csv */
+const fileName = (what: string, batch: string, span: string) => `${[what, batch, span || 'all-years'].filter(Boolean).join('-').replace(/[^\w-]+/g, '-')}.csv`;
 
 /** An average, in the color of the rating it is nearest to. */
 function Score({ counts }: { counts?: number[] }) {
@@ -27,8 +38,9 @@ function Spread({ counts }: { counts?: number[] }) {
 }
 
 /**
- * Survey Summary: what the trainees answered, as averages, for every batch or one. They fill the survey in on LSH Nexus or
- * from its link. Who sent it and what they wrote are not on the page: a pop-up opens them with the Lead PIN.
+ * Survey Summary: what the trainees answered, as averages, by month and by year, for every batch or one. They fill the
+ * survey in on LSH Nexus or from its link. Who sent it and what they wrote are not on the page: a pop-up opens them with
+ * the Lead PIN.
  */
 export default function SurveySummary() {
   const s = useStore();
@@ -36,35 +48,63 @@ export default function SurveySummary() {
   setRules(db);
   const [batches, setBatches] = useState<BatchCounts[] | null>(null);
   const [failed, setFailed] = useState('');
-  const [details, setDetails] = useState(false);
+  const [year, setYear] = useState(''); // until one is chosen, the newest
+  const [month, setMonth] = useState(''); // until one is chosen, the whole year
+  const [details, setDetails] = useState<string | null>(null); // the span its pop-up was opened for
   // The counts come again whenever the dashboard has loaded newer data.
   useEffect(() => { http<{ batches: BatchCounts[] }>('GET', '/api/survey/results').then((r) => { setBatches(r.batches); setFailed(''); }, (e) => setFailed(e.message)); }, [db]);
 
-  const { answers, counts } = useMemo(() => together((batches || []).filter((b) => filters.cohortId === 'all' || b.cohort_id === filters.cohortId)), [batches, filters.cohortId]);
-  const total = (batches || []).reduce((n, b) => n + b.answers, 0);
-  const sentBy = (id: number) => batches?.find((b) => b.cohort_id === id)?.answers || 0;
-  const choices = db.cohorts.filter((c) => sentBy(c.id) || c.id === filters.cohortId).sort((a, b) => String(b.start_date).localeCompare(String(a.start_date)));
+  const count = (list: BatchCounts[]) => list.reduce((n, b) => n + b.answers, 0);
+  const total = count(batches || []);
+  const sentBy = (id: number | 'all') => (batches || []).filter((b) => id === 'all' || b.cohort_id === id);
+  const within = (span: string) => sentBy(filters.cohortId).filter((b) => b.month.startsWith(span));
+  // Each dropdown only offers what has surveys, given the ones before it: the batch, then the year, then the month.
+  const years = [...new Set(within('').map((b) => b.month.slice(0, 4)))].sort().reverse();
+  const inYear = year === 'all' && years.length > 1 ? '' : years.includes(year) ? year : years[0] || '';
+  const months = inYear ? [...new Set(within(inYear).map((b) => b.month))].sort() : [];
+  const inMonth = months.length === 1 ? months[0] : months.includes(month) ? month : '';
+  const span = inMonth || inYear, parts = inMonth ? [] : inYear ? months : [...years].reverse();
+  const openSpan = (to: string) => { setYear(to.slice(0, 4)); setMonth(to.length > 4 ? to : ''); };
+
+  const { answers, counts } = together(within(span));
+  const choices = db.cohorts.filter((c) => sentBy(c.id).length || c.id === filters.cohortId).sort((a, b) => String(b.start_date).localeCompare(String(a.start_date)));
   const rated = db.trainers.filter((t) => counts[`t${t.id}.overall`]);
-  const [no, yes] = counts['f.recommend'] || [0, 0];
+  const said = recommend(counts), from = new Set(within(span).map((b) => b.cohort_id)).size;
   const copy = () => navigator.clipboard.writeText(LINK).then(() => s.toast('Survey link copied'), () => s.toast(LINK));
   const csv = () => {
+    const each = parts.map((x) => ({ name: `Average ${spanName(x)}`, counts: together(within(x)).counts })); // a column for every month, or year
     const rows = [...rated.map((t) => ({ id: `t${t.id}`, name: t.name, part: TRAINER })), ...[MATERIALS, NEXUS].map((p) => ({ id: p.id, name: p.title, part: p }))].flatMap(({ id, name, part }) =>
-      ratingsOf(part).map((q) => { const n = counts[`${id}.${q.id}`]; return { About: name, Question: q.text, ...Object.fromEntries(SCALE.map((r, i) => [r, n?.[i] ?? 0])), 'Average (1 to 4)': averageOf(n)?.toFixed(2) ?? '' }; }));
-    downloadCsv('survey-summary.csv', [...rows, { About: FEEDBACK.title, Question: `Would recommend this training: ${yes} yes, ${no} no` }]);
+      ratingsOf(part).map((q) => { const key = `${id}.${q.id}`, n = counts[key], avg = (c?: number[]) => averageOf(c)?.toFixed(2) ?? ''; return { About: name, Question: q.text, ...Object.fromEntries(SCALE.map((r, i) => [r, n?.[i] ?? 0])), 'Average (1 to 4)': avg(n), ...Object.fromEntries(each.map((e) => [e.name, avg(e.counts[key])])) }; }));
+    downloadCsv(fileName('survey-summary', batchName(db, filters.cohortId), span), [...rows, { About: FEEDBACK.title, Question: `Would recommend this training: ${said.yes} yes, ${said.no} no`, ...Object.fromEntries(each.map((e) => [e.name, recommend(e.counts).share])) }]);
   };
 
   return (
     <>
       <div className="page-head">
-        <h1>Survey Summary</h1>
+        <div>
+          <h1>Survey Summary</h1>
+          {answers > 0 && <p className="print-only">{batchName(db, filters.cohortId) || 'All Batches'} · {spanName(span)}</p>}
+        </div>
         <div className="row wrap no-print">
           {total > 0 && (
             <select className="input sm pf-pick" value={filters.cohortId} onChange={(e) => s.setFilters({ cohortId: e.target.value === 'all' ? 'all' : Number(e.target.value) })} aria-label="Batch">
               <option value="all">All Batches ({total})</option>
-              {choices.map((c) => <option key={c.id} value={c.id}>{c.name} ({sentBy(c.id)})</option>)}
+              {choices.map((c) => <option key={c.id} value={c.id}>{c.name} ({count(sentBy(c.id))})</option>)}
             </select>
           )}
-          {total > 0 && <button className="btn btn-sm" onClick={() => setDetails(true)}><Lock size={14} /> Names and Comments</button>}
+          {years.length > 0 && (
+            <select className="input sm sv-pick" value={inYear || 'all'} onChange={(e) => { setYear(e.target.value); setMonth(''); }} aria-label="Year of the surveys">
+              {years.length > 1 && <option value="all">All Years ({count(within(''))})</option>}
+              {years.map((y) => <option key={y} value={y}>{y} ({count(within(y))})</option>)}
+            </select>
+          )}
+          {inYear && (
+            <select className="input sm sv-pick" value={inMonth || 'all'} onChange={(e) => setMonth(e.target.value)} aria-label="Month of the surveys">
+              {months.length > 1 && <option value="all">All Months ({count(within(inYear))})</option>}
+              {months.map((m) => <option key={m} value={m}>{monthOf(m)} ({count(within(m))})</option>)}
+            </select>
+          )}
+          {total > 0 && <button className="btn btn-sm" onClick={() => setDetails(span)}><Lock size={14} /> Names and Comments</button>}
           <button className="btn btn-sm" onClick={copy}><Copy size={14} /> Copy Survey Link</button>
         </div>
       </div>
@@ -75,12 +115,33 @@ export default function SurveySummary() {
         : (
           <div className="sv-results">
             <div className="kpi-strip">
-              <Kpi label="Surveys Received" value={answers} hint={filters.cohortId === 'all' ? `from ${batches.length} batch${batches.length === 1 ? '' : 'es'}` : 'from this batch'} />
+              <Kpi label="Surveys Received" value={answers} hint={filters.cohortId === 'all' ? `from ${from} batch${from === 1 ? '' : 'es'}` : 'from this batch'} />
               <Kpi label="Trainers" value={shown(averageOf(...rated.map((t) => counts[`t${t.id}.overall`])))} hint="Overall, out of 4" />
               <Kpi label="Training Materials" value={shown(averageOf(counts['m.overall']))} hint="Overall, out of 4" />
               <Kpi label="LSH Nexus" value={shown(averageOf(counts['n.overall']))} hint="Overall, out of 4" />
-              <Kpi label="Recommend It" value={yes + no ? `${Math.round((yes / (yes + no)) * 100)}%` : '—'} hint={`${yes} of ${yes + no} said Yes`} />
+              <Kpi label="Recommend It" value={said.share} hint={`${said.yes} of ${said.all} said Yes`} />
             </div>
+            {parts.length > 0 && (
+              <Card title={inYear ? 'By Month' : 'By Year'} icon={<CalendarDays size={18} />} flush>
+                <div className="table-wrap">
+                  <table className="table sv-table sv-spans">
+                    <thead><tr><th>{inYear ? 'Month' : 'Year'}</th><th>Surveys</th>{rated.map((t) => <th key={t.id}>{t.name}</th>)}<th>Materials</th><th>LSH Nexus</th><th>Recommend It</th></tr></thead>
+                    <tbody>
+                      {parts.map((x) => {
+                        const { answers: n, counts: c } = together(within(x));
+                        return (
+                          <tr key={x}>
+                            <td><button className="sv-open" onClick={() => openSpan(x)} title={`Only ${spanName(x)}`}>{inYear ? monthOf(x) : x}</button></td><td>{n}</td>
+                            {[...rated.map((t) => `t${t.id}`), 'm', 'n'].map((id) => <td key={id}><Score counts={c[`${id}.overall`]} /></td>)}
+                            <td>{recommend(c).share}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </Card>
+            )}
             <div className="legend sv-legend">{SCALE.map((r, i) => <span key={r}><i className={`rate-${i + 1}`} />{r} = {i + 1}</span>)}<button className="btn btn-sm no-print" onClick={csv}><Download size={14} /> CSV</button></div>
             <Card title="Trainers" icon={<Users size={18} />} flush>
               <div className="table-wrap">
@@ -100,7 +161,7 @@ export default function SurveySummary() {
             </div>
           </div>
         )}
-      {details && <Sent db={db} total={total} cohortId={filters.cohortId} onChange={s.refresh} onClose={() => setDetails(false)} />}
+      {details !== null && <Sent db={db} total={total} cohortId={filters.cohortId} span={details} onChange={s.refresh} onClose={() => setDetails(null)} />}
     </>
   );
 }
@@ -120,8 +181,8 @@ function Ratings({ part, icon, counts }: { part: Part; icon: React.ReactNode; co
 }
 
 type Survey = Row & { answers: Answers; parts: Part[] };
-/** Each survey as it was sent, with the name and what the trainee wrote. The Lead PIN opens them until the pop-up is closed. */
-function Sent({ db, total, cohortId, onChange, onClose }: { db: DB; total: number; cohortId: number | 'all'; onChange: () => Promise<unknown>; onClose: () => void }) {
+/** Each survey as it was sent, month by month, with the name and what the trainee wrote. The Lead PIN opens them until the pop-up is closed. */
+function Sent({ db, total, cohortId, span, onChange, onClose }: { db: DB; total: number; cohortId: number | 'all'; span: string; onChange: () => Promise<unknown>; onClose: () => void }) {
   const s = useStore();
   const [pin, setPin] = useState('');
   const [rows, setRows] = useState<Row[] | null>(null);
@@ -133,11 +194,15 @@ function Sent({ db, total, cohortId, onChange, onClose }: { db: DB; total: numbe
     setBusy(false);
   };
   useEffect(() => { if (rows && rows.length !== total) ask('answers'); }, [total]); // a new one has come in
-  const surveys = useMemo(() => (rows || []).filter((r) => cohortId === 'all' || r.cohort_id === cohortId).map((r): Survey => {
+  const surveys = useMemo(() => (rows || []).filter((r) => (cohortId === 'all' || r.cohort_id === cohortId) && r.date.startsWith(span)).sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id).map((r): Survey => {
     const answers: Answers = { ...JSON.parse(r.ratings), ...JSON.parse(r.comments) };
     const ids = new Set(Object.keys(answers).map((k) => Number(/^t(\d+)\./.exec(k)?.[1])));
     return { ...r, answers, parts: partsFor(db.trainers.filter((t) => ids.has(t.id)) as Choice[]) };
-  }), [rows, cohortId, db.trainers]);
+  }), [rows, cohortId, span, db.trainers]);
+  const monthHead = (i: number) => {
+    const m = surveys[i].date.slice(0, 7), n = surveys.filter((r) => r.date.startsWith(m)).length;
+    return i && surveys[i - 1].date.startsWith(m) ? null : <h3 className="sv-month">{spanName(m)}<small>{n} survey{n === 1 ? '' : 's'}</small></h3>;
+  };
   const trainingOf = (r: Row) => leftAt(db.cohorts.find((c) => c.id === r.cohort_id), r.date);
   const wordOf = (kind: string, v: number | string | undefined) => (v === undefined ? '' : kind === 'rate' ? SCALE[Number(v) - 1] : kind === 'yesno' ? (v ? 'Yes' : 'No') : String(v));
 
@@ -147,7 +212,7 @@ function Sent({ db, total, cohortId, onChange, onClose }: { db: DB; total: numbe
   const remove = async (r: Row) => { if (!confirm(`Delete this survey${r.name ? ` from ${r.name}` : ''} for good? Its ratings leave the averages too.`)) return; await ask('delete', r.id); await onChange(); };
   const csv = () => {
     const parts = partsFor(db.trainers.filter((t) => surveys.some((r) => r.parts.some((p) => p.id === `t${t.id}`))) as Choice[]);
-    downloadCsv('trainee-surveys.csv', surveys.map((r) => ({ Date: r.date, Batch: typed(r.batch), Training: trainingOf(r), Name: typed(r.name || ''),
+    downloadCsv(fileName('trainee-surveys', batchName(db, cohortId), span), surveys.map((r) => ({ Date: r.date, Month: monthOf(r.date.slice(0, 7)), Year: r.date.slice(0, 4), Batch: typed(r.batch), Training: trainingOf(r), Name: typed(r.name || ''),
       ...Object.fromEntries(parts.flatMap((p) => p.questions.map((q) => [`${p.title}: ${q.text}`, typed(wordOf(q.kind, r.answers[keyOf(p, q)]))]))) })));
   };
 
@@ -165,23 +230,26 @@ function Sent({ db, total, cohortId, onChange, onClose }: { db: DB; total: numbe
   return (
     <Modal wide title={title} onClose={onClose} footer={surveys.length > 0 && <button className="btn btn-sm" onClick={csv}><Download size={14} /> CSV</button>}>
       {err && <p className="sv-bad" role="alert" style={{ padding: '12px 20px 0' }}>{err}</p>}
-      {surveys.map((r) => (
-        <article key={r.id} className="sv-sent">
-          <header>
-            <div className="grow"><h3 className="nocap">{r.name || 'No name given'}</h3><div className="small muted">{[r.batch, trainingOf(r), fmtFull(r.date)].filter(Boolean).join(' · ')}</div></div>
-            <button className="icon-btn no-print" onClick={() => remove(r)} disabled={busy} title="Delete this survey" aria-label="Delete this survey"><Trash2 size={17} /></button>
-          </header>
-          <p className="sv-overall">{r.parts.filter((p) => r.answers[`${p.id}.overall`]).map((p) => <span key={p.id}>{p.title} <b className={`badge ${TONES[Number(r.answers[`${p.id}.overall`]) - 1]}`}>{wordOf('rate', r.answers[`${p.id}.overall`])}</b></span>)}</p>
-          <dl>
-            {r.parts.flatMap((p) => p.questions.filter((q) => q.kind !== 'rate' && r.answers[keyOf(p, q)] !== undefined).map((q) => <div key={keyOf(p, q)}><dt>{q.text}</dt><dd>{wordOf(q.kind, r.answers[keyOf(p, q)])}</dd></div>))}
-          </dl>
-          <details>
-            <summary>All Ratings</summary>
-            {r.parts.map((p) => { const qs = ratingsOf(p).filter((q) => r.answers[keyOf(p, q)] !== undefined); return qs.length > 0 && <div key={p.id} className="sv-all"><h4>{p.title}</h4>{qs.map((q) => <p key={q.id}><span>{q.text}</span><b>{wordOf('rate', r.answers[keyOf(p, q)])}</b></p>)}</div>; })}
-          </details>
-        </article>
+      {surveys.map((r, i) => (
+        <Fragment key={r.id}>
+          {monthHead(i)}
+          <article className="sv-sent">
+            <header>
+              <div className="grow"><h3 className="nocap">{r.name || 'No name given'}</h3><div className="small muted">{[r.batch, trainingOf(r), fmtFull(r.date)].filter(Boolean).join(' · ')}</div></div>
+              <button className="icon-btn no-print" onClick={() => remove(r)} disabled={busy} title="Delete this survey" aria-label="Delete this survey"><Trash2 size={17} /></button>
+            </header>
+            <p className="sv-overall">{r.parts.filter((p) => r.answers[`${p.id}.overall`]).map((p) => <span key={p.id}>{p.title} <b className={`badge ${TONES[Number(r.answers[`${p.id}.overall`]) - 1]}`}>{wordOf('rate', r.answers[`${p.id}.overall`])}</b></span>)}</p>
+            <dl>
+              {r.parts.flatMap((p) => p.questions.filter((q) => q.kind !== 'rate' && r.answers[keyOf(p, q)] !== undefined).map((q) => <div key={keyOf(p, q)}><dt>{q.text}</dt><dd>{wordOf(q.kind, r.answers[keyOf(p, q)])}</dd></div>))}
+            </dl>
+            <details>
+              <summary>All Ratings</summary>
+              {r.parts.map((p) => { const qs = ratingsOf(p).filter((q) => r.answers[keyOf(p, q)] !== undefined); return qs.length > 0 && <div key={p.id} className="sv-all"><h4>{p.title}</h4>{qs.map((q) => <p key={q.id}><span>{q.text}</span><b>{wordOf('rate', r.answers[keyOf(p, q)])}</b></p>)}</div>; })}
+            </details>
+          </article>
+        </Fragment>
       ))}
-      {!surveys.length && <Empty>No surveys from this batch yet.</Empty>}
+      {!surveys.length && <Empty>No surveys here.</Empty>}
     </Modal>
   );
 }

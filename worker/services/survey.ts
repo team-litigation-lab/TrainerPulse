@@ -63,12 +63,13 @@ export async function saveSurvey(req: Request, store: Store): Promise<void> {
     ON CONFLICT(sent_id) DO NOTHING`).bind(id, now.toISOString(), todayIn(trainingZone(await store.getSettings())), cohort?.id ?? null, batch, line(b.name, 80) || null, JSON.stringify(ratings), JSON.stringify(comments)).run();
 }
 
-/** For every trainer: how often each rating was given, batch by batch. No name and nothing anyone wrote. */
+/** For every trainer: how often each rating was given, by batch and by the month it was sent in. No name and nothing anyone wrote. */
 export async function surveyResults(store: Store): Promise<{ batches: BatchCounts[] }> {
-  const rows = (await store.db.prepare('SELECT cohort_id, ratings FROM survey_responses').all<Row>()).results, batches = new Map<number | null, BatchCounts>();
+  const rows = (await store.db.prepare('SELECT cohort_id, substr(date, 1, 7) AS month, ratings FROM survey_responses').all<Row>()).results, batches = new Map<string, BatchCounts>();
   for (const r of rows) {
-    if (!batches.has(r.cohort_id)) batches.set(r.cohort_id, { cohort_id: r.cohort_id, answers: 0, counts: {} });
-    const b = batches.get(r.cohort_id)!;
+    const key = `${r.month} ${r.cohort_id}`;
+    if (!batches.has(key)) batches.set(key, { cohort_id: r.cohort_id, month: r.month, answers: 0, counts: {} });
+    const b = batches.get(key)!;
     b.answers++;
     for (const [key, n] of Object.entries<number>(JSON.parse(r.ratings))) {
       const yesno = key === 'f.recommend';
