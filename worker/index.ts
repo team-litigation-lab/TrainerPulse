@@ -22,7 +22,7 @@ import { withHistory } from './services/moves.ts';
 import { followRefreshers, setTrainings } from './services/refreshers.ts';
 import { calendarStatus, checkIcsUrl, syncAllCalendars, syncCalendar } from './services/calendar.ts';
 import { applyAssessments, applyAttendance, applyFeedback, applyTrainees, runSync } from './services/sync.ts';
-import { countNew, deleteSurvey, saveSurvey, saw, surveyAnswers, surveyForm, surveyResults } from './services/survey.ts';
+import { countNew, deleteSurvey, keepFormAnswers, saveSurvey, saw, surveyAnswers, surveyForm, surveyResults } from './services/survey.ts';
 import { changeLeadPin, changeTeamPassword, cookieOf, enter, hex, listDevices, revoke, same, sessionOf, setCookie, sha256, signInTrainers, trainerRegister, trainerSignIn, resetTrainerPassword, changeMyPassword, sessionTrainer, setTrainingRate, verifyLeadPin } from './auth.ts';
 
 const SECRET_KEYS = ['portal_api_token', 'portal_webhook_secret', 'discord_sheet_key', 'sheets_report_key', 'google_sa_key'];
@@ -239,9 +239,10 @@ async function api(req: Request, env: Env, store: Store, path: string, ctx: Exec
   // The survey's results: how often each rating was given, for every trainer; names and what trainees wrote, with the Lead PIN.
   if (path === '/api/survey/results' && m === 'GET') return json(await surveyResults(store, trainer));
   if (path === '/api/survey/seen' && m === 'POST') { await saw(store, trainer, (await body(req)).last); return json({ ok: true }); }
-  if ((path === '/api/survey/answers' || path === '/api/survey/delete') && m === 'POST') {
+  if (['/api/survey/answers', '/api/survey/delete', '/api/survey/google-form'].includes(path) && m === 'POST') {
     const b = await body(req);
     if (!authOff(env)) await verifyLeadPin(req, store, b.pin);
+    if (path === '/api/survey/google-form') return json(await keepFormAnswers(store, b.answers));
     if (path === '/api/survey/delete') await deleteSurvey(store, Number(b.id));
     return json(await surveyAnswers(store));
   }

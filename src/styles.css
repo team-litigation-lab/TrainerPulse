@@ -1169,8 +1169,11 @@ table.table { font-size: 17.5px; }
 .sv-spread i { min-width: 4px; }
 .sv-spread i:first-child { border-radius: 4px 0 0 4px; } .sv-spread i:last-child { border-radius: 0 4px 4px 0; } .sv-spread i:only-child { border-radius: 4px; }
 .sv-results .table-wrap { border-radius: 0 0 15px 15px; }
+.sv-results .table-wrap:has(+ .sv-note) { border-radius: 0; }
 .sv-table th small { margin-left: 5px; font-size: 12.5px; font-weight: 600; letter-spacing: 0; text-transform: none; opacity: .85; }
 .sv-table td { padding-top: 10px; padding-bottom: 10px; }
+.sv-many th small { display: block; margin: 1px 0 0; } /* five columns next to the questions, on a laptop too */
+.sv-many .sv-cell { min-width: 104px; }
 .sv-table thead + tbody td:first-child { min-width: 230px; }
 .sv-pick { width: auto; font-weight: 700; }
 /* By Month, By Year: every row opens its own numbers */
@@ -1182,6 +1185,7 @@ table.table { font-size: 17.5px; }
 .sv-spans td:first-child { position: relative; }
 .sv-open::after { content: ''; position: absolute; inset: 0; } /* the whole cell opens it */
 .sv-table tbody tr.overall td { background: var(--tint-2); border-bottom: 0; font-weight: 800; }
+.sv-note { margin: 0; padding: 11px 20px 13px; border-top: 1px solid var(--line-2); font-size: 15px; color: var(--text-2); }
 .sv-bad { color: var(--bad); font-weight: 700; }
 .sv-sent { padding: 16px 20px; }
 .sv-sent + .sv-sent { border-top: 1px solid var(--edge); }
