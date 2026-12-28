@@ -22,7 +22,7 @@ import { withHistory } from './services/moves.ts';
 import { followRefreshers, setTrainings } from './services/refreshers.ts';
 import { calendarStatus, checkIcsUrl, syncAllCalendars, syncCalendar } from './services/calendar.ts';
 import { applyAssessments, applyAttendance, applyFeedback, applyTrainees, runSync } from './services/sync.ts';
-import { deleteSurvey, saveSurvey, surveyAnswers, surveyForm, surveyResults } from './services/survey.ts';
+import { countNew, deleteSurvey, saveSurvey, saw, surveyAnswers, surveyForm, surveyResults } from './services/survey.ts';
 import { changeLeadPin, changeTeamPassword, cookieOf, enter, hex, listDevices, revoke, same, sessionOf, setCookie, sha256, signInTrainers, trainerRegister, trainerSignIn, resetTrainerPassword, changeMyPassword, sessionTrainer, setTrainingRate, verifyLeadPin } from './auth.ts';
 
 const SECRET_KEYS = ['portal_api_token', 'portal_webhook_secret', 'discord_sheet_key', 'sheets_report_key', 'google_sa_key'];
@@ -46,16 +46,18 @@ function publicSettings(env: Env, s: Record<string, string>) {
   delete out.team_password_hash;
   delete out.lead_pin_hash;
   delete out.course_keys;
+  for (const k of Object.keys(out)) if (k.startsWith('survey_seen_')) delete out[k];
   out.portal_api_mode = getPortalMode(env);
   return out;
 }
-async function bootstrap(env: Env, store: Store) {
+async function bootstrap(env: Env, store: Store, trainer: number | null) {
   // The sync log gains a few hundred lines a day: the page needs only the newest ones.
   const rows = (t: string) => (t === 'portal_sync_logs' ? 'SELECT * FROM (SELECT * FROM portal_sync_logs ORDER BY id DESC LIMIT 500) ORDER BY id' : `SELECT * FROM ${t} ORDER BY id`);
-  const res = await store.db.batch([...TABLES.map((t) => store.db.prepare(rows(t))), store.db.prepare('SELECT key, value FROM system_settings')]);
+  const res = await store.db.batch([...TABLES.map((t) => store.db.prepare(rows(t))), store.db.prepare('SELECT key, value FROM system_settings'), countNew(store, trainer)]);
   const data: Row = {};
   TABLES.forEach((t, i) => (data[t] = res[i].results));
   data.settings = publicSettings(env, Object.fromEntries((res[TABLES.length].results as Row[]).map((r) => [r.key, r.value ?? ''])));
+  data.new_surveys = (res[TABLES.length + 1].results as Row[])[0].n;
   return data;
 }
 const body = async (req: Request): Promise<Row> => {
@@ -158,6 +160,7 @@ async function api(req: Request, env: Env, store: Store, path: string, ctx: Exec
   // Personal workspaces are private: a trainer signed in with their own password sees and edits only their own
   // goals and reminders. A team-password device sees none; local dev (auth off) sees all.
   const viewer: number | null | 'all' = session === 'dev' ? 'all' : await sessionTrainer(store, session);
+  const trainer = viewer === 'all' ? null : viewer;
   // Trainer coaching notes are the Lead's: private unless the Lead shares one with that trainer or with the team.
   const isLead = viewer === 'all' || (viewer !== null && /lead/i.test(String((await store.get('trainers', viewer))?.role || '')));
   // A task someone keeps to their own workspace is theirs alone, as their goals and reminders are.
@@ -165,7 +168,7 @@ async function api(req: Request, env: Env, store: Store, path: string, ctx: Exec
   const seesCoaching = (r: Row) => isLead || r.visibility === 'Team' || (r.visibility === 'Trainer' && viewer !== null && Number(r.trainer_id) === viewer);
   const boot = async () => {
     const now = new Date().toISOString();
-    const d: Row = await bootstrap(env, store);
+    const d: Row = await bootstrap(env, store, trainer);
     if (viewer !== 'all') for (const t of PRIVATE_TABLES) d[t] = (d[t] || []).filter((r: Row) => viewer !== null && Number(r.trainer_id) === viewer);
     d.tasks = (d.tasks || []).filter(seesTask);
     d.trainer_coaching = (d.trainer_coaching || []).filter(seesCoaching);
@@ -220,7 +223,7 @@ async function api(req: Request, env: Env, store: Store, path: string, ctx: Exec
   if (path === '/api/settings' && m === 'PUT') {
     const stmts: D1PreparedStatement[] = [];
     for (const [k, v] of Object.entries(await body(req))) {
-      if (!/^[a-z0-9_]+$/.test(k) || k.endsWith('_masked') || k === 'portal_api_mode' || k === 'schema_version' || k === 'team_password_hash' || k === 'lead_pin_hash' || k.startsWith('training_rate') || k === 'training_break_min' || k.startsWith('profile_sheet') || k.startsWith('req_')) continue;
+      if (!/^[a-z0-9_]+$/.test(k) || k.endsWith('_masked') || k === 'portal_api_mode' || k === 'schema_version' || k === 'team_password_hash' || k === 'lead_pin_hash' || k.startsWith('training_rate') || k === 'training_break_min' || k.startsWith('profile_sheet') || k.startsWith('req_') || k.startsWith('survey_seen_')) continue;
       if (SECRET_KEYS.includes(k) && !v) continue; // blank secret = keep the stored one
       if (k === 'google_sa_key') {
         let sa;
@@ -234,7 +237,8 @@ async function api(req: Request, env: Env, store: Store, path: string, ctx: Exec
   }
 
   // The survey's results: how often each rating was given, for every trainer; names and what trainees wrote, with the Lead PIN.
-  if (path === '/api/survey/results' && m === 'GET') return json(await surveyResults(store));
+  if (path === '/api/survey/results' && m === 'GET') return json(await surveyResults(store, trainer));
+  if (path === '/api/survey/seen' && m === 'POST') { await saw(store, trainer, (await body(req)).last); return json({ ok: true }); }
   if ((path === '/api/survey/answers' || path === '/api/survey/delete') && m === 'POST') {
     const b = await body(req);
     if (!authOff(env)) await verifyLeadPin(req, store, b.pin);
@@ -556,7 +560,7 @@ export default {
       await ensureSchema(store, env.APP_TZ);
       const path = url.pathname.replace(/\/+$/, '');
       const res = await api(req, env, store, path, ctx);
-      if (req.method !== 'GET' && res.ok && !path.startsWith('/api/auth/') && path !== '/api/survey/answers') ctx.waitUntil(changed(store));
+      if (req.method !== 'GET' && res.ok && !path.startsWith('/api/auth/') && !['/api/survey/answers', '/api/survey/seen'].includes(path)) ctx.waitUntil(changed(store));
       return res;
     } catch (e: any) {
       const status = e instanceof HttpError ? e.status : /constraint/i.test(e?.message || '') ? 400 : 500;

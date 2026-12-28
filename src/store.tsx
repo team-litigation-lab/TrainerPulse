@@ -50,6 +50,10 @@ type Store = {
   syncing: boolean;
   syncNow: (filter?: { direction?: string; entity?: string }, retryId?: number) => Promise<void>;
   saveSettings: (patch: Row, toastMsg?: string) => Promise<void>;
+  /** How many surveys have come in since whoever is signed in last had Survey Summary open. */
+  newSurveys: number;
+  /** Survey Summary has shown every survey up to `last`, `fresh` of them for the first time. */
+  sawSurveys: (last: number, fresh: number) => void;
   testConnection: () => Promise<void>;
 };
 
@@ -73,6 +77,7 @@ export function StoreProvider({ children, toasts }: { children: ReactNode; toast
   const [form, setForm] = useState<FormRequest>(null);
   const [traineeId, openTrainee] = useState<number | null>(null);
   const [planId, openPlan] = useState<number | null>(null);
+  const [newSurveys, setNewSurveys] = useState(0);
   const [syncing, setSyncing] = useState(false);
   const seq = useRef(1);
 
@@ -91,9 +96,10 @@ export function StoreProvider({ children, toasts }: { children: ReactNode; toast
   }, []);
   const rev = useRef(''); // which state of the data is on the page
   const take = useCallback((data: DB) => {
-    const { rev: state, ...rest } = data as any;
+    const { rev: state, new_surveys, ...rest } = data as any;
     answered(rest.now);
     rev.current = state;
+    setNewSurveys(new_surveys || 0);
     setDb((old) => keepSame(old, rest));
   }, []);
   const latest = useRef(0);
@@ -192,6 +198,11 @@ export function StoreProvider({ children, toasts }: { children: ReactNode; toast
       openTrainee,
       planId,
       openPlan,
+      newSurveys,
+      sawSurveys: (last, fresh) => {
+        setNewSurveys(0);
+        if (fresh) http('POST', '/api/survey/seen', { last }).catch(() => {}); // not saved: they are counted again the next time the data loads
+      },
       syncing,
       syncNow: async (filter, retryId) => {
         setSyncing(true);
@@ -222,7 +233,7 @@ export function StoreProvider({ children, toasts }: { children: ReactNode; toast
         setSyncing(false);
       },
     };
-  }, [db, filters, me, theme, route, form, traineeId, planId, syncing, toast, refresh, take, signedOut]);
+  }, [db, filters, me, theme, route, form, traineeId, planId, newSurveys, syncing, toast, refresh, take, signedOut]);
 
   if (!store) {
     if (gate === 'signin') return <TeamPassword onDone={refresh} />;

@@ -66,10 +66,11 @@ function Shell() {
   const openFlags = s.db.trainee_flags.filter((f) => f.status !== 'Resolved').length;
   const missing = missingStamps(s.db).length;
   const overtime = useMemo(() => (isLead(s.db) ? pendingOvertime(s.db).length : 0), [s.db]); // waiting for the Lead's approval
+  const newSurveys = page === 'survey' ? 0 : s.newSurveys; // on the page itself they are in sight
 
-  const item = ([path, label, Icon]: readonly [string, string, any], count?: number) => (
+  const item = ([path, label, Icon]: readonly [string, string, any], count?: number, what?: string) => (
     <button key={path} className={`nav-item ${s.route.startsWith(path) || (path === '/schedule' && s.route.startsWith('/roadmap')) ? 'active' : ''}`} onClick={() => s.navigate(path)}>
-      <Icon size={16} /> {label} {count ? <span className="count">{count}</span> : null}
+      <Icon size={16} /> {label} {count ? <span className="count" title={what}>{count}</span> : null}
     </button>
   );
 
@@ -102,7 +103,7 @@ function Shell() {
           </div>}
           </>)}
           <div className="nav-label">Reporting &amp; Setup</div>
-          {NAV2.map((n) => item(n))}
+          {NAV2.map((n) => (n[0] === '/survey' ? item(n, newSurveys, `${newSurveys} new survey${newSurveys === 1 ? '' : 's'}`) : item(n)))}
         </nav>
         <div className="sidebar-foot">
           {s.db.signed_in_as ? (

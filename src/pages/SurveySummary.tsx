@@ -52,7 +52,13 @@ export default function SurveySummary() {
   const [month, setMonth] = useState(''); // until one is chosen, the whole year
   const [details, setDetails] = useState<string | null>(null); // the span its pop-up was opened for
   // The counts come again whenever the dashboard has loaded newer data.
-  useEffect(() => { http<{ batches: BatchCounts[] }>('GET', '/api/survey/results').then((r) => { setBatches(r.batches); setFailed(''); }, (e) => setFailed(e.message)); }, [db]);
+  useEffect(() => {
+    let here = true;
+    http<{ batches: BatchCounts[]; last: number; fresh: number }>('GET', '/api/survey/results').then(
+      (r) => { if (here) { setBatches(r.batches); setFailed(''); s.sawSurveys(r.last, r.fresh); } },
+      (e) => { if (here) setFailed(e.message); });
+    return () => { here = false; };
+  }, [db]);
 
   const count = (list: BatchCounts[]) => list.reduce((n, b) => n + b.answers, 0);
   const total = count(batches || []);
