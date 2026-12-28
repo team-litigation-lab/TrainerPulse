@@ -26,5 +26,8 @@
     "PORTAL_API_MODE": "mock",
     // The team works US hours: trainers' own Google calendars show in this time zone, next to the training hours.
     "APP_TZ": "America/New_York"
-  }
+  },
+  // Every pull request gets a preview. Nothing is listed here on purpose: without the databases and the KV, what is not
+  // merged yet can neither read nor change what is live.
+  "previews": {}
 }
