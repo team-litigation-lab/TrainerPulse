@@ -57,7 +57,10 @@ export async function ensureSchema(store: Store, tz?: string): Promise<void> {
   const n = await db.prepare('SELECT COUNT(*) AS n FROM trainers').first<Row>();
   if (!n?.n) await seed(store, tz);
   else if (from && from < 5) await insertRows(store, YEAR_END_HISTORY); // upgrading: load the Year-End report history once
-  if (from && from < 16 && (await store.getSettings()).history_done === '1') await store.setSetting('history_done', 'again'); // upgrading: read the Discord log once more, for every day's log-outs and returns
+  if (from && from < 21) { // upgrading: look for the time stamps tab again at the next run (an old copy had taken its place), and read the Discord log once more, for the times that copy changed and every day's log-outs and returns
+    await db.prepare("UPDATE system_settings SET value = '' WHERE key = 'discord_search_at'").run();
+    if ((await store.getSettings()).history_done === '1') await store.setSetting('history_done', 'again');
+  }
   if (from && from < 17) await db.prepare('UPDATE tasks SET personal = 1 WHERE assigned_to_id = assigned_by_id AND assigned_to_id IN (SELECT trainer_id FROM trainer_logins)').run(); // upgrading: what someone added for themselves shows only on their own workspace, once they have one to open
   if (from && from < 18) await markRefreshers(store, todayIn(trainingZone(await store.getSettings()))); // upgrading: VAs from an old batch are here for a refresher
   if (from === 18) await checkDays(store); // upgrading: the days it noted from the Portal are looked at once more

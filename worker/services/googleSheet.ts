@@ -121,6 +121,8 @@ function serialToIso(serial: number, tz: string): string {
 
 type Tab = { gid: number; title: string };
 type Grid = { vals: any[][]; disp: any[][] };
+/** A tab with Name / Time In / Time Out columns: how many time stamps it has and the newest day among them. */
+type Stamps = { t: Tab; g: Grid; cols: TsCols; rows: number; latest: string };
 
 /**
  * The tabs of a sheet shared "Anyone with the link": read from the sheet's public HTML view (no key needed).
@@ -273,15 +275,15 @@ async function readSheet(store: Store, search: Search, open?: Opened): Promise<R
   // The time stamps tab lists only today's log-ins, so the log-outs (and a log-in it hasn't listed yet) come from the raw
   // Discord log tab: its last week on every run.
   const again = settings.history_done === 'again'; // set once by an upgrade: read it all one more time
+  let logRead: Row | null = null, logError = '';
   const routine = async (): Promise<void> => {
-    let error = '';
     try {
       const g = await read(tabs.find((t) => t.gid === logGid) || { gid: logGid, title: 'Discord log' });
-      await importTable(store, g.vals, g.disp, tz, sheetTz(settings, g.disp, 0), again ? await firstDay(store) : daysAgo(settings, LOG_DAYS), true);
+      logRead = await importTable(store, g.vals, g.disp, tz, sheetTz(settings, g.disp, 0), again ? await firstDay(store) : daysAgo(settings, LOG_DAYS), true);
       await store.setSetting('discord_log_last', new Date().toISOString());
       if (again) await store.setSetting('history_done', '1');
-    } catch (e: any) { error = String(e?.message || e).slice(0, 300); }
-    if (error !== (settings.discord_log_error || '')) await store.setSetting('discord_log_error', error);
+    } catch (e: any) { logError = String(e?.message || e).slice(0, 300); }
+    if (logError !== (settings.discord_log_error || '')) await store.setSetting('discord_log_error', logError);
   };
   // History back to each batch's first day: the log tab is read once in full (from the earliest batch start) and its
   // days are merged in. "Load History Again" repeats it.
@@ -300,55 +302,64 @@ async function readSheet(store: Store, search: Search, open?: Opened): Promise<R
     return note;
   };
 
-  // The time stamps tab: the remembered one first, then every other tab except the raw log.
   const known = Number(settings.timesheet_gid);
   // A time stamps tab saved from its link is tried even when the tab list could not be read.
   if (known && !tabs.some((t) => t.gid === known)) tabs = [{ gid: known, title: settings.timesheet_tab || 'Time stamps' }, ...tabs];
   const manual = settings.timesheet_manual === '1' && !!known; // a tab pasted in the Connect window is the only one read
-  const order = manual ? tabs.filter((t) => t.gid === known) : tabs.filter((t) => t.gid !== logGid);
-  // Otherwise every tab with Name / Time In / Time Out headers is a candidate; the one with the most rows wins
-  // (a small legend or look-up tab can have the same headers).
-  let best: { t: Tab; g: Grid; cols: TsCols; rows: number; latest: string } | null = null;
+  const tab = known && (manual || settings.timesheet_tab) ? tabs.find((t) => t.gid === known) : undefined;
+  const since = inUseSince(settings), today = daysAgo(settings, 0), tomorrow = daysAgo(settings, -1); // a sheet in Manila time can be a day ahead
+  const recent = (day: string) => day >= since && day <= tomorrow;
   const seen: string[] = [];
   const looked: string[] = [];
-  // Once the time stamps tab is known, read only it. With nothing on it for three training days, the team may have gone on
-  // in another tab, so every tab is looked at. Until the next look, the known tab and the log go on as they are.
-  const remembered = !manual && known && settings.timesheet_tab ? tabs.find((t) => t.gid === known) : undefined;
-  if (remembered) {
-    const notNow = search === 'never' || (search === 'seldom' && Date.now() - Date.parse(settings.discord_search_at || '') < SEARCH_EVERY);
-    try {
-      const g = await read(remembered);
-      const cols = timesheetColumns(g.disp);
-      const latest = cols && timesheetRows(g.disp, cols, remembered.title).latest;
-      if (cols && (notNow || latest! >= inUseSince(settings))) return { ...(await importTimesheet(store, g.disp, cols, remembered.title, sheetTz(settings, g.disp, cols.head))), candidates: [`${remembered.title} (${latest ? `newest ${latest}` : 'empty'})`], looked: [], history: await history() };
-    } catch (e) { if (search === 'never') throw e; /* it can't be read: look at every tab */ }
-    if (search === 'never') throw new Error(`The "${remembered.title}" tab has no Name / Time In / Time Out columns.`);
-  }
-  if (search === 'never') throw new Error('The time stamps tab is not known yet; click Read Now in Portal Sync & Settings once.');
-  if (!manual) await store.setSetting('discord_search_at', new Date().toISOString()); // before it starts: a look that is cut short must not start again at the next run
-  for (const t of order.slice(0, 25)) {
+  const look = async (t: Tab): Promise<Stamps | null> => {
     let g: Grid;
-    try { g = await read(t); } catch (e: any) { looked.push(`${t.title}: could not be read: ${e?.message || e}`); continue; }
+    try { g = await read(t); } catch (e: any) { looked.push(`${t.title}: could not be read: ${e?.message || e}`); return null; }
     looked.push(`${t.title}: ${headerPreview(g.disp) || '(empty)'}`);
     const cols = timesheetColumns(g.disp);
-    if (!cols) continue;
-    const sum = timesheetRows(g.disp, cols, t.title);
-    const rows = sum.rows.length;
-    seen.push(`${t.title} (${rows} stamps${sum.latest ? `, newest ${sum.latest}` : ''})`);
-    if (!rows) continue;
-    // The tab with the newest time stamps wins (old copies and look-up tabs lose), then the one with more.
-    if (!best || sum.latest > best.latest || (sum.latest === best.latest && rows > best.rows)) best = { t, g, cols, rows, latest: sum.latest };
+    if (!cols) return null;
+    const { rows, latest } = timesheetRows(g.disp, cols, t.title);
+    seen.push(`${t.title} (${rows.length} stamps${latest ? `, newest ${latest}` : ''})`);
+    return { t, g, cols, rows: rows.length, latest };
+  };
+  // Saves the tab's time stamps, then the log's. The log has every log-in and log-out, so a run without the tab misses nothing.
+  // The tab's times replace saved ones, so once the history is in only recent days count: a list of an old day changes nothing.
+  const save = async (x: Stamps | null): Promise<Row> => {
+    const r = x && await importTimesheet(store, settings, x, settings.history_done ? since : '', today);
+    const note = await history();
+    if (!x && logError) throw new Error(logError.startsWith(NOT_SHARED) ? logError : `Neither the "${tab?.title}" tab nor the Discord log could be read: ${logError}`);
+    return { ...(r && (r.rows || !logRead) ? r : logRead || { saved: 0, rows: 0 }), candidates: seen, looked: looked.length > 1 || !x?.rows ? looked : [], history: note };
+  };
+
+  // Once the time stamps tab is known, read only it. It is in use when it has had anything in the last three training days,
+  // now or at an earlier reading: it can be empty for a moment (its date is changed every morning), or not open for once.
+  // Only when nobody uses it anymore is every tab looked at, because the team may have gone on in another one.
+  const now = tab ? await look(tab) : null;
+  if (tab && now && tab.title !== settings.timesheet_tab) await store.setSetting('timesheet_tab', tab.title);
+  if (manual) {
+    if (now) return save(now);
+    throw new Error(`The saved time stamps tab has no Name / Time In / Time Out columns or could not be opened. Tabs found: ${looked.join(' • ').slice(0, 1500)}`);
+  }
+  if (tab) {
+    const latest = now && recent(now.latest) ? now.latest : settings.timesheet_latest || '';
+    if (latest !== (settings.timesheet_latest || '')) await store.setSetting('timesheet_latest', latest);
+    if (recent(latest) || search === 'never' || (search === 'seldom' && Date.now() - Date.parse(settings.discord_search_at || '') < SEARCH_EVERY)) return save(now);
+  }
+  if (search === 'never') throw new Error('The time stamps tab is not known yet; click Read Now in Portal Sync & Settings once.');
+  await store.setSetting('discord_search_at', new Date().toISOString()); // before it starts: a look that is cut short must not start again at the next run
+  // Every tab with Name / Time In / Time Out headers and time stamps can be the one, except a plan for days ahead. The newest
+  // wins, then the one with more. A known tab gives way only to one that is in use: an old copy never takes its place.
+  let best: Stamps | null = null;
+  for (const t of tabs.filter((x) => x !== tab && x.gid !== logGid).slice(0, 25)) {
+    const x = await look(t);
+    if (!x?.rows || x.latest > tomorrow || (tab && !recent(x.latest))) continue;
+    if (!best || x.latest > best.latest || (x.latest === best.latest && x.rows > best.rows)) best = x;
   }
   if (best) {
-    if (best.t.gid !== known || settings.timesheet_tab !== best.t.title) {
-      await store.setSetting('timesheet_gid', String(best.t.gid));
-      await store.setSetting('timesheet_tab', best.t.title);
-    }
-    return { ...(await importTimesheet(store, best.g.disp, best.cols, best.t.title, sheetTz(settings, best.g.disp, best.cols.head))), candidates: seen, looked, history: await history() };
+    for (const [k, v] of [['timesheet_gid', String(best.t.gid)], ['timesheet_tab', best.t.title], ['timesheet_latest', best.latest]]) await store.setSetting(k, v);
+    return save(best);
   }
+  if (tab) return save(now);
   const found = looked.length ? ` Tabs found: ${looked.join(' • ').slice(0, 1500)}` : ' The list of tabs could not be read.';
-  if (manual) throw new Error(`The saved time stamps tab has no Name / Time In / Time Out columns or could not be opened.${found}`);
-  if (settings.timesheet_tab) await store.setSetting('timesheet_tab', '');
   const log = tabs.find((t) => t.gid === logGid) || { gid: logGid, title: '' };
   let g: Grid;
   try { g = await read(log); } catch (e: any) {
@@ -438,11 +449,13 @@ export function timesheetRows(disp: any[][], c: TsCols, title: string): { rows: 
   return { rows, latest };
 }
 
-async function importTimesheet(store: Store, disp: any[][], c: TsCols, title: string, zone: string): Promise<Row> {
-  const rows = timesheetRows(disp, c, title).rows.map((r) => ({ ...r, timestamp: zoned(r.timestamp, zone) }));
-  const out = await importDiscordRows(store, rows, { via: `"${title}" tab`, replaceTimes: true });
+async function importTimesheet(store: Store, settings: Record<string, string>, x: Stamps, from: string, to: string): Promise<Row> {
+  const zone = sheetTz(settings, x.g.disp, x.cols.head);
+  const rows = timesheetRows(x.g.disp, x.cols, x.t.title).rows.map((r) => ({ ...r, timestamp: zoned(r.timestamp, zone) }))
+    .filter((r) => { const day = parseStamp(r.timestamp, settings.attendance_tz || 'America/New_York')?.date; return !day || (day >= from && day <= to); });
+  const out = await importDiscordRows(store, rows, { via: `"${x.t.title}" tab`, replaceTimes: true });
   await store.setSetting('discord_last_sync', new Date().toISOString());
-  return { ...out, rows: rows.length, tab: title, sheet_tz: zone };
+  return { ...out, rows: rows.length, tab: x.t.title, sheet_tz: zone };
 }
 
 async function importTable(store: Store, vals: any[][], disp: any[][], tz: string, zone: string, since = '', routine = false): Promise<Row> {
