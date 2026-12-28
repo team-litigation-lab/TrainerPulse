@@ -160,6 +160,7 @@ async function api(req: Request, env: Env, store: Store, path: string, ctx: Exec
   // Personal workspaces are private: a trainer signed in with their own password sees and edits only their own
   // goals and reminders. A team-password device sees none; local dev (auth off) sees all.
   const viewer: number | null | 'all' = session === 'dev' ? 'all' : await sessionTrainer(store, session);
+  const trainer = viewer === 'all' ? null : viewer;
   // Trainer coaching notes are the Lead's: private unless the Lead shares one with that trainer or with the team.
   const isLead = viewer === 'all' || (viewer !== null && /lead/i.test(String((await store.get('trainers', viewer))?.role || '')));
   // A task someone keeps to their own workspace is theirs alone, as their goals and reminders are.
@@ -167,7 +168,7 @@ async function api(req: Request, env: Env, store: Store, path: string, ctx: Exec
   const seesCoaching = (r: Row) => isLead || r.visibility === 'Team' || (r.visibility === 'Trainer' && viewer !== null && Number(r.trainer_id) === viewer);
   const boot = async () => {
     const now = new Date().toISOString();
-    const d: Row = await bootstrap(env, store, viewer === 'all' ? null : viewer);
+    const d: Row = await bootstrap(env, store, trainer);
     if (viewer !== 'all') for (const t of PRIVATE_TABLES) d[t] = (d[t] || []).filter((r: Row) => viewer !== null && Number(r.trainer_id) === viewer);
     d.tasks = (d.tasks || []).filter(seesTask);
     d.trainer_coaching = (d.trainer_coaching || []).filter(seesCoaching);
@@ -236,8 +237,8 @@ async function api(req: Request, env: Env, store: Store, path: string, ctx: Exec
   }
 
   // The survey's results: how often each rating was given, for every trainer; names and what trainees wrote, with the Lead PIN.
-  if (path === '/api/survey/results' && m === 'GET') return json(await surveyResults(store));
-  if (path === '/api/survey/seen' && m === 'POST') { await saw(store, viewer === 'all' ? null : viewer, (await body(req)).last); return json({ ok: true }); }
+  if (path === '/api/survey/results' && m === 'GET') return json(await surveyResults(store, trainer));
+  if (path === '/api/survey/seen' && m === 'POST') { await saw(store, trainer, (await body(req)).last); return json({ ok: true }); }
   if ((path === '/api/survey/answers' || path === '/api/survey/delete') && m === 'POST') {
     const b = await body(req);
     if (!authOff(env)) await verifyLeadPin(req, store, b.pin);

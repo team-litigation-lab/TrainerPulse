@@ -65,10 +65,11 @@ export async function saveSurvey(req: Request, store: Store): Promise<void> {
 
 /**
  * For every trainer: how often each rating was given, by batch and by the month it was sent in. No name and nothing anyone
- * wrote. `last` is the newest survey in them.
+ * wrote. `last` is the newest survey in them, `fresh` how many this trainer has not seen before.
  */
-export async function surveyResults(store: Store): Promise<{ batches: BatchCounts[]; last: number }> {
-  const rows = (await store.db.prepare('SELECT id, cohort_id, substr(date, 1, 7) AS month, ratings FROM survey_responses ORDER BY id').all<Row>()).results, batches = new Map<string, BatchCounts>();
+export async function surveyResults(store: Store, trainer: number | null): Promise<{ batches: BatchCounts[]; last: number; fresh: number }> {
+  const [all, fresh] = await store.db.batch<Row>([store.db.prepare('SELECT id, cohort_id, substr(date, 1, 7) AS month, ratings FROM survey_responses ORDER BY id'), countNew(store, trainer)]);
+  const rows = all.results, batches = new Map<string, BatchCounts>();
   for (const r of rows) {
     const key = `${r.month} ${r.cohort_id}`;
     if (!batches.has(key)) batches.set(key, { cohort_id: r.cohort_id, month: r.month, answers: 0, counts: {} });
@@ -79,7 +80,7 @@ export async function surveyResults(store: Store): Promise<{ batches: BatchCount
       (b.counts[key] ||= (yesno ? [0, 0] : SCALE.map(() => 0)))[yesno ? n : n - 1]++;
     }
   }
-  return { batches: [...batches.values()], last: rows[rows.length - 1]?.id ?? 0 };
+  return { batches: [...batches.values()], last: rows[rows.length - 1]?.id ?? 0, fresh: fresh.results[0].n };
 }
 
 // The menu counts the new ones: for each trainer, those that came in since they last had Survey Summary open. The devices

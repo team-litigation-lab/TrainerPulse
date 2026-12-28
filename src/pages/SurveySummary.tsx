@@ -54,8 +54,8 @@ export default function SurveySummary() {
   // The counts come again whenever the dashboard has loaded newer data.
   useEffect(() => {
     let here = true;
-    http<{ batches: BatchCounts[]; last: number }>('GET', '/api/survey/results').then(
-      (r) => { if (here) { setBatches(r.batches); setFailed(''); s.sawSurveys(r.last); } },
+    http<{ batches: BatchCounts[]; last: number; fresh: number }>('GET', '/api/survey/results').then(
+      (r) => { if (here) { setBatches(r.batches); setFailed(''); s.sawSurveys(r.last, r.fresh); } },
       (e) => { if (here) setFailed(e.message); });
     return () => { here = false; };
   }, [db]);

@@ -52,8 +52,8 @@ type Store = {
   saveSettings: (patch: Row, toastMsg?: string) => Promise<void>;
   /** How many surveys have come in since whoever is signed in last had Survey Summary open. */
   newSurveys: number;
-  /** Survey Summary has shown every survey up to this one. */
-  sawSurveys: (last: number) => void;
+  /** Survey Summary has shown every survey up to `last`, `fresh` of them for the first time. */
+  sawSurveys: (last: number, fresh: number) => void;
   testConnection: () => Promise<void>;
 };
 
@@ -199,10 +199,9 @@ export function StoreProvider({ children, toasts }: { children: ReactNode; toast
       planId,
       openPlan,
       newSurveys,
-      sawSurveys: (last) => {
-        if (!newSurveys) return;
+      sawSurveys: (last, fresh) => {
         setNewSurveys(0);
-        http('POST', '/api/survey/seen', { last }).catch(() => {}); // not saved: they are counted again the next time the data loads
+        if (fresh) http('POST', '/api/survey/seen', { last }).catch(() => {}); // not saved: they are counted again the next time the data loads
       },
       syncing,
       syncNow: async (filter, retryId) => {
