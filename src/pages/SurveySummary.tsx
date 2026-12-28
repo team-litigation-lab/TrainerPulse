@@ -76,10 +76,10 @@ export default function SurveySummary() {
           <div className="sv-results">
             <div className="kpi-strip">
               <Kpi label="Surveys Received" value={answers} hint={filters.cohortId === 'all' ? `from ${batches.length} batch${batches.length === 1 ? '' : 'es'}` : 'from this batch'} />
-              <Kpi label="Trainers" value={shown(averageOf(...rated.map((t) => counts[`t${t.id}.overall`])))} hint="Overall rating out of 4" />
-              <Kpi label="Training Materials" value={shown(averageOf(counts['m.overall']))} hint="Overall rating out of 4" />
-              <Kpi label="LSH Nexus Platform" value={shown(averageOf(counts['n.overall']))} hint="Overall rating out of 4" />
-              <Kpi label="Would Recommend It" value={yes + no ? `${Math.round((yes / (yes + no)) * 100)}%` : '—'} hint={`${yes} of ${yes + no} said Yes`} />
+              <Kpi label="Trainers" value={shown(averageOf(...rated.map((t) => counts[`t${t.id}.overall`])))} hint="Overall, out of 4" />
+              <Kpi label="Training Materials" value={shown(averageOf(counts['m.overall']))} hint="Overall, out of 4" />
+              <Kpi label="LSH Nexus" value={shown(averageOf(counts['n.overall']))} hint="Overall, out of 4" />
+              <Kpi label="Recommend It" value={yes + no ? `${Math.round((yes / (yes + no)) * 100)}%` : '—'} hint={`${yes} of ${yes + no} said Yes`} />
             </div>
             <div className="legend sv-legend">{SCALE.map((r, i) => <span key={r}><i className={`rate-${i + 1}`} />{r} = {i + 1}</span>)}<button className="btn btn-sm no-print" onClick={csv}><Download size={14} /> CSV</button></div>
             <Card title="Trainers" icon={<Users size={18} />} flush>

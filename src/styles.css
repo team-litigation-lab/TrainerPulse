@@ -1158,6 +1158,8 @@ table.table { font-size: 17.5px; }
 
 /* ---- Survey Summary (SurveySummary.tsx): an average in the color of its rating, and beside it how often each rating was given ---- */
 .sv-results { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
+/* Label, number and hint each line up across the cards of a row, also when one of them takes two lines. */
+.sv-results .kpi { display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: 0; align-content: start; }
 .rate-1 { background: var(--rate-1); } .rate-2 { background: var(--rate-2); } .rate-3 { background: var(--rate-3); } .rate-4 { background: var(--rate-4); }
 .sv-legend { align-items: center; }
 .sv-legend .btn { margin-left: auto; }
