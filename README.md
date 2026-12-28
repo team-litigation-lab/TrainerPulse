@@ -36,6 +36,7 @@ Open http://localhost:5173 (the Worker runs on 8787 with a local D1 database in 
 | **Dept. Operations** | The team's task board (Kanban with drag-and-drop, or table): what the Lead gives out, to one trainer or to all of them at once (one task each), and what a trainer adds here. Trainers' own workspace tasks aren't on it. |
 | **Training Schedule** | The Trainer Calendar (Day / Week / Month): every batch's training days fill themselves in, with the day of the training, its hours and who logged in; click one for its log-ins. Trainers' own blocks beside them: click to add, drag to move. Also the Training Roadmap |
 | **Personal Workspaces** | Per-trainer dashboard: urgent tasks from the manager, today's agenda and the tasks and events coming up, daily goals, pending tasks & plan check-ins, reminders. A task somebody adds for themselves shows only on their own workspace: nobody else gets it, the Lead included, until its **Show only on my workspace** box is unticked. A task from the Lead shows on the workspace of whoever it is for. `+ Add Trainer` creates a new workspace and adds the trainer everywhere |
+| **Survey Summary** | What trainees answered in the training survey, as averages: by question, by trainer, for every batch or one. Trainees fill it in on LSH Nexus or from its link. Who sent it and what they wrote open in a pop-up, with the Lead PIN |
 | **YTD Analytics & Reports** | KPI strip, four charts, four exportable report tables (CSV), cost entries, feedback logs, printable EOY report |
 | **Common Links** | Curriculum, SOPs & rubrics, management updates with per-trainer "Mark as Read" tracking |
 | **Portal Sync & Settings** | Connection settings, sync rule toggles, audit log with retry |
@@ -92,6 +93,15 @@ A late day is only *Late* until a trainer says whether there was notice, with th
 
 A page says so only when a crawler finds something broken in it (*A Check Found A Problem*, with *Check Again*); what is only worth knowing stays in those lists. One run of the 15-minute job may make 50 requests and ask the database 50 times on the free plan, so what several parts need is read once (`Store.people()`), and look-ups that grow with the number of trainees take turns. The code is in [`attendanceCrawlers.ts`](worker/services/attendanceCrawlers.ts), [`trainingCrawlers.ts`](worker/services/trainingCrawlers.ts) and [`profileCrawlers.ts`](worker/services/profileCrawlers.ts).
 
+## Trainee survey
+
+`/survey` is a page of its own ([`survey.html`](survey.html), [`src/survey/`](src/survey)) that opens without signing in. Trainees say which batch they are in and who trained them, rate each of those trainers on a page of their own, then the training materials, LSH Nexus and the training as a whole. What they have filled in stays in their browser until it is sent.
+
+- **On LSH Nexus** the same page shows inside Nexus's own (`survey.html` in the Training-Portal repository, *Training Survey* in the trainees' menu), with the trainee's batch filled in (`/survey#batch=B010127`). The two pages talk by `postMessage`: `{ trainingSurvey: { height } }` and `{ trainingSurvey: { show } }`, the place to scroll to. There is one survey, so what changes here changes there.
+- **The questions** are in [`src/lib/survey.ts`](src/lib/survey.ts), which the page, the server and the results all read. Change the words of a question there at any time; one that asks something else needs an id of its own, or its answers are counted with the old ones.
+- **Who reads what:** the dashboard shows only the summary, *Survey Summary*: `GET /api/survey/results` gives every trainer how often each rating was given, by batch. Names and written answers leave the server only with the Lead PIN (`POST /api/survey/answers`); they are in no other answer of the API.
+- **Limits**, as anyone with the link can send one: 20 surveys an hour from one address (kept in memory, never with a survey), 120 an hour and 400 a day in all. A survey that is sent twice counts once.
+
 ## Portal integration
 
 All portal traffic goes through one abstraction: [`worker/services/portalApi.ts`](worker/services/portalApi.ts).
@@ -123,6 +133,7 @@ worker/
   discord.ts            Discord sheet import (trainees only)
   services/portalApi.ts Portal adapter interface, mock + live adapters
   services/sync.ts      Two-way sync jobs and audit logging
+  services/survey.ts    The trainees' survey: checks and keeps the answers, counts the ratings
 src/
   store.tsx             Single client store — every widget reads the same state
   lib/fresh.ts          Keeps an open page current: asks for changes, loads them, moves on to a new version
@@ -130,6 +141,7 @@ src/
   components/forms.tsx  Schema-driven create/edit forms with validation
   theme.css             Every color, light and dark; styles.css uses the names. Dark is for the screen only: prints and saved charts are light
   pages/                One file per module
+  survey/               The survey page that trainees open (/survey), built from survey.html
 public/discord-attendance-sync.gs  Google Apps Script for the Discord sheet
 wrangler.jsonc          Worker, assets and D1 binding
 ```

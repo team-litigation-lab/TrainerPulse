@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  BarChart3, CalendarCheck, CalendarRange, CalendarDays, CheckCircle2, ChevronDown, ClipboardList, Flag, Home as HomeIcon, Link2, Menu, MessageSquareText, Moon, Plus, RefreshCw, Search, Settings2, Sun, TriangleAlert, UserPlus, Users, FileText, Lock } from 'lucide-react';
+  BarChart3, CalendarCheck, CalendarRange, CalendarDays, CheckCircle2, ChevronDown, ClipboardCheck, ClipboardList, Flag, Home as HomeIcon, Link2, Menu, MessageSquareText, Moon, Plus, RefreshCw, Search, Settings2, Sun, TriangleAlert, UserPlus, Users, FileText, Lock } from 'lucide-react';
 import { StoreProvider, useStore, type Toast } from './store';
 import { FormHost } from './components/forms';
 import { isLead, OvertimePrompt } from './components/Overtime';
@@ -20,6 +20,7 @@ import Workspace from './pages/Workspace';
 import Analytics from './pages/Analytics';
 import Links from './pages/Links';
 import Portal from './pages/Portal';
+import SurveySummary from './pages/SurveySummary';
 import YearEnd from './pages/YearEnd';
 
 const NAV = [
@@ -30,6 +31,7 @@ const NAV = [
   ['/operations', 'Dept. Tasks', ClipboardList],
 ] as const;
 const NAV2 = [
+  ['/survey', 'Survey Summary', ClipboardCheck],
   ['/analytics', 'YTD Analytics & Reports', BarChart3],
   ['/year-end', 'Year-End Report', FileText],
   ['/links', 'Common Links', Link2],
@@ -136,6 +138,7 @@ function Shell() {
           {page === 'operations' && (s.route === '/operations/schedule' ? <TrainingSchedule view="Trainer Calendar" /> : <Operations />)}
           {(page === 'schedule' || page === 'roadmap') && <TrainingSchedule key="ts" view={page === 'roadmap' ? 'Roadmap' : 'Trainer Calendar'} />}
           {page === 'workspace' && <Workspace trainerId={Number(s.route.split('/')[2])} />}
+          {page === 'survey' && <SurveySummary />}
           {page === 'analytics' && <Analytics />}
           {page === 'year-end' && <YearEnd />}
           {page === 'links' && <Links />}
