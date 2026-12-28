@@ -1172,10 +1172,22 @@ table.table { font-size: 17.5px; }
 .sv-table th small { margin-left: 5px; font-size: 12.5px; font-weight: 600; letter-spacing: 0; text-transform: none; opacity: .85; }
 .sv-table td { padding-top: 10px; padding-bottom: 10px; }
 .sv-table thead + tbody td:first-child { min-width: 230px; }
+.sv-pick { width: auto; font-weight: 700; }
+/* By Month, By Year: every row opens its own numbers */
+.sv-table.sv-spans thead + tbody td:first-child { min-width: 0; }
+.sv-spans th { white-space: normal; vertical-align: bottom; }
+.sv-spans td { white-space: nowrap; font-weight: 700; font-variant-numeric: tabular-nums; }
+.sv-open { padding: 0; border: 0; background: none; font: inherit; font-weight: 700; color: var(--accent-text); cursor: pointer; }
+.sv-open:hover { text-decoration: underline; }
+.sv-spans td:first-child { position: relative; }
+.sv-open::after { content: ''; position: absolute; inset: 0; } /* the whole cell opens it */
 .sv-table tbody tr.overall td { background: var(--tint-2); border-bottom: 0; font-weight: 800; }
 .sv-bad { color: var(--bad); font-weight: 700; }
 .sv-sent { padding: 16px 20px; }
 .sv-sent + .sv-sent { border-top: 1px solid var(--edge); }
+.sv-month { display: flex; align-items: baseline; gap: 10px; padding: 9px 20px; background: var(--tint-2); border-block: 1px solid var(--edge); font-size: 17px; font-weight: 800; }
+.modal-head + .sv-month { border-top: 0; }
+.sv-month small { font-size: 15px; font-weight: 600; color: var(--text-2); text-transform: none; }
 .sv-sent header { display: flex; align-items: flex-start; gap: 10px; }
 .sv-overall { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 8px; font-size: 15.5px; color: var(--text-2); }
 .sv-sent dl { margin: 10px 0; }
@@ -1188,11 +1200,14 @@ table.table { font-size: 17.5px; }
 .sv-all p { display: flex; justify-content: space-between; gap: 16px; padding: 4px 0; border-top: 1px solid var(--line-2); font-size: 16px; }
 @media (max-width: 860px) { /* on a phone the questions stay in sight while the trainers scroll by */
   .sv-results .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .table.sv-table { border-collapse: separate; border-spacing: 0; } /* the cells that stay in place keep their lines */
   .sv-table th, .sv-table td { padding-left: 10px; padding-right: 10px; }
   .sv-table td:first-child { font-size: 16px; }
-  .sv-table thead + tbody td:first-child { position: sticky; left: 0; z-index: 1; min-width: 158px; }
+  .sv-table thead th:first-child, .sv-table thead + tbody td:first-child { position: sticky; left: 0; z-index: 1; }
+  .sv-table thead + tbody td:first-child { min-width: 158px; }
   .sv-table tbody tr:nth-child(odd):not(.overall) td:first-child { background: var(--surface); }
   .sv-cell { min-width: 98px; gap: 7px; }
   .sv-sent { padding: 14px; }
+  .sv-month { padding-inline: 14px; }
   .sv-sent dl > div { grid-template-columns: minmax(0, 1fr); }
 }
