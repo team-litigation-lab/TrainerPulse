@@ -76,6 +76,8 @@ const named = (t: Choice): Part => ({
 });
 /** Everything someone is asked: a page for each of their trainers, then the rest. */
 export const partsFor = (trainers: Choice[]): Part[] => [...trainers.map(named), MATERIALS, NEXUS, FEEDBACK];
+/** Before this survey there was a Google Form, on which trainees could rate the training team without naming anyone. */
+export const WHOLE_TEAM: Choice = { id: 0, name: 'Whole Team' };
 
 export const keyOf = (part: Part, q: Question) => `${part.id}.${q.id}`;
 /** The questions of a part that these answers lead to. */
@@ -91,8 +93,15 @@ export const missingIn = (part: Part, answers: Answers) => askedIn(part, answers
 
 /** How often each answer was given, by question: [Poor, Average, Good, Excellent], or [No, Yes]. */
 export type Counts = Record<string, number[]>;
-/** What one batch sent in one month, such as 2026-12. */
-export type BatchCounts = { cohort_id: number | null; month: string; answers: number; counts: Counts };
+/** What one batch sent in one month, such as 2026-12; `form` of the answers are from the Google Form. */
+export type BatchCounts = { cohort_id: number | null; batch: string; month: string; answers: number; form: number; counts: Counts };
+/** The code of a batch in what someone typed: b071125 is B071125. Anything else is '', as it could be a name. */
+export function batchCode(typed: string): string {
+  const day = /^B?(\d{6})$/i.exec(typed.trim())?.[1];
+  return day ? `B${day}` : '';
+}
+/** What tells batches apart: the number TrainerPulse has for one, or its code when it is from before TrainerPulse. */
+export const batchOf = (b: { cohort_id: number | null; batch: string }) => (b.cohort_id ? String(b.cohort_id) : batchCode(b.batch));
 /** Several of them counted as one. */
 export function together(batches: BatchCounts[]): { answers: number; counts: Counts } {
   const counts: Counts = {};

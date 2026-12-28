@@ -3,7 +3,7 @@
  * read none. The trainers read how often each rating was given; names and what trainees wrote open with the Lead PIN.
  */
 import { HttpError, todayIn, trainingZone, type Row, type Store } from '../db.ts';
-import { answerTo, askedIn, keyOf, partsFor, SCALE, type Answers, type BatchCounts, type Choice } from '../../src/lib/survey.ts';
+import { answerTo, askedIn, batchCode, batchOf, keyOf, partsFor, SCALE, WHOLE_TEAM, type Answers, type BatchCounts, type Choice } from '../../src/lib/survey.ts';
 
 const MAX_SIZE = 150_000; // bytes: every question answered in full, for eight trainers
 /** Far more than the trainees send, and little enough that a flood fills neither the free database nor the results. */
@@ -64,23 +64,53 @@ export async function saveSurvey(req: Request, store: Store): Promise<void> {
 }
 
 /**
+ * The answers trainees gave on the Google Form, before this survey: a list of { date, batch, ratings }, without names and
+ * without anything they wrote. Whoever sends the list again replaces all of them; an empty one takes them out. Their ids
+ * are below zero, which keeps them out of the count of new surveys and out of the names and comments.
+ */
+export async function keepFormAnswers(store: Store, list: unknown): Promise<{ answers: number }> {
+  const trainers = (await store.db.prepare('SELECT id, name FROM trainers').all<Choice>()).results;
+  const asked = new Map(partsFor([WHOLE_TEAM, ...trainers]).flatMap((part) => part.questions.filter((q) => q.kind !== 'write').map((q) => [keyOf(part, q), q] as const)));
+  if (!Array.isArray(list) || list.length > 1000) throw new HttpError(400, 'Send the answers as a list, 1,000 at most.');
+  const rows = list.map((a: Row | null, i) => {
+    const ratings = Object.entries(a?.ratings || {});
+    if (!/^20\d\d-[01]\d-[0-3]\d$/.test(a?.date) || !ratings.length || ratings.some(([key, n]) => !asked.has(key) || answerTo(asked.get(key)!, n) === undefined)) throw new HttpError(400, `Answer ${i + 1} has no date, or a rating that is not in the survey.`);
+    return { id: -1 - i, date: a!.date, batch: batchCode(String(a!.batch || '')), ratings: JSON.stringify(a!.ratings) };
+  });
+  await store.db.batch([
+    store.db.prepare('DELETE FROM survey_responses WHERE id < 0'),
+    store.db.prepare(`INSERT INTO survey_responses (id, sent_id, submitted_at, date, batch, ratings, comments)
+      SELECT value ->> 'id', 'form:' || (value ->> 'id'), value ->> 'date', value ->> 'date', value ->> 'batch', value ->> 'ratings', '{}' FROM json_each(?)`).bind(JSON.stringify(rows)),
+  ]);
+  return { answers: rows.length };
+}
+
+// Every survey with its batch: the one that was chosen, or the one with the name that was typed, also when it was added later.
+const SURVEYS = `survey_responses s LEFT JOIN cohorts c ON c.id = COALESCE(s.cohort_id, (SELECT id FROM cohorts WHERE name = s.batch COLLATE NOCASE))`;
+
+/**
  * For every trainer: how often each rating was given, by batch and by the month it was sent in. No name and nothing anyone
- * wrote. `last` is the newest survey in them, `fresh` how many this trainer has not seen before.
+ * wrote: a batch that TrainerPulse does not have is only named when it is a batch's code. `last` is the newest survey in
+ * them, `fresh` how many this trainer has not seen before.
  */
 export async function surveyResults(store: Store, trainer: number | null): Promise<{ batches: BatchCounts[]; last: number; fresh: number }> {
-  const [all, fresh] = await store.db.batch<Row>([store.db.prepare('SELECT id, cohort_id, substr(date, 1, 7) AS month, ratings FROM survey_responses ORDER BY id'), countNew(store, trainer)]);
+  const [all, fresh] = await store.db.batch<Row>([
+    store.db.prepare(`SELECT s.id, c.id AS cohort_id, COALESCE(c.name, s.batch) AS batch, substr(s.date, 1, 7) AS month, s.ratings FROM ${SURVEYS} ORDER BY s.id`),
+    countNew(store, trainer),
+  ]);
   const rows = all.results, batches = new Map<string, BatchCounts>();
   for (const r of rows) {
-    const key = `${r.month} ${r.cohort_id}`;
-    if (!batches.has(key)) batches.set(key, { cohort_id: r.cohort_id, month: r.month, answers: 0, counts: {} });
+    const key = `${r.month} ${batchOf(r as BatchCounts)}`;
+    if (!batches.has(key)) batches.set(key, { cohort_id: r.cohort_id, batch: r.cohort_id ? r.batch : batchCode(r.batch), month: r.month, answers: 0, form: 0, counts: {} });
     const b = batches.get(key)!;
     b.answers++;
+    if (r.id < 0) b.form++;
     for (const [key, n] of Object.entries<number>(JSON.parse(r.ratings))) {
       const yesno = key === 'f.recommend';
       (b.counts[key] ||= (yesno ? [0, 0] : SCALE.map(() => 0)))[yesno ? n : n - 1]++;
     }
   }
-  return { batches: [...batches.values()], last: rows[rows.length - 1]?.id ?? 0, fresh: fresh.results[0].n };
+  return { batches: [...batches.values()], last: Math.max(0, rows[rows.length - 1]?.id ?? 0), fresh: fresh.results[0].n };
 }
 
 // The menu counts the new ones: for each trainer, those that came in since they last had Survey Summary open. The devices
@@ -94,9 +124,9 @@ export async function saw(store: Store, trainer: number | null, last: unknown): 
   await store.setSetting(seenKey(trainer), String(last));
 }
 
-/** Every survey as it was sent, newest first: only with the Lead PIN (see worker/index.ts). */
+/** Every survey as it was sent, newest first: only with the Lead PIN (see worker/index.ts). Those of the Google Form have no names or comments here. */
 export const surveyAnswers = async (store: Store): Promise<Row[]> =>
-  (await store.db.prepare('SELECT id, submitted_at, date, cohort_id, batch, name, ratings, comments FROM survey_responses ORDER BY id DESC').all<Row>()).results;
+  (await store.db.prepare(`SELECT s.id, s.submitted_at, s.date, c.id AS cohort_id, COALESCE(c.name, s.batch) AS batch, s.name, s.ratings, s.comments FROM ${SURVEYS} WHERE s.id > 0 ORDER BY s.id DESC`).all<Row>()).results;
 
 /** Takes out a survey for good, such as one that was only sent to try the page. */
 export const deleteSurvey = (store: Store, id: number) => store.db.prepare('DELETE FROM survey_responses WHERE id = ?').bind(id).run();
