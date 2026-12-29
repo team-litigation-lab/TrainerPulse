@@ -436,6 +436,7 @@ function EntityForm({ kind, initial }: { kind: string; initial: Row }) {
 
   return (
     <Modal
+      className="form-window"
       title={locked ? def.noun : `${editing ? 'Edit' : 'New'} ${def.noun}`}
       onClose={s.closeForm}
     >
