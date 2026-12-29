@@ -3,12 +3,13 @@
  * batch's own hours in Training Days); a log-out past the end shows in red until the Lead approves the extension.
  * A decision is one shift_extensions row per trainee and day: approved_until is the time the extension runs to (set by
  * hand ahead of time, or from the log-out being approved); reviewed_out is a log-out the Lead turned down.
- * A log-out well before the end makes the day an Early Out (markOf), which nobody has to approve.
+ * A log-out well before the end makes the day an Early Out (markOf), which nobody has to approve; not on Orientation day,
+ * which is over when it is done.
  */
 import { markNamed, savedMark, type DayMark } from './dayMarks';
 import { matt, trainerName, type DB, type Row } from './metrics';
 import { batchOn } from './moves';
-import { scheduleOf, setRules } from './program';
+import { scheduleOf, setRules, type StageKey } from './program';
 import { onRefresher, trainingOn } from './refreshers';
 import { nowIn, toMinutes } from './util';
 
@@ -28,7 +29,7 @@ export function stretches(rec: Row): [number, number][] {
   return xs.length > 1 && xs[0][0] === a && xs[xs.length - 1][1] === b ? xs : [[a, b]];
 }
 
-type Hours = { from: string; to: string; stage: string };
+type Hours = { from: string; to: string; stage: string; key?: StageKey };
 const kept = new WeakMap<object, Map<string, Hours>>();
 /** The expected hours for a trainee's batch on a date, or those a trainer set for a refresher; null when there are none that day. Worked out once per data load. */
 export function expectedOn(db: DB, trainee: Row | undefined, date: string): Hours | null {
@@ -41,7 +42,7 @@ export function expectedOn(db: DB, trainee: Row | undefined, date: string): Hour
   if (!days) {
     days = new Map();
     setRules(db);
-    for (const c of db.cohorts) for (const st of scheduleOf(c)) for (const d of st.days) if (!days.has(`${c.id}|${d}`)) days.set(`${c.id}|${d}`, { from: st.from, to: st.to, stage: st.name });
+    for (const c of db.cohorts) for (const st of scheduleOf(c)) for (const d of st.days) if (!days.has(`${c.id}|${d}`)) days.set(`${c.id}|${d}`, { from: st.from, to: st.to, stage: st.name, key: st.key });
     kept.set(db, days);
   }
   return days.get(`${batchOn(trainee, date)}|${date}`) || null;
@@ -77,8 +78,8 @@ const LUNCH = [690, 810];
  */
 export function earlyBy(db: DB, rec?: Row | null): number {
   if (!rec || !stretches(rec).length || (rec.source === 'manual' && rec.org_status === 'Present')) return 0;
-  const end = toMinutes(expectedOn(db, db.trainees.find((t) => t.id === rec.trainee_id), rec.date)?.to), out = toMinutes(rec.time_out);
-  if (!(end - out > otAllowance(db)) || (out >= LUNCH[0] && out <= LUNCH[1] && end > LUNCH[1])) return 0;
+  const sh = expectedOn(db, db.trainees.find((t) => t.id === rec.trainee_id), rec.date), end = toMinutes(sh?.to), out = toMinutes(rec.time_out);
+  if (sh?.key === 'orientation' || !(end - out > otAllowance(db)) || (out >= LUNCH[0] && out <= LUNCH[1] && end > LUNCH[1])) return 0;
   const now = nowIn();
   return rec.date < now.date || (rec.date === now.date && toMinutes(now.hm) >= end) ? end - out : 0;
 }

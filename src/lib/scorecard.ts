@@ -1,9 +1,9 @@
 import type { DB, Row } from './metrics';
 import { ROUTE, type Stage } from './program';
 
-/** The trainings with a score, in the order they are taken; the two extra courses show once someone has a score in them. */
+/** The trainings with a score (not Orientation), in the order they are taken; the two extra courses show once someone has a score in them. */
 export const TRAININGS = [
-  ...ROUTE.map((r) => ({ id: r.course as string, name: r.name as string, short: r.short as string, days: r.days as number, extra: false })),
+  ...ROUTE.filter((r) => r.course).map((r) => ({ id: r.course as string, name: r.name as string, short: r.short as string, days: r.days as number, extra: false })),
   { id: 'pd', name: 'PD Claims', short: 'PD Claims', days: 5, extra: true },
   { id: 'ln', name: 'Lien Negotiator', short: 'Lien Neg.', days: 3, extra: true },
 ];

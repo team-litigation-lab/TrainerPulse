@@ -32,7 +32,7 @@ export default function TrainingSchedule({ view }: { view: (typeof VIEWS)[number
       </div>
       <CheckBar of={['Calendar Crawler']} />
       <Schedule onRoadmap={(r) => { setFocus({ ...r }); go('Roadmap'); }} />
-      <p className="small muted mt">Each batch's training days fill in by themselves: from its Training Days (Attendance), and from the Portal, where a training starts the day most of the batch starts its course. Litigation is taught from the deck, so it follows Foundational; a time stamp on those days means the trainee is in Litigation. Dashed blocks are Training Roadmap sessions.</p>
+      <p className="small muted mt">Each batch's training days fill in by themselves: from its Training Days (Attendance), and from the Portal, where a training starts the day most of the batch starts its course. A new batch's first day is Orientation, and Foundational counts from the next training day. Litigation is taught from the deck, so it follows Foundational; a time stamp on those days means the trainee is in Litigation. Dashed blocks are Training Roadmap sessions.</p>
     </>
   );
 }

@@ -5,11 +5,13 @@ import { addDays, parseDate, todayStr, toMinutes } from './util';
 /**
  * The LSH training route, in order. Day counts are the defaults; each batch can override them.
  * `course` is the training's course on the Portal, where its scores and the day a batch really starts come from.
- * Litigation has none: it is still taught from the deck, so it follows Foundational and a trainer enters its score.
+ * Orientation is a batch's first day, the one its Batch ID is made from: Foundational counts from the next training day.
+ * Litigation has no course: it is still taught from the deck, so it follows Foundational and a trainer enters its score.
  */
 export const ROUTE = [
   // Expected hours (Eastern): Foundational 8:00–17:00, and 8:00–12:00 from Litigation on; later than that is overtime, for
   // the Lead to approve. Expected Hours changes them for every batch, Training Days for one.
+  { key: 'orientation', name: 'Orientation', short: 'Orientation', course: '', days: 1, from: '08:00', to: '17:00' },
   { key: 'foundational', name: 'Foundational', short: 'Foundational', course: 'ft', days: 16, from: '08:00', to: '17:00' },
   { key: 'litigation', name: 'Litigation', short: 'Litigation', course: 'lit', days: 8, from: '08:00', to: '12:00' },
   { key: 'medsum', name: 'Medsum and Demand', short: 'Medsum', course: 'md', days: 5, from: '08:00', to: '12:00' },
@@ -18,6 +20,10 @@ export const ROUTE = [
   { key: 'eapa', name: 'EA/PA', short: 'EA/PA', course: 'eapa', days: 10, from: '08:00', to: '12:00' },
 ] as const;
 export type StageKey = (typeof ROUTE)[number]['key'];
+/** Batches that start on this day or later begin with Orientation; the ones before keep the days they had. */
+const ORIENTATION_SINCE = '2026-12-30';
+/** How many days a training has in a batch that starts on a day, before any change of its own. */
+export const standardDays = (key: StageKey, start?: string | null): number => (key === 'orientation' && String(start || '') < ORIENTATION_SINCE ? 0 : ROUTE.find((r) => r.key === key)!.days);
 /** Litigation's place among the course scores; it is not a course on the Portal. */
 export const LITIGATION = 'lit';
 
@@ -98,6 +104,7 @@ const LONGER = 20;
  * A batch's training calendar: each stage runs N weekdays, starting the weekday after the previous one ends. A start
  * that is known ends the trainings before it: one set by hand, which always stays, or else the day the batch started
  * the course on the Portal; when that is up to four weeks later than planned, the training before it ran until then.
+ * The training after Orientation always starts on the next training day, whenever its course was opened.
  */
 export function scheduleOf(c: Row | undefined): Stage[] {
   if (!c?.start_date) return [];
@@ -107,9 +114,9 @@ export function scheduleOf(c: Row | undefined): Stage[] {
   let cursor = nextWeekday(c.start_date);
   for (const r of ROUTE) {
     const o = ov[r.key] || {};
-    const n = Math.max(0, Math.min(60, Number(o.days ?? r.days) || 0));
+    const n = Math.max(0, Math.min(60, Number(o.days ?? standardDays(r.key, c.start_date)) || 0));
     const prev = out.filter((x) => x.days.length).pop();
-    const seen = n && prev && !o.start && String(tracks[r.key] || '') > prev.start ? nextWeekday(tracks[r.key]!) : '';
+    const seen = n && prev && prev.key !== 'orientation' && !o.start && String(tracks[r.key] || '') > prev.start ? nextWeekday(tracks[r.key]!) : '';
     if (seen && prev && ov[prev.key]?.days === undefined) {
       const more = [...prev.days];
       for (let d = nextWeekday(addDays(prev.end, 1)); d < seen && more.length <= prev.days.length + LONGER; d = nextWeekday(addDays(d, 1))) more.push(d);
@@ -145,9 +152,11 @@ export function minutesLate(timeIn: string, from: string, grace = 0): number {
   return Number.isNaN(d) || d <= 0 ? 0 : d;
 }
 
+/** "Day 3 of 16", or just "Day 1" for a training of one day, such as Orientation. */
+export const dayText = (day: number, of: number) => (of > 1 ? `Day ${day} of ${of}` : `Day ${day}`);
 export const stageLabel = (c: Row | undefined, date = todayStr()) => {
   const at = stageOn(c, date);
-  return at ? `${at.stage.name} · Day ${at.day} of ${at.stage.days.length}` : '';
+  return at ? `${at.stage.name} · ${dayText(at.day, at.stage.days.length)}` : '';
 };
 
 /** One dropdown for the trainee's standing; each choice writes the matching tracker fields. */

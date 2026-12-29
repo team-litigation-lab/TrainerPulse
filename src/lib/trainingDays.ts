@@ -1,13 +1,29 @@
 import type { DB, Row } from './metrics';
 import { awayOn, inStay } from './moves';
 import { scheduleOf, type Stage } from './program';
-import { onRefresher, teamOf } from './refreshers';
+import { onlyRefreshers, onRefresher, teamOf } from './refreshers';
 
 /** One day of a batch's training: which day it is, who was in it, and how many of them logged in. */
 export type TrainingDay = { c: Row; stage: Stage; day: number; date: string; team: Row[]; came: number };
 
-/** One of three colors, always the same one for a batch. */
-export const batchTone = (c: Row) => `batch-${((Number(c.id) - 1) % 3) + 1}`;
+const TONES = ['batch-1', 'batch-2', 'batch-3'], kept = new WeakMap<object, Map<number, string>>();
+/**
+ * A batch's color, for good: one that the two batches nearest to its start date, of those added before it, do not have,
+ * so batches that run at the same time differ. (A batch only known from its refreshers is left out.) Worked out once per
+ * data load.
+ */
+export function batchTone(db: DB, c: Row): string {
+  let tones = kept.get(db);
+  if (!tones) {
+    kept.set(db, tones = new Map());
+    const all = db.cohorts.filter((x) => !onlyRefreshers(db, x)).sort((a, b) => a.id - b.id), apart = (a: Row, b: Row) => Math.abs(Date.parse(a.start_date) - Date.parse(b.start_date)) || 0;
+    for (const [i, x] of all.entries()) {
+      const near = all.slice(0, i).sort((a, b) => apart(a, x) - apart(b, x)).slice(0, 2).map((y) => tones!.get(y.id)!);
+      tones.set(x.id, TONES.find((t) => !near.includes(t))!);
+    }
+  }
+  return tones.get(c.id) || TONES[0];
+}
 
 /**
  * Every batch's training days from one date to another, newest batch first, one training a day. A batch that is

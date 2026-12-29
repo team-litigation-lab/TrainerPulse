@@ -6,7 +6,7 @@ import { CheckBar } from '../components/ModuleHealth';
 import { activeTrainers, byId, catOf, fromGoogle, type Row, SCHEDULE_CATS, TASK_STATUSES, teamTasks, trainerName } from '../lib/metrics';
 import { cameOf, TrainingDayModal } from '../components/TrainingDay';
 import { fmtClock } from '../lib/attendance';
-import { offDaysOf } from '../lib/program';
+import { dayText, offDaysOf } from '../lib/program';
 import { batchTone, trainingDays, type TrainingDay } from '../lib/trainingDays';
 import { addDays, fmtDate, fmtDow, fmtTime, initials, parseDate, startOfWeek, todayStr } from '../lib/util';
 
@@ -188,15 +188,15 @@ function roadmapBlocks(db: Row): Row[] {
 
 /** A day of a batch's training: the batch on its own color, the training, which day of it, its hours and who logged in. */
 function TrainingBlock({ d, wide, style, onOpen }: { d: TrainingDay; wide: boolean; style: CSSProperties; onOpen: (d: TrainingDay) => void }) {
-  const came = cameOf(d), n = d.stage.days.length;
+  const { db } = useStore(), came = cameOf(d), day = dayText(d.day, d.stage.days.length);
   const hour = (hm: string) => fmtClock(hm).replace(':00', '');
   // In a narrow block the lines break in good places: "Day 16 / of 16", "8 AM – / 12 PM", "Founda- / tional" (nbsp and soft hyphens).
-  const keep = (text: string) => text.replace(/ (?=AM|PM|in$|\d)/g, '\u00a0'), soft = (name: string) => name.replace(/^(Founda|Settle)(?=tional|ment)/, '$1\u00ad');
+  const keep = (text: string) => text.replace(/ (?=AM|PM|in$|\d)/g, '\u00a0'), soft = (name: string) => name.replace(/^(Founda|Settle|Orien)(?=tional|ment|tation)/, '$1\u00ad');
   return (
-    <button className={`cal-tr ${batchTone(d.c)}`} style={style} onClick={(ev) => { ev.stopPropagation(); onOpen(d); }} title={`${d.c.name} · ${d.stage.name}\nDay ${d.day} of ${n} · ${hour(d.stage.from)} – ${hour(d.stage.to)}${came ? `\n${came}` : ''}`}>
+    <button className={`cal-tr ${batchTone(db, d.c)}`} style={style} onClick={(ev) => { ev.stopPropagation(); onOpen(d); }} title={`${d.c.name} · ${d.stage.name}\n${day} · ${hour(d.stage.from)} – ${hour(d.stage.to)}${came ? `\n${came}` : ''}`}>
       <span className="cal-tr-band">{d.c.name}</span>
       <span className="cal-tr-name">{wide ? d.stage.name : soft(d.stage.short)}</span>
-      <span>{keep(`Day ${d.day} of ${n}`)}</span>
+      <span>{keep(day)}</span>
       <span>{keep(hour(d.stage.from))} – {keep(hour(d.stage.to))}</span>
       {came && <span className={`cal-tr-in ${!d.came ? 'none' : d.came < d.team.length ? 'some' : ''}`}>{wide ? came : keep(came.replace(' of ', '/'))}</span>}
     </button>
@@ -294,7 +294,7 @@ export function Schedule({ onRoadmap }: { onRoadmap?: (r: Row) => void } = {}) {
         {batches.map((c) => (
           <label key={`b${c.id}`} className="check small">
             <input type="checkbox" checked={!hiddenBatches.includes(c.id)} onChange={(e) => setHiddenBatches(e.target.checked ? hiddenBatches.filter((x) => x !== c.id) : [...hiddenBatches, c.id])} />
-            <span className={`dot of-batch ${batchTone(c)}`} /> {c.name}
+            <span className={`dot of-batch ${batchTone(db, c)}`} /> {c.name}
           </label>
         ))}
         {trainers.map((t) => (
@@ -405,8 +405,8 @@ function MonthGrid({ anchor, events, trainings, offDays, onOpen, onDay, over, se
               <span className="dnum">{Number(d.slice(8))}</span>
               {offDays.has(d) && <span className="cal-off">{offDays.get(d)}</span>}
               {classes.map((x) => (
-                <button key={x.c.id} className={`cal-chip tr ${batchTone(x.c)}`} onClick={(ev) => { ev.stopPropagation(); onDay(x); }} title={`${x.c.name} · ${x.stage.name} · Day ${x.day} of ${x.stage.days.length}${cameOf(x) ? ` · ${cameOf(x)}` : ''}`}>
-                  <b>{x.c.name}</b><span>{x.stage.short} D{x.day}</span>
+                <button key={x.c.id} className={`cal-chip tr ${batchTone(s.db, x.c)}`} onClick={(ev) => { ev.stopPropagation(); onDay(x); }} title={`${x.c.name} · ${x.stage.name} · ${dayText(x.day, x.stage.days.length)}${cameOf(x) ? ` · ${cameOf(x)}` : ''}`}>
+                  <b>{x.c.name}</b><span>{x.stage.short}{x.stage.days.length > 1 ? ` D${x.day}` : ''}</span>
                 </button>
               ))}
               {list.slice(0, room).map((e) => (

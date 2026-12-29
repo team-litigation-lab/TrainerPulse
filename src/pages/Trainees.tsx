@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, DownloadCloud, Eraser, ExternalLink, Pencil, Plus, UserPlus } from 'lucide-react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, DownloadCloud, Eraser, ExternalLink, Pencil, Plus, UserPlus } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { AddTrainees } from '../components/AddTrainees';
 import { LateNotice, StatusPicker, useStatus } from '../components/DayStatus';
@@ -13,12 +13,13 @@ import { batchOn, movesOf } from '../lib/moves';
 import { decisionOf, earlyBy, fmtSpan, markOf, overtimeOf } from '../lib/overtime';
 import { Five, ScoreModal } from '../components/ScoreModal';
 import { Badge, Empty, Modal, Progress, Seg } from '../components/ui';
-import { attendanceRate, cohortName, openPlans, planProgress, trainerName, type Row } from '../lib/metrics';
-import { LITIGATION, scheduleOf, traineeStatus } from '../lib/program';
+import { attendanceRate, cohortName, openPlans, planProgress, spotlight, trainerName, type Row } from '../lib/metrics';
+import { LITIGATION, scheduleOf, stageLabel, traineeStatus } from '../lib/program';
 import { isRefresher, onlyRefreshers, ownTrainings, standingOn, trainedIn, type Own } from '../lib/refreshers';
 import { batchTone } from '../lib/trainingDays';
 import { five, progressOf, scoreOf, stampsOf, totalOf, TRAININGS, type Training } from '../lib/scorecard';
 import { useClickAway } from '../lib/useClickAway';
+import { useFolds } from '../lib/useFolds';
 import { addDays, fmtDate, fmtFull, MONITORING, pct, popTop, startOfWeek, todayStr } from '../lib/util';
 
 
@@ -215,6 +216,7 @@ export default function Trainees() {
   const [scope, setScope] = useState<'All' | 'In Training'>('All');
   const [anchor, setAnchor] = useState(todayStr());
   const [adding, setAdding] = useState(false);
+  const [folds, setFolds] = useFolds('tp_tracker_folds'); // each batch, and the refreshers, stay closed until someone opens them
   const today = todayStr();
   const weekStart = startOfWeek(anchor);
   const days = [...Array(10)].map((_, i) => addDays(weekStart, i - 7 + (i >= 5 ? 2 : 0))); // previous + current work week
@@ -230,6 +232,30 @@ export default function Trainees() {
   const cols = view === 'Performance' ? 7 + trainings.length : days.length + 3;
   // VAs back for a training, below the batches; one whose refresher is over, and who was never in a batch here, only with All.
   const back = db.trainees.filter((t) => (isRefresher(t) || (scope === 'All' && !trainedIn(db, t))) && db.cohorts.some((c) => c.id === t.cohort_id && inView(c))).sort((a, b) => a.full_name.localeCompare(b.full_name));
+  // Each batch is a dropdown; with one batch chosen in the top bar there is nothing to choose from, so it is open.
+  const keys = [...cohorts.map((c) => String(c.id)), ...(back.length ? ['refreshers'] : [])];
+  const alone = filters.cohortId !== 'all' || keys.length < 2;
+  const isOpen = (key: string) => alone || !!folds[key];
+  const allOpen = keys.every(isOpen);
+  const foldAll = !alone && (
+    <button className="icon-btn" title={allOpen ? 'Collapse All' : 'Expand All'} aria-label={allOpen ? 'Collapse All' : 'Expand All'} onClick={() => setFolds((f) => ({ ...f, ...Object.fromEntries(keys.map((k) => [k, !allOpen])) }))}>
+      {allOpen ? <ChevronsDownUp size={16} /> : <ChevronsUpDown size={16} />}
+    </button>
+  );
+  /** The band above a batch's trainees, or above the refreshers: a click opens or closes them. */
+  const band = (key: string, tone: string, name: string, about: ReactNode, edit?: ReactNode) => (
+    <tr key={`c${key}`} className={`group ${tone} ${alone ? '' : 'folds'}`} onClick={alone ? undefined : () => setFolds((f) => ({ ...f, [key]: !f[key] }))}>
+      <td colSpan={cols}>
+        <span className="row between">
+          <span className="row wrap">
+            {alone ? name : <button className="fold-btn" aria-expanded={isOpen(key)} title={isOpen(key) ? 'Fold these trainees' : 'Show these trainees'}><ChevronRight size={20} className="fold-chev" />{name}</button>}
+            {about}
+          </span>
+          {edit}
+        </span>
+      </td>
+    </tr>
+  );
 
   /** One trainee's row: with the training days their scores come from, whether those are long over, and, outside their batch, its name. */
   const line = (t: Row, stages: Own[], done: boolean, from = '') => {
@@ -308,16 +334,16 @@ export default function Trainees() {
       )}
 
       <div className="card flush">
-        <div className="table-wrap">
+        <div className="table-wrap bands">
           <table className={`table ${view === 'Performance' ? 'tracker' : ''}`}>
             <thead>
               {view === 'Performance' ? (
                 <tr>
-                  <th>Trainee</th><th title="Learning Curve Results from the Trainee Profile sheet: click for the full profile">Learning Curve</th>{trainings.map((c) => <th key={c.id} className="num" title={c.id === LITIGATION ? 'Litigation, out of 5: entered by a trainer, as it is not on the Portal yet' : `${c.name}, out of 5: average of Knowledge Checks, Practice, Surprise Tasks and Role-plays (Training Portal)`}>{c.short}</th>)}<th className="num" title="Total scorecard, out of 5: average of every training's score">Total</th><th>Action Plan</th><th>Deployment</th><th>Status</th><th />
+                  <th><span className="row between">Trainee{foldAll}</span></th><th title="Learning Curve Results from the Trainee Profile sheet: click for the full profile">Learning Curve</th>{trainings.map((c) => <th key={c.id} className="num" title={c.id === LITIGATION ? 'Litigation, out of 5: entered by a trainer, as it is not on the Portal yet' : `${c.name}, out of 5: average of Knowledge Checks, Practice, Surprise Tasks and Role-plays (Training Portal)`}>{c.short}</th>)}<th className="num" title="Total scorecard, out of 5: average of every training's score">Total</th><th>Action Plan</th><th>Deployment</th><th>Status</th><th />
                 </tr>
               ) : (
                 <tr>
-                  <th>Trainee</th>
+                  <th><span className="row between">Trainee{foldAll}</span></th>
                   {days.map((d) => <th key={d} style={{ textAlign: 'center', color: d === today ? 'var(--gold-500)' : undefined }}>{fmtDate(d, { weekday: 'narrow' })}<br />{fmtDate(d, { month: 'numeric', day: 'numeric' })}</th>)}
                   <th className="num">Rate</th><th />
                 </tr>
@@ -327,26 +353,21 @@ export default function Trainees() {
               {cohorts.length === 0 && <tr><td colSpan={cols}><Empty action={<button className="btn" onClick={() => s.openForm('cohort')}>New Batch</button>}>No cohorts yet.</Empty></td></tr>}
               {cohorts.map((c) => {
                 const list = db.trainees.filter((t) => t.cohort_id === c.id && (scope === 'All' ? !isRefresher(t) && trainedIn(db, t) : t.deployment_status === 'In Training'));
-                const stages = scheduleOf(c);
+                const stages = scheduleOf(c), open = isOpen(String(c.id)), worry = open ? 0 : spotlight(db, c.id).length;
                 return [
-                  <tr key={`c${c.id}`} className={`group ${batchTone(c)}`}>
-                    <td colSpan={cols}>
-                      <span className="row between">
-                        <span className="row wrap">
-                          {c.name} <Badge>{c.status}</Badge>
-                          {c.external_portal_id && c.external_portal_id !== c.name && <Badge outline title="Portal cohort ID">{c.external_portal_id}</Badge>}
-                          <span className="small">Lead: {trainerName(db, c.lead_trainer_id)} · {list.length} trainee{list.length === 1 ? '' : 's'}</span>
-                        </span>
-                        <button className="icon-btn" title="Edit cohort" onClick={() => s.openForm('cohort', c)}><Pencil size={13} /></button>
-                      </span>
-                    </td>
-                  </tr>,
-                  !list.length && <tr key={`e${c.id}`}><td colSpan={cols} className="faint">No trainees in this view.</td></tr>,
-                  ...list.map((t) => line(t, stages, c.status === 'Completed')),
+                  band(String(c.id), batchTone(db, c), c.name, <>
+                    <Badge>{c.status}</Badge>
+                    {c.external_portal_id && c.external_portal_id !== c.name && <Badge outline title="Portal cohort ID">{c.external_portal_id}</Badge>}
+                    <span className="small">Lead: {trainerName(db, c.lead_trainer_id)} · {list.length} trainee{list.length === 1 ? '' : 's'}</span>
+                    {!open && stageLabel(c) && <span className="batch-now">{stageLabel(c)}</span>}
+                    {worry > 0 && <Badge t="bad">{worry} need{worry === 1 ? 's' : ''} attention</Badge>}
+                  </>, <button className="icon-btn" title="Edit cohort" onClick={(e) => { e.stopPropagation(); s.openForm('cohort', c); }}><Pencil size={13} /></button>),
+                  open && !list.length && <tr key={`e${c.id}`}><td colSpan={cols} className="faint">No trainees in this view.</td></tr>,
+                  ...(open ? list.map((t) => line(t, stages, c.status === 'Completed')) : []),
                 ];
               })}
-              {back.length > 0 && <tr className="group"><td colSpan={cols}><span className="row wrap">Refreshers <span className="small">{back.length} VA{back.length === 1 ? '' : 's'} back for a training</span></span></td></tr>}
-              {back.map((t) => line(t, ownTrainings(t), !isRefresher(t), cohortName(db, t.cohort_id)))}
+              {back.length > 0 && band('refreshers', '', 'Refreshers', <span className="small">{back.length} VA{back.length === 1 ? '' : 's'} back for a training</span>)}
+              {isOpen('refreshers') && back.map((t) => line(t, ownTrainings(t), !isRefresher(t), cohortName(db, t.cohort_id)))}
             </tbody>
           </table>
         </div>

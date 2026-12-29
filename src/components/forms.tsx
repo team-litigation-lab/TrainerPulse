@@ -245,7 +245,7 @@ export const FORMS: Record<string, FormDef> = {
       { name: 'name', label: 'Cohort / Batch Name', required: true, full: true },
       { name: 'program_track', label: 'Program Track', required: true },
       { name: 'lead_trainer_id', label: 'Lead Trainer', type: 'select', required: true, options: trainers },
-      { name: 'start_date', label: 'Start Date', type: 'date', required: true },
+      { name: 'start_date', label: 'Start Date (Orientation)', type: 'date', required: true },
       { name: 'end_date', label: 'End Date', type: 'date', required: true },
       { name: 'status', label: 'Status', type: 'select', required: true, options: () => ['Upcoming', 'Active', 'Completed'] },
       { name: 'external_portal_id', label: 'Portal Cohort ID' },

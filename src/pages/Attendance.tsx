@@ -12,7 +12,7 @@ import { useFolds } from '../lib/useFolds';
 import { decisionOf, earlyBy, extensionOf, fmtSpan, markOf, overtimeOf } from '../lib/overtime';
 import { isRefresher, onlyRefreshers, onRefresher, ownTrainings, standingOn, teamOf } from '../lib/refreshers';
 import {
-  offDaysBetween, shiftOn, offRulesOf, overridesOf, ROUTE, scheduleOf, stageOn, standardHours,
+  dayText, offDaysBetween, shiftOn, offRulesOf, overridesOf, ROUTE, scheduleOf, stageOn, standardDays, standardHours,
   TRAINEE_STATUSES, traineeStatus, usHolidays, type Stage, type StageKey, type TraineeStatus,
 } from '../lib/program';
 import { AttCell } from './Trainees';
@@ -63,7 +63,7 @@ export default function Attendance() {
       ...cohorts.map((c) => ({ c, stages: scheduleOf(c), people: teamOf(db, c) })),
       ...back.map((t) => ({ c: db.cohorts.find((c) => c.id === t.cohort_id)!, stages: ownTrainings(t).sort((a, b) => a.start.localeCompare(b.start)), people: [t] })),
     ];
-    const dayName = (st: { name: string }, d: string, i: number) => `${st.name} D${i + 1} (${d.slice(5).replace('-', '/')})`;
+    const dayName = (st: { name: string; days: string[] }, d: string, i: number) => `${st.name}${st.days.length > 1 ? ` D${i + 1}` : ''} (${d.slice(5).replace('-', '/')})`;
     for (const { c, stages, people } of groups) {
       for (const t of people) {
         const row: Record<string, string> = { Batch: c.name, Trainee: t.full_name, Status: traineeStatus(t), 'Left / Endorsed At': t.exit_stage || '' };
@@ -179,7 +179,7 @@ function BatchBlock({ c, open, folds, toggle, setFold, onSchedule, onAdd }: { c:
 
   // default: open the training running today (or the latest one that has started)
   const current = now?.stage.key ?? [...stages].reverse().find((st) => st.start <= today)?.key ?? stages[0]?.key;
-  const stageOpen = (st: Stage) => folds[`s${c.id}:${st.key}`] ?? st.key === current;
+  const stageOpen = (st: Stage) => st.days.length === 1 || (folds[`s${c.id}:${st.key}`] ?? st.key === current); // one day is one column, open or not
 
   return (
     <div className={`card flush batch ${open ? 'open' : ''}`}>
@@ -189,7 +189,7 @@ function BatchBlock({ c, open, folds, toggle, setFold, onSchedule, onAdd }: { c:
         {open ? <ChevronDown size={20} /> : <ChevronRight size={20} />}
         <b className="batch-name">{c.name}</b>
         <Badge>{c.status}</Badge>
-        {now && <span className="batch-now">{now.stage.name} · Day {now.day} of {now.stage.days.length}{now.stage.from ? ` · ${fmtClock(now.stage.from)} – ${fmtClock(now.stage.to)}` : ''}</span>}
+        {now && <span className="batch-now">{now.stage.name} · {dayText(now.day, now.stage.days.length)}{now.stage.from ? ` · ${fmtClock(now.stage.from)} – ${fmtClock(now.stage.to)}` : ''}</span>}
         {longer.length > 0 && <span className="batch-now more" title={longer.map((x) => `${x.t.full_name}: until ${fmtClock(x.until)}`).join('\n')}>Extended today {sameFor ? `until ${fmtClock(longer[0].until)}` : `for ${longer.length} trainee${longer.length === 1 ? '' : 's'}`}</span>}
         <span className="small muted">Lead: {trainerName(db, c.lead_trainer_id)} · {inTraining.length} in training{endorsed ? ` · ${endorsed} endorsed` : ''}{back ? ` · ${back} on a refresher` : ''}{next ? ` · ${next} transferred` : ''}{left ? ` · ${left} left` : ''}</span>
         <span className="grow" />
@@ -216,9 +216,9 @@ function BatchBlock({ c, open, folds, toggle, setFold, onSchedule, onAdd }: { c:
                     const off = offDaysBetween(st.start, st.end);
                     return (
                       <th key={st.key} colSpan={o ? st.days.length : 1} className={`stage-head ${o ? 'open' : ''} ${now?.stage.key === st.key ? 'is-now' : ''}`}>
-                        <button onClick={() => setFold(`s${c.id}:${st.key}`, !o)} title={`${fmtFull(st.start)} – ${fmtFull(st.end)}${off.length ? `\nSkips: ${off.map(([d, n]) => `${fmtDate(d)} ${n}`).join(', ')}` : ''}`}>
+                        {st.days.length === 1 ? <span title={fmtFull(st.start)}>{st.name}</span> : <button onClick={() => setFold(`s${c.id}:${st.key}`, !o)} title={`${fmtFull(st.start)} – ${fmtFull(st.end)}${off.length ? `\nSkips: ${off.map(([d, n]) => `${fmtDate(d)} ${n}`).join(', ')}` : ''}`}>
                           {o ? <ChevronDown size={14} /> : <ChevronRight size={14} />} {st.name} <span className="stage-n">{st.days.length}d</span>
-                        </button>
+                        </button>}
                       </th>
                     );
                   })}
@@ -286,7 +286,8 @@ export function ScheduleEditor({ c, onClose }: { c: Row; onClose: () => void }) 
     return { ...o, [k]: next };
   });
   const hoursOf = (k: StageKey) => ({ ...standardHours(k), ...ov[k] });
-  const wrong = ROUTE.find((r) => { const h = hoursOf(r.key); return !(toMinutes(h.to) > toMinutes(h.from)); })?.name;
+  const route = ROUTE.filter((r) => standardDays(r.key, start) || preview.find((p) => p.key === r.key)?.days.length); // Orientation only for a batch that has it
+  const wrong = route.find((r) => { const h = hoursOf(r.key); return !(toMinutes(h.to) > toMinutes(h.from)); })?.name;
   const save = async () => {
     const clean = Object.fromEntries(Object.entries(ov).filter(([, v]) => v && Object.keys(v).length));
     await s.update('cohorts', c.id, { start_date: start, schedule: Object.keys(clean).length ? JSON.stringify(clean) : null }, { toast: 'Training days saved' });
@@ -300,27 +301,27 @@ export function ScheduleEditor({ c, onClose }: { c: Row; onClose: () => void }) 
       <button className="btn btn-primary" onClick={save} disabled={!!wrong}>Save Training Days</button>
     </>}>
       <div className="modal-body">
-      <p className="small muted" style={{ marginBottom: 12 }}>Each training starts the working day after the one before it, or on the day most of the batch starts its course on the Portal. A start date set here stays, and ends the training before it. The expected hours decide who is late and what is overtime. Changes here are for this batch only; for every batch, use Expected Hours.</p>
+      <p className="small muted" style={{ marginBottom: 12 }}>{route[0].key === 'orientation' && 'The first day is Orientation, and Foundational counts from the next training day. '}Each training starts the working day after the one before it, or on the day most of the batch starts its course on the Portal. A start date set here stays, and ends the training before it. The expected hours decide who is late and what is overtime. Changes here are for this batch only; for every batch, use Expected Hours.</p>
       <label className="field mb" style={{ maxWidth: 220 }}><span>Batch Start Date</span><input type="date" className="input" value={start} onChange={(e) => setStart(e.target.value)} /></label>
       <div className="table-wrap">
       <table className="table ot-hours plan-days">
         <thead><tr><th>Training</th><th>Starts</th><th>Days</th><th>Expected Hours</th><th>Runs</th></tr></thead>
         <tbody>
-          {ROUTE.map((r, i) => {
-            const p = preview[i];
+          {route.map((r) => {
+            const p = preview.find((x) => x.key === r.key), days = standardDays(r.key, start);
             const o = (ov as any)[r.key] || {};
             const std = standardHours(r.key);
             return (
               <tr key={r.key}>
                 <td><b>{r.name}</b></td>
                 <td><input type="date" className="input sm" value={o.start || ''} aria-label={`${r.name} first day`} onChange={(e) => set(r.key, { start: e.target.value || undefined })} />{!o.start && <div className="tiny muted">{p?.by === 'portal' ? 'from the Portal' : 'auto'}</div>}</td>
-                <td><input type="number" className="input sm" min={0} max={60} value={o.days ?? r.days} aria-label={`${r.name} days`} onChange={(e) => set(r.key, { days: e.target.value === '' || Number(e.target.value) === r.days ? undefined : Number(e.target.value) })} /></td>
+                <td><input type="number" className="input sm" min={0} max={60} value={o.days ?? days} aria-label={`${r.name} days`} onChange={(e) => set(r.key, { days: e.target.value === '' || Number(e.target.value) === days ? undefined : Number(e.target.value) })} /></td>
                 <td className="nowrap">
                   <input type="time" className="input sm" value={o.from ?? std.from} onChange={(e) => set(r.key, { from: e.target.value === std.from ? undefined : e.target.value })} aria-label={`${r.name} start`} />
                   {' – '}
                   <input type="time" className="input sm" value={o.to ?? std.to} onChange={(e) => set(r.key, { to: e.target.value === std.to ? undefined : e.target.value })} aria-label={`${r.name} end`} />
                 </td>
-                <td className="small nowrap">{p?.days.length ? <>{fmtDate(p.start)} – {fmtDate(p.end)}{p.days.length !== Number(o.days ?? r.days) && <div className="tiny muted">{p.days.length} day{p.days.length === 1 ? '' : 's'}</div>}</> : <span className="faint">Skipped</span>}</td>
+                <td className="small nowrap">{p?.days.length ? <>{fmtDate(p.start)}{p.end !== p.start && <> – {fmtDate(p.end)}</>}{p.days.length !== Number(o.days ?? days) && <div className="tiny muted">{p.days.length} day{p.days.length === 1 ? '' : 's'}</div>}</> : <span className="faint">Skipped</span>}</td>
               </tr>
             );
           })}

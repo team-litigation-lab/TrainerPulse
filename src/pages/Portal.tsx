@@ -60,7 +60,7 @@ export default function Portal() {
             <label className="field"><span>Grace minutes before Late</span><input className="input" inputMode="numeric" value={dis.late_grace} onChange={(e) => setDis({ ...dis, late_grace: e.target.value })} /></label>
             <label className="field"><span>Did not come in after (HH:MM)</span><input className="input" value={dis.no_stamp_after} onChange={(e) => setDis({ ...dis, no_stamp_after: e.target.value })} /></label>
           </div>
-          <p className="small muted">Late is measured from each batch's shift: 8:00–5:00 in Foundational, 8:00–12:00 from Litigation on. Change them in Attendance → Expected Hours, or for one batch in Training Days.</p>
+          <p className="small muted">Late is measured from each batch's shift: 8:00–5:00 for Orientation and Foundational, 8:00–12:00 from Litigation on. Change them in Attendance → Expected Hours, or for one batch in Training Days.</p>
           <div className="row"><button className="btn btn-primary" onClick={saveDiscord}><Save size={14} /> Save</button><button className="btn" onClick={() => s.readSheet()} disabled={s.syncing}><RefreshCw size={14} /> Read Now</button></div>
         </Card>
       </div>

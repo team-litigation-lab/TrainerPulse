@@ -92,7 +92,7 @@ export function AddTrainees({ cohortId, refresher, onClose }: { cohortId?: numbe
           </label>
           {isNew && <>
             <label className="field"><span>Batch name / ID</span><input className="input" autoFocus placeholder="e.g. B010526" value={nb.name} onChange={(e) => setNb({ ...nb, name: e.target.value })} /></label>
-            <label className="field"><span>First training day</span><input className="input" type="date" value={nb.start_date} onChange={(e) => setNb({ ...nb, start_date: e.target.value })} /></label>
+            <label className="field"><span>First day (Orientation)</span><input className="input" type="date" value={nb.start_date} onChange={(e) => setNb({ ...nb, start_date: e.target.value })} /></label>
             <label className="field"><span>Lead trainer</span>
               <select className="input" value={nb.lead_trainer_id} onChange={(e) => setNb({ ...nb, lead_trainer_id: e.target.value })}>{db.trainers.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
             </label>

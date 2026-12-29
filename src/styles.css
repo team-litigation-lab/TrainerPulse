@@ -553,7 +553,7 @@ table.table { font-size: 17.5px; }
 /* Booking sheet (Training Roadmap) */
 .booking { --k: var(--k-training); --kt: var(--k-training-bg); --ks: #1d3f86; width: 100%; max-width: 1080px; background: var(--surface); border-radius: 20px; overflow: hidden; box-shadow: 0 40px 80px -30px rgba(8,18,38,.55), 0 0 0 1px rgba(15,33,72,.08); display: flex; flex-direction: column; }
 .bk-head { display: flex; align-items: center; gap: 14px; padding: 18px 22px; color: #fff; background: radial-gradient(120% 140% at 0% 0%, var(--ks) 0%, transparent 55%), linear-gradient(120deg, #081226, #132a5c); border-bottom: 4px solid var(--ks); }
-.bk-head .icon-btn { color: #d5ddee; } .bk-head .icon-btn:hover { background: rgba(255,255,255,.12); color: #fff; }
+.bk-head .icon-btn, .table th .icon-btn { color: #d5ddee; } .bk-head .icon-btn:hover, .table th .icon-btn:hover { background: rgba(255,255,255,.12); color: #fff; }
 .bk-badge { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; background: rgba(255,255,255,.14); box-shadow: inset 0 0 0 1px rgba(255,255,255,.25); color: #fff; flex: none; }
 .bk-eyebrow { font-size: 12.5px; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; color: var(--gold-500, #e8b54a); }
 .bk-title { color: #fff; font-size: 24px; font-weight: 800; margin-top: 2px; text-transform: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -678,9 +678,10 @@ table.table { font-size: 17.5px; }
 .att-grid tbody tr:nth-child(even) .sticky-col { background: var(--fill-2); }
 .att-grid .stage-head { text-align: center; padding: 0; border-left: 2px solid var(--head); }
 .att-grid .stage-head button { all: unset; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; box-sizing: border-box; padding: 9px 10px; font-weight: 800; white-space: nowrap; }
+.att-grid .stage-head > span { display: block; padding: 9px 10px; font-size: 13.5px; font-weight: 800; white-space: nowrap; }
 .att-grid .stage-head button:hover { background: rgba(255, 255, 255, .12); }
 .att-grid .stage-head:not(.open) button { font-size: 13.5px; }
-.att-grid .stage-head.is-now button { color: #e8b54a; }
+.att-grid .stage-head.is-now button, .att-grid .stage-head.is-now > span { color: #e8b54a; }
 .stage-n { font-weight: 600; opacity: .7; font-size: 13px; }
 .att-grid .day-head { text-align: center; padding: 6px 3px; font-size: 13px; line-height: 1.15; min-width: 38px; }
 .att-grid .day-head small { display: block; font-weight: 600; opacity: .75; font-size: 12px; }
@@ -1044,10 +1045,10 @@ table.table { font-size: 17.5px; }
 .pf-pick { width: auto; min-width: 178px; font-weight: 700; }
 .pf-group { margin: 20px 0 28px; border: 1px solid var(--border-strong); border-radius: 14px; background: var(--surface); overflow: hidden; }
 .pf-batch { position: relative; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 16px; margin: 0; padding: 13px 18px 13px 14px; border-left: 5px solid var(--b); background: var(--b-bg); font-size: 25px; }
-.pf-batch button { display: inline-flex; align-items: center; gap: 8px; padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; }
+.pf-batch button, .fold-btn { display: inline-flex; align-items: center; gap: 8px; padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; }
 .pf-batch button::after { content: ''; position: absolute; inset: 0; } /* the whole heading folds the batch */
-.pf-batch .fold-chev { flex: none; margin: 0; color: var(--text-2); }
-.pf-batch button[aria-expanded=true] .fold-chev { transform: rotate(90deg); }
+.pf-batch .fold-chev, .fold-btn .fold-chev { flex: none; margin: 0; color: var(--text-2); }
+.pf-batch button[aria-expanded=true] .fold-chev, .fold-btn[aria-expanded=true] .fold-chev { transform: rotate(90deg); }
 .pf-batch small { font-size: 16px; font-weight: 700; color: var(--text-2); text-transform: none; }
 .pf-batch .pf-count { margin-left: auto; }
 .pf-list { padding: 14px 14px 0; }
@@ -1081,8 +1082,12 @@ table.table { font-size: 17.5px; }
 .crawl-list { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; display: grid; gap: 3px; }
 .crawl-list li.fail { color: var(--bad); font-weight: 600; }
 
-/* ---- Trainee Tracker (Trainees.tsx): each batch on its own band above its trainees, and scores out of 5 ---- */
+/* ---- Trainee Tracker (Trainees.tsx): each batch a dropdown, its band above its trainees, and scores out of 5 ---- */
 .table tbody tr.group td, .table tbody tr.group:hover td { background: var(--b-bg, var(--wash)); font-size: 18px; font-weight: 800; padding: 11px 14px 11px 20px; box-shadow: inset 5px 0 0 var(--b, var(--edge-strong)); }
+.bands { container-type: inline-size; }
+.bands tr.group td > .row { position: sticky; left: 20px; width: calc(100cqw - 34px); } /* the band stays in sight when the table is wider than the screen */
+.table tbody tr.group.folds { cursor: pointer; }
+.table tr.folds:hover .fold-chev { color: var(--text); }
 .tracker tbody tr:not(.group) td { border-right: 0; background: var(--surface); }
 .tracker tbody tr:not(.group):hover td { background: var(--hover); }
 .tracker th, .tracker tbody tr:not(.group) td { padding-left: 11px; padding-right: 11px; }
