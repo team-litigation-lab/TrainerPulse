@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import { useStore } from '../store';
-import { activeTrainers, ALL_TRAINERS, canOpenWorkspace, type DB, type Row } from '../lib/metrics';
+import { activeTrainers, ALL_TRAINERS, byId, canOpenWorkspace, fromGoogle, leads, LOG_STATUSES, PLAN_STATUSES, TASK_STATUSES, type DB, type Row } from '../lib/metrics';
 import { addDays, thisYear, todayStr } from '../lib/util';
 import { Modal } from './ui';
 import { TO_NEXT, TRANSFERRED } from '../lib/moves';
@@ -10,7 +10,7 @@ import { METRICS, OUTCOMES, RATING_AREAS, SECTIONS, TURNOVER_REASONS, type Secti
 type Opt = { value: any; label: string };
 type Field = {
   name: string; label: string;
-  type?: 'swatch' | 'text' | 'textarea' | 'date' | 'datetime-local' | 'number' | 'select' | 'checkbox' | 'url' | 'email' | 'month' | 'color';
+  type?: 'swatch' | 'text' | 'textarea' | 'date' | 'datetime-local' | 'number' | 'select' | 'checkbox' | 'url' | 'email' | 'month' | 'color' | 'password';
   options?: (db: DB, row: Row) => (Opt | string)[];
   required?: boolean; full?: boolean; min?: number; max?: number; step?: number; placeholder?: string; virtual?: boolean; createOnly?: boolean; help?: string;
   show?: (row: Row, s: Ctx) => boolean;
@@ -19,7 +19,10 @@ type Ctx = ReturnType<typeof useStore>;
 type FormDef = {
   table: string; noun: string; fields: Field[];
   defaults?: (s: Ctx) => Row;
-  validate?: (row: Row) => string | null;
+  validate?: (row: Row, s: Ctx, initial: Row) => string | null;
+  /** Why this record can only be read here, or ''. */
+  locked?: (row: Row) => string;
+  confirmDelete?: (row: Row) => string;
   onChange?: (row: Row, name: string, s: Ctx) => Row;
   submit?: (row: Row, s: Ctx, initial: Row) => Promise<Row | null>;
   after?: (saved: Row, row: Row, s: Ctx, initial: Row) => Promise<void> | void;
@@ -30,6 +33,8 @@ const trainers = (db: DB): Opt[] => activeTrainers(db).map((t) => ({ value: t.id
 const trainees = (db: DB): Opt[] => db.trainees.map((t) => ({ value: t.id, label: `${t.full_name} · ${db.cohorts.find((c) => c.id === t.cohort_id)?.name.split(' - ')[0] ?? ''}` }));
 const cohorts = (db: DB): Opt[] => db.cohorts.map((c) => ({ value: c.id, label: c.name }));
 const none = (label: string): Opt => ({ value: '', label });
+/** Whether this is somebody else's profile (a new trainer has none yet). */
+const others = (r: Row, s: Ctx) => !!r.id && Number(r.id) !== Number((s.db as any).signed_in_as);
 
 export const TRAINER_SESSION_TYPES = ['1:1 Coaching', 'Calibration Review', 'Session Observation', 'Feedback', 'Recognition'];
 export const TRAINER_FOCUS = ['Coaching Quality', 'Scoring Consistency', 'Facilitation', 'Follow-up Discipline', 'Attendance Tracking', 'Admin & Reporting', 'Other'];
@@ -38,12 +43,8 @@ export const SHARE_OPTIONS = [{ value: 'Private', label: 'Private: only Matt (Le
 export const TEXT_COLORS = ['Red', 'Orange', 'Yellow', 'Green', 'Blue', 'Indigo', 'Violet'];
 export const FOCUS_METRICS = ['Communication', 'Accuracy', 'Attendance', 'Tool Mastery', 'Productivity', 'Compliance (Company Policies)', 'Overall Check-In'];
 export const PLAN_TYPES = ['Remediation / At-Risk', 'Skill Improvement', 'Attendance Recovery', 'Fast-Track / Upskill'];
-export const PLAN_STATUSES = ['Draft', 'Active', 'Completed', 'On Hold', 'Escalated'];
-export const TASK_STATUSES = ['To Do', 'In Progress', 'Blocked', 'Done'];
 export const FLAG_CATEGORIES = ['Tech Issue', 'Tools & Access', 'Compliance', 'Other'];
 export const FLAG_SEVERITIES = ['Low', 'Medium', 'High', 'Critical'];
-export const FLAG_STATUSES = ['Open', 'In Progress', 'Resolved'];
-export const COST_CATEGORIES = ['Trainer Salaries', 'Tools & Software', 'Trainee Stipends', 'Training Materials', 'Other'];
 
 export const PLAN_TEMPLATES: Record<string, { title: string; plan_type: string; target_metric: string; steps: [string, 'trainee' | 'owner', number][] }> = {
   'Attendance Recovery Plan': {
@@ -85,7 +86,7 @@ export const FORMS: Record<string, FormDef> = {
       { name: 'observation', label: 'Observation / Root Cause', type: 'textarea', required: true, full: true },
       { name: 'action_plan', label: "Trainer's Action Plan", type: 'textarea', required: true, full: true },
       { name: 'follow_up_date', label: 'Follow-up Date', type: 'date', required: true },
-      { name: 'status', label: 'Status', type: 'select', required: true, options: () => ['Open', 'In Progress', 'Resolved'] },
+      { name: 'status', label: 'Status', type: 'select', required: true, options: () => LOG_STATUSES },
       { name: 'needs_calibration', label: 'Needs Team Calibration (pushes to Home Hub)', type: 'checkbox', full: true },
     ],
     defaults: (s) => ({ date: todayStr(), trainer_id: s.me, status: 'Open', follow_up_date: addDays(todayStr(), 3), focus_metric: 'Communication' }),
@@ -104,7 +105,6 @@ export const FORMS: Record<string, FormDef> = {
       { name: 'start_date', label: 'Start Date', type: 'date', required: true },
       { name: 'target_date', label: 'Target Completion Date', type: 'date', required: true },
       { name: 'summary_notes', label: 'Summary Notes', type: 'textarea', full: true },
-      { name: 'is_visible_on_portal', label: 'Visible on Trainee Portal (publishes the plan and trainee-assigned milestones)', type: 'checkbox', full: true },
     ],
     defaults: (s) => ({ owner_trainer_id: s.me, plan_type: 'Skill Improvement', status: 'Active', start_date: todayStr(), target_date: addDays(todayStr(), 14), _template: '' }),
     validate: (r) => (r.target_date < r.start_date ? 'Target completion date must be on or after the start date' : null),
@@ -120,7 +120,6 @@ export const FORMS: Record<string, FormDef> = {
         for (const m of steps) await s.create('action_plan_milestones', { ...m, action_plan_id: saved.id }, { silent: true });
         s.openPlan(saved.id);
       }
-      if (saved.is_visible_on_portal && saved.status !== 'Draft' && !initial.is_visible_on_portal && s.db.settings.sync_out_action_plans === '1') await s.syncNow({ direction: 'outbound', entity: 'Action Plans' });
     },
   },
   milestone: {
@@ -157,6 +156,7 @@ export const FORMS: Record<string, FormDef> = {
   },
   feedback: {
     table: 'feedback_logs', noun: 'Feedback',
+    onChange: (row, name) => (name === 'cohort_id' ? { ...row, trainee_id: '' } : row), // whoever was chosen is of another batch
     fields: [
       { name: 'date', label: 'Date', type: 'date', required: true },
       { name: 'cohort_id', label: 'Cohort', type: 'select', required: true, options: cohorts },
@@ -169,22 +169,11 @@ export const FORMS: Record<string, FormDef> = {
       { name: 'comments', label: 'Key Takeaways', type: 'textarea', full: true },
       { name: 'improvement_suggestions', label: 'Suggestions for Improvement', type: 'textarea', full: true },
     ],
-    defaults: (s) => ({ date: todayStr(), status: 'New', source: 'manual', form_source_url: s.db.settings.feedback_form_url, cohort_id: s.filters.cohortId === 'all' ? '' : s.filters.cohortId }),
-  },
-  cost: {
-    table: 'dept_costs', noun: 'Cost Entry',
-    fields: [
-      { name: 'month_year', label: 'Month', type: 'month', required: true },
-      { name: 'category', label: 'Category', type: 'select', required: true, options: () => COST_CATEGORIES },
-      { name: 'cohort_id', label: 'Cohort', type: 'select', options: (db) => [none('— Department-wide —'), ...cohorts(db)] },
-      { name: 'description', label: 'Description' },
-      { name: 'budgeted_amount', label: 'Budgeted Amount', type: 'number', required: true, min: 0, step: 0.01 },
-      { name: 'actual_amount', label: 'Actual Amount', type: 'number', required: true, min: 0, step: 0.01 },
-    ],
-    defaults: (s) => ({ month_year: todayStr().slice(0, 7), category: 'Tools & Software', created_by_id: s.me }),
+    defaults: (s) => ({ date: todayStr(), status: 'New', source: 'manual', cohort_id: s.filters.cohortId === 'all' ? '' : s.filters.cohortId }),
   },
   event: {
     table: 'schedule_events', noun: 'Schedule Block',
+    locked: (r) => (fromGoogle(r) ? 'This comes from Google Calendar. Change it there, and it changes here within 15 minutes.' : ''),
     fields: [
       { name: 'title', label: 'Title', required: true, full: true },
       { name: 'trainer_id', label: 'Trainer', type: 'select', required: true, options: trainers },
@@ -204,7 +193,6 @@ export const FORMS: Record<string, FormDef> = {
       { name: 'url', label: 'Link URL', type: 'url', required: true, full: true, placeholder: 'https://…' },
       { name: 'description', label: 'Description', type: 'textarea', full: true },
       { name: 'is_pinned', label: 'Pin (shows on Home Hub for Management Updates)', type: 'checkbox', full: true },
-      { name: 'publish_to_portal', label: 'Push to trainee-facing Portal', type: 'checkbox', full: true },
     ],
     defaults: () => ({ category: 'Curriculum' }),
     submit: async (row, s, initial) => {
@@ -217,10 +205,11 @@ export const FORMS: Record<string, FormDef> = {
     fields: [
       { name: 'name', label: 'Name', required: true },
       { name: 'role', label: 'Role', required: true },
-      { name: 'email', label: 'Email', type: 'email', required: true },
+      { name: 'email', label: 'Email', type: 'email' },
       { name: 'color_code', label: 'Calendar color', type: 'color' },
-      { name: 'external_portal_id', label: 'Portal Staff ID (optional)' },
-      { name: 'is_active', label: 'Active (appears in dropdowns and filters)', type: 'checkbox', full: true },
+      { name: 'is_active', label: 'Active (untick when they leave the team: they are signed out everywhere, and their logs and hours stay)', type: 'checkbox', full: true, show: others },
+      { name: 'pin', label: 'Lead PIN', type: 'password', required: true, full: true, help: 'Needed for another trainer’s profile, and to change who the Lead is: who approves overtime and reads the trainer coaching notes.',
+        show: (r, s) => !(s.db as any).is_lead && (others(r, s) || leads(r) !== leads(byId(s.db.trainers, r.id))) },
     ],
     defaults: (s) => ({ role: 'Trainer', is_active: 1, color_code: ['#ee7fac', '#008a17', '#f2a600', '#ec4647'][s.db.trainers.length % 4] }),
     after: (saved, _r, s, initial) => { if (!initial.id && canOpenWorkspace(s.db, saved.id)) s.navigate(`/workspace/${saved.id}`); },
@@ -231,7 +220,7 @@ export const FORMS: Record<string, FormDef> = {
     fields: [
       { name: 'full_name', label: 'Full Name', required: true },
       { name: 'email', label: 'Email', type: 'email' },
-      { name: 'cohort_id', label: 'Cohort / Batch', type: 'select', required: true, options: cohorts },
+      { name: 'cohort_id', label: 'Cohort / Batch', type: 'select', required: true, options: cohorts, help: 'For someone in training on the Portal, the batch they have there counts' },
       { name: 'external_portal_id', label: 'Portal ID', placeholder: 'PRT-TRN-…' },
       { name: 'discord_name', label: 'Discord Name', placeholder: 'As it appears on the Discord sheet', help: 'Only needed when it differs from the full name' },
       { name: 'pre_training_score', label: 'Pre-Training Baseline (%)', type: 'number', min: 0, max: 100 },
@@ -248,6 +237,7 @@ export const FORMS: Record<string, FormDef> = {
     defaults: (s) => ({ overall_status: 'On Track', deployment_status: 'In Training', cohort_id: s.filters.cohortId === 'all' ? '' : s.filters.cohortId }),
     validate: (r) => (r.deployment_status === 'Deployed' && !r.deployment_date ? 'Add a deployment date for deployed trainees' : null),
     after: async (saved, _r, s, initial) => { if (initial.id && saved.deployment_status !== initial.deployment_status) await s.refresh(); }, // absences that were only assumed are gone
+    confirmDelete: (r) => `Delete ${r.full_name}? Everything saved about them goes too: attendance, coaching logs, action plans, scores and their profile. This cannot be undone.\n\nIf they only left the training, set their Deployment Status instead.`,
   },
   cohort: {
     table: 'cohorts', noun: 'Batch',
@@ -275,7 +265,7 @@ export const FORMS: Record<string, FormDef> = {
       { name: 'owner_trainer_id', label: 'Owner (following up)', type: 'select', required: true, options: trainers },
       { name: 'description', label: 'Details', type: 'textarea', full: true },
       { name: 'impact', label: 'Impact on training', full: true, placeholder: 'e.g. Missed 2 hours of ticket practice' },
-      { name: 'status', label: 'Status', type: 'select', required: true, options: () => FLAG_STATUSES },
+      { name: 'status', label: 'Status', type: 'select', required: true, options: () => LOG_STATUSES },
       { name: 'resolution_notes', label: 'Resolution notes', type: 'textarea', full: true },
     ],
     defaults: (s) => ({ date: todayStr(), category: 'Tech Issue', severity: 'Medium', status: 'Open', reported_by_trainer_id: s.me, owner_trainer_id: s.me }),
@@ -288,7 +278,7 @@ export const FORMS: Record<string, FormDef> = {
   trainerCoaching: {
     table: 'trainer_coaching', noun: 'Trainer Coaching Note',
     fields: [
-      { name: 'trainer_id', label: 'Trainer', type: 'select', required: true, options: (db) => activeTrainers(db).filter((t) => !/lead/i.test(t.role || '')).map((t) => ({ value: t.id, label: t.name })) },
+      { name: 'trainer_id', label: 'Trainer', type: 'select', required: true, options: (db) => activeTrainers(db).filter((t) => !leads(t)).map((t) => ({ value: t.id, label: t.name })) },
       { name: 'date', label: 'Date', type: 'date', required: true },
       { name: 'session_type', label: 'Type', type: 'select', required: true, options: () => TRAINER_SESSION_TYPES },
       { name: 'focus', label: 'Focus', type: 'select', required: true, options: () => TRAINER_FOCUS },
@@ -325,7 +315,8 @@ export const FORMS: Record<string, FormDef> = {
       { name: 'reasons', label: 'Turnover Reasons', type: 'textarea', full: true, placeholder: 'Performance issues, personal and health problems, …' },
       { name: 'notes', label: 'Notes', type: 'textarea', full: true },
     ],
-    validate: (r) => {
+    validate: (r, s, initial) => {
+      if (s.db.outcome_stats.some((x) => x.id !== initial.id && Number(x.year) === r.year && Number(x.quarter) === Number(r.quarter))) return `Q${r.quarter} ${r.year} has its figures already: open that quarter to change them`;
       const left = ['retained', 'still_training', 'resigned_after', 'vlf', 'end_of_project', 'resigned_before', 'transferred'].reduce((a, k) => a + (Number(r[k]) || 0), 0);
       return left > (Number(r.endorsed) || 0) ? `The outcomes add up to ${left}, more than the ${r.endorsed || 0} endorsed to training` : null;
     },
@@ -354,6 +345,8 @@ export const FORMS: Record<string, FormDef> = {
       { name: 'pct', label: '% Excellent', type: 'number', required: true, min: 0, max: 100, step: 0.1 },
     ],
     defaults: () => ({ year: thisYear(), area: 'Trainer Effectiveness' }),
+    validate: (r, s, initial) => (s.db.excellence_ratings.some((x) => x.id !== initial.id && Number(x.year) === r.year && x.area === r.area && x.metric.toLowerCase() === r.metric.toLowerCase())
+      ? `${r.metric} has a rating for ${r.year} already: change that one` : null),
   },
   competency: {
     table: 'competency_scores', noun: 'Competency Score',
@@ -381,6 +374,10 @@ function EntityForm({ kind, initial }: { kind: string; initial: Row }) {
   const s = useStore();
   const def = FORMS[kind];
   const editing = !!initial.id;
+  const locked = (editing && def.locked?.(initial)) || '';
+  // The record as it was when this form was opened. Only what differs from it is sent, so that what somebody else changed in the meantime stays.
+  const [was] = useState<Row>(() => (editing && byId((s.db as any)[def.table] || [], initial.id)) || {});
+  const changing: Ctx = { ...s, update: (table, id, d, o) => s.update(table, id, Object.fromEntries(Object.entries(d).filter(([k, v]) => (v ?? null) !== (was[k] ?? null))), o) };
   const [row, setRow] = useState<Row>(() => {
     const r: Row = { ...(editing ? {} : def.defaults?.(s) || {}), ...initial };
     // An admin device (team password) has no trainer, so trainer fields start empty and must be chosen.
@@ -425,11 +422,11 @@ function EntityForm({ kind, initial }: { kind: string; initial: Row }) {
     for (const [k, v] of Object.entries(row)) if (!(k in data) && !k.startsWith('_') && k !== 'id' && !def.fields.some((f) => f.name === k)) data[k] = v;
     setErrors(errs);
     if (Object.values(errs).some(Boolean)) return setFormError('Please fix the highlighted fields.');
-    const msg = def.validate?.(data);
+    const msg = def.validate?.(data, s, initial);
     if (msg) return setFormError(msg);
     setFormError('');
     setBusy(true);
-    const saved = def.submit ? await def.submit(data, s, initial) : editing ? await s.update(def.table, initial.id, data, { toast: `${def.noun} updated` }) : await s.create(def.table, data, { toast: `${def.noun} added` });
+    const saved = def.submit ? await def.submit(data, changing, initial) : editing ? await changing.update(def.table, initial.id, data, { toast: `${def.noun} updated` }) : await s.create(def.table, data, { toast: `${def.noun} added` });
     if (saved) {
       s.closeForm();
       await def.after?.(saved, row, s, initial);
@@ -439,12 +436,13 @@ function EntityForm({ kind, initial }: { kind: string; initial: Row }) {
 
   return (
     <Modal
-      title={`${editing ? 'Edit' : 'New'} ${def.noun}`}
+      title={locked ? def.noun : `${editing ? 'Edit' : 'New'} ${def.noun}`}
       onClose={s.closeForm}
     >
       <form onSubmit={submit} noValidate>
         <div className="modal-body">
-          <div className="form-grid">
+          {locked && <p className="muted mb">{locked}</p>}
+          <fieldset className="form-grid" disabled={!!locked}>
             {fields.map((f) => {
               const v = row[f.name] ?? '';
               const cls = `input ${errors[f.name] ? 'invalid' : ''}`;
@@ -473,24 +471,24 @@ function EntityForm({ kind, initial }: { kind: string; initial: Row }) {
                   ) : f.type === 'textarea' ? (
                     <textarea id={`f-${f.name}`} className={`${cls} ${f.name === 'content' && row.text_color ? `tc-${String(row.text_color).toLowerCase()}` : ''}`} value={v} placeholder={f.placeholder} onChange={(e) => set(f.name, e.target.value)} />
                   ) : (
-                    <input id={`f-${f.name}`} className={cls} type={f.type || 'text'} value={v} min={f.min} max={f.max} step={f.step ?? (f.type === 'number' ? 'any' : undefined)} placeholder={f.placeholder} onChange={(e) => set(f.name, e.target.value)} style={f.type === 'color' ? { padding: 2, height: 34 } : undefined} />
+                    <input id={`f-${f.name}`} className={cls} type={f.type || 'text'} value={v} min={f.min} max={f.max} step={f.step ?? (f.type === 'number' ? 'any' : undefined)} placeholder={f.placeholder} autoComplete={f.type === 'password' ? 'off' : undefined} onChange={(e) => set(f.name, e.target.value)} style={f.type === 'color' ? { padding: 2, height: 34 } : undefined} />
                   )}
                   {f.help && !errors[f.name] && <span className="small faint">{f.help}</span>}
                   {errors[f.name] && <span className="err">{errors[f.name]}</span>}
                 </div>
               );
             })}
-          </div>
+          </fieldset>
           {formError && <p className="err mt" style={{ color: 'var(--bad)' }} role="alert">{formError}</p>}
         </div>
         <div className="modal-foot">
-          {editing && def.canDelete !== false && (
-            <button type="button" className="btn btn-danger" style={{ marginRight: 'auto' }} onClick={async () => (await s.remove(def.table, initial.id, { toast: `${def.noun} deleted` })) && s.closeForm()}>
+          {editing && !locked && def.canDelete !== false && (
+            <button type="button" className="btn btn-danger" style={{ marginRight: 'auto' }} onClick={async () => (await s.remove(def.table, initial.id, { toast: `${def.noun} deleted`, confirm: def.confirmDelete?.(initial) })) && s.closeForm()}>
               <Trash2 size={14} /> Delete
             </button>
           )}
-          <button type="button" className="btn" onClick={s.closeForm}>Cancel</button>
-          <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : editing ? 'Save Changes' : `Create ${def.noun}`}</button>
+          <button type="button" className="btn" onClick={s.closeForm}>{locked ? 'Close' : 'Cancel'}</button>
+          {!locked && <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : editing ? 'Save Changes' : `Create ${def.noun}`}</button>}
         </div>
       </form>
     </Modal>

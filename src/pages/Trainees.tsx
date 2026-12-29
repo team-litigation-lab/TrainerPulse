@@ -14,16 +14,13 @@ import { decisionOf, earlyBy, fmtSpan, markOf, overtimeOf } from '../lib/overtim
 import { Five, ScoreModal } from '../components/ScoreModal';
 import { Badge, Empty, Modal, Progress, Seg } from '../components/ui';
 import { attendanceRate, cohortName, openPlans, planProgress, trainerName, type Row } from '../lib/metrics';
-import { LITIGATION, scheduleOf, setRules, traineeStatus } from '../lib/program';
+import { LITIGATION, scheduleOf, traineeStatus } from '../lib/program';
 import { isRefresher, onlyRefreshers, ownTrainings, standingOn, trainedIn, type Own } from '../lib/refreshers';
 import { batchTone } from '../lib/trainingDays';
 import { five, progressOf, scoreOf, stampsOf, totalOf, TRAININGS, type Training } from '../lib/scorecard';
 import { useClickAway } from '../lib/useClickAway';
-import { addDays, fmtDate, fmtFull, pct, popTop, startOfWeek, todayStr } from '../lib/util';
+import { addDays, fmtDate, fmtFull, MONITORING, pct, popTop, startOfWeek, todayStr } from '../lib/util';
 
-export function portalUrl(base: string, t: Row) {
-  return `${(base || '').replace(/\/+$/, '')}/trainees/${encodeURIComponent(t.external_portal_id)}`;
-}
 
 /** "07:56:00" → "7:56a" for the narrow day cells. */
 const shortClock = (t?: string | null) => { const m = /^(\d{2}):(\d{2})/.exec(String(t || '')); if (!m) return ''; const h = Number(m[1]); return `${h % 12 || 12}:${m[2]}${h % 24 < 12 ? 'a' : 'p'}`; };
@@ -175,10 +172,10 @@ function SheetLookup({ name, date, onClose }: { name: string; date: string; onCl
   );
 }
 
-/** Learning Curve colors: a number by band (85+ high, 75–84 middle, below 75 low), or words like Fast/Average/Slow. */
+/** Learning Curve colors: a number by band (85+ high, 75–84 middle, below 75 low), also "4/5", or words like Fast/Average/Slow. */
 export function lcTone(v: string): string {
-  const n = parseFloat(v.replace(/[^\d.]/g, ''));
-  if (/\d/.test(v) && Number.isFinite(n)) { const pctv = n <= 1 && /\./.test(v) ? n * 100 : n <= 5 && !/%/.test(v) ? n * 20 : n; return pctv >= 85 ? 'good' : pctv >= 75 ? 'warn' : 'bad'; }
+  const of = /(\d+(?:\.\d+)?)\s*(?:\/|out of)\s*([1-9]\d*)/i.exec(v), n = of ? (Number(of[1]) / Number(of[2])) * 100 : parseFloat(v.replace(/[^\d.]/g, ''));
+  if (of || (/\d/.test(v) && Number.isFinite(n))) { const pctv = of ? n : n <= 1 && /\./.test(v) ? n * 100 : n <= 5 && !/%/.test(v) ? n * 20 : n; return pctv >= 85 ? 'good' : pctv >= 75 ? 'warn' : 'bad'; }
   if (/high|fast|excellent|strong|quick|advanced|above/i.test(v)) return 'good';
   if (/average|moderate|medium|steady|fair|on track/i.test(v)) return 'warn';
   if (/low|slow|poor|weak|below|struggl/i.test(v)) return 'bad';
@@ -224,7 +221,6 @@ export default function Trainees() {
   const inView = (c: Row) => filters.cohortId === 'all' || c.id === filters.cohortId;
   const cohorts = db.cohorts.filter((c) => inView(c) && !onlyRefreshers(db, c)).sort((a, b) => (b.start_date || '').localeCompare(a.start_date || ''));
   // Total Scorecard, out of 5: each training's score from its course on the Portal, or entered here, and their average.
-  setRules(db);
   const trainings = TRAININGS.filter((c) => !c.extra || db.trainees.some((t) => scoreOf(db, t.id, c.id)));
   const stamps = useMemo(() => stampsOf(db), [db.attendance_records]);
   const [scoring, setScoring] = useState<{ trainee: Row; training: Training } | null>(null);
@@ -244,7 +240,7 @@ export default function Trainees() {
         <div className="strong row" style={{ gap: 8 }}>{profiles.has(t.id) && <Avatar id={t.id} />}{t.full_name}</div>
         {from && <span className="small muted">{from} </span>}
         {t.external_portal_id && (
-          <a className="badge outline" href={portalUrl(db.settings.portal_base_url, t)} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} title="Open profile in the main Portal">
+          <a className="badge outline" href={MONITORING} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} title="Open Trainee Monitoring on LSH Nexus">
             {t.external_portal_id} <ExternalLink size={10} />
           </a>
         )}
@@ -294,7 +290,7 @@ export default function Trainees() {
         <div className="row wrap">
           <Seg options={['All', 'In Training'] as const} value={scope} onChange={setScope} />
           <Seg options={['Performance', 'Attendance Matrix'] as const} value={view} onChange={setView} />
-          <button className="btn" onClick={() => s.syncNow({ direction: 'inbound', entity: 'Attendance' })} disabled={s.syncing}><DownloadCloud size={14} /> Import Check-ins</button>
+          <button className="btn" onClick={() => s.readSheet()} disabled={s.syncing} title="Reads the Discord sheet now; it is read every 15 minutes by itself"><DownloadCloud size={14} /> Import Check-ins</button>
           <button className="btn btn-primary" onClick={() => setAdding(true)}><UserPlus size={14} /> Add Trainees</button>
           <button className="btn" onClick={() => s.openForm('cohort')}><Plus size={14} /> New Batch</button>
           <button className="btn btn-primary" onClick={() => s.openForm('trainee')}><Plus size={14} /> New Trainee</button>

@@ -2,9 +2,9 @@ import { Download, Printer } from 'lucide-react';
 import { useStore } from '../store';
 import { Modal } from './ui';
 import { trainerName, type Row } from '../lib/metrics';
-import { inStay, leftOn } from '../lib/moves';
+import { inStay } from '../lib/moves';
 import { scheduleOf, traineeStatus } from '../lib/program';
-import { onRefresher, teamOf } from '../lib/refreshers';
+import { onRefresher, standingOn, teamOf } from '../lib/refreshers';
 import { fmtClock } from '../lib/attendance';
 import { fmtFull, todayStr } from '../lib/util';
 import { downloadXlsx } from '../lib/xlsx';
@@ -27,7 +27,7 @@ export function BatchReport({ c, onClose }: { c: Row; onClose: () => void }) {
   };
   const rows = people.map((t) => {
     // only the days the trainee was in this batch's training: up to the day they left, if they left, and none of a refresher's
-    const mine = days.filter((d) => (!t.exit_date || d <= t.exit_date) && inStay(t, d) && !leftOn(t, d) && !onRefresher(t, d));
+    const mine = days.filter((d) => inStay(t, d) && !standingOn(t, d).away && !onRefresher(t, d));
     const n = Object.fromEntries(COLS.map((k) => [k, 0])) as Record<(typeof COLS)[number], number>;
     const ins: number[] = [];
     for (const d of mine) {

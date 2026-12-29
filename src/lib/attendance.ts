@@ -4,7 +4,9 @@
  */
 import type { Row } from './metrics';
 import { awayOn, joinedOn } from './moves';
+import { hasName, nameWords } from './names';
 import { scheduleOf } from './program';
+import { toMinutes } from './util';
 
 // ---- Discord sheet ------------------------------------------------------------------------------
 /** One row as read from the Discord sheet: who, when (the cell exactly as written), and optionally the message and role. */
@@ -60,27 +62,30 @@ export function parseStamp(raw: string, tz = 'America/New_York'): Stamp | null {
   return null;
 }
 
-/** Lowercase letters and spaces only, so "Juan Dela Cruz | Batch 12 🎧" and "juan.delacruz" compare by their words. */
-const words = (s: string) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[|(\[{].*$/, '').replace(/[^a-z]+/g, ' ').trim();
-const squash = (s: string) => words(s).replace(/ /g, '');
+/** A Discord name without what stands in brackets before it or follows it: "[LSH] Ana Cruz (she) | Batch 12" is "Ana Cruz". */
+const bare = (s: string) => s.replace(/^(\s*[[({][^\])}]*[\])}])+/, '').replace(/[|(\[{].*$/, '');
+/** Small letters only, so that "Juan Dela Cruz | Batch 12 🎧" and "juan.delacruz" are the same. */
+const squash = (s: string) => bare(String(s || '')).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]+/g, '');
+
+const low = (s?: string | null) => String(s || '').trim().toLowerCase();
+/** The numbers in a name: they are all that tells mark01 from mark02. */
+const digits = (s: string) => bare(s).replace(/\D/g, '');
 
 /**
- * Finds the trainee a Discord name belongs to: their Discord name first (set on the trainee), then their full
- * name, then first + last name both in the Discord name. Anyone else (trainers, staff) is not a trainee: null.
+ * Finds the trainee a Discord name belongs to: their Discord name first (set on the trainee; exactly as it is, else
+ * written a little differently), then their full name, then first + last name both in the Discord name. Anyone else
+ * (trainers, staff) is not a trainee: null.
  */
 export function matchTrainee<T extends { id: number; full_name: string; discord_name?: string | null }>(name: string, trainees: T[]): T | null {
+  const named = trainees.filter((t) => low(t.discord_name)), exact = named.find((t) => low(t.discord_name) === low(name));
+  if (exact) return exact;
   const n = squash(name);
   if (!n) return null;
-  const raw = String(name).trim().toLowerCase();
-  const byHandle = trainees.find((t) => t.discord_name && (String(t.discord_name).trim().toLowerCase() === raw || squash(t.discord_name) === n));
-  if (byHandle) return byHandle;
+  const near = named.filter((t) => squash(t.discord_name!) === n && new Set([name, t.discord_name!].map(digits).filter(Boolean)).size < 2);
+  if (near.length === 1) return near[0];
   const full = trainees.filter((t) => squash(t.full_name) === n);
   if (full.length === 1) return full[0];
-  const w = new Set(words(name).split(' '));
-  const both = trainees.filter((t) => {
-    const parts = words(t.full_name).split(' ').filter(Boolean);
-    return parts.length >= 2 && w.has(parts[0]) && w.has(parts[parts.length - 1]);
-  });
+  const both = trainees.filter((t) => nameWords(t.full_name).length > 1 && hasName(bare(name), t.full_name));
   return both.length === 1 ? both[0] : null;
 }
 
@@ -169,7 +174,8 @@ export function extractStamps<T extends { id: number; full_name: string; discord
     const all = d.all.sort(), ins = d.ins.sort(), outs = d.outs.sort();
     // Someone who forgot to log in has only a log-out: that is not a very late log-in.
     const time_in = ins[0] || all.find((t) => !outs.includes(t)) || null;
-    const time_out = outs.length ? outs[outs.length - 1] : all.length > 1 && all[all.length - 1] !== time_in ? all[all.length - 1] : null;
+    const last = all[all.length - 1];
+    const time_out = outs.length ? outs[outs.length - 1] : last !== time_in && !ins.includes(last) ? last : null; // logging in once more is no log-out
     return { trainee_id: d.trainee_id, date: d.date, time_in, time_out: time_out && (!time_in || time_out > time_in) ? time_out : null, sessions: sessionsOf(ins, outs) };
   });
   const reasons = [...why.values()].map((w) => ({ trainee_id: w.trainee_id, date: w.date, reason: w.reasons.join(' · ').slice(0, 500) }));
@@ -181,8 +187,9 @@ export function extractStamps<T extends { id: number; full_name: string; discord
  * their batch (no weekend, holiday or off day), once the batch is on the sheet and, for a day gone by, once they are too:
  * who has just joined a batch did not miss its first weeks, and who was away did not miss the days until they came back
  * (src/lib/moves.ts). Never a refresher (src/lib/refreshers.ts).
- * `first`: each trainee's first day with a time stamp in the batch they have now. Who moved to it from another one is
- * expected only after that day: nobody told TrainerPulse which day they start.
+ * `first`: each trainee's first day with a time stamp in the batch they have now (one from before it began is of an
+ * earlier batch). Who moved to it from another one is expected only after that day: nobody told TrainerPulse which day
+ * they start.
  */
 export function whoIsExpected(trainees: Row[], cohorts: Row[], first: Map<number, string>, today: string): (t: Row, date: string) => boolean {
   const byId = new Map(cohorts.map((c) => [c.id, c])), began = new Map<number, string>(), days = new Map<number, Set<string>>();
@@ -190,9 +197,15 @@ export function whoIsExpected(trainees: Row[], cohorts: Row[], first: Map<number
   const trainingDays = (c: Row) => { let x = days.get(c.id); if (!x) days.set(c.id, x = new Set(scheduleOf(c).flatMap((s) => s.days))); return x; };
   return (t, date) => {
     const c = byId.get(t.cohort_id);
-    return t.deployment_status === 'In Training' && !!c?.start_date && date >= c.start_date && !(c.end_date && date > c.end_date) && !awayOn(t, date)
+    return t.deployment_status === 'In Training' && !!c?.start_date && date >= c.start_date && !awayOn(t, date)
       && (began.get(c.id) || '9') <= date && ((date === today && !joinedOn(t)) || (first.get(t.id) || '9') < date) && trainingDays(c).has(date);
   };
+}
+
+/** When someone without a log-in counts as not coming in that day: at the time set for it, or an hour after their start when that is later. HH:MM. */
+export function noShowAt(settings: Row, from?: string): string {
+  const set = /^\d{2}:\d{2}$/.test(settings.no_stamp_after || '') ? settings.no_stamp_after : '10:00', hour = toMinutes(from) + 60; // NaN without a start
+  return hour > toMinutes(set) ? `${pad(Math.floor(hour / 60))}:${pad(hour % 60)}` : set;
 }
 
 /** Status for a day with a Time In: Late after the "late after" time (HH:MM, optional), else Present. */

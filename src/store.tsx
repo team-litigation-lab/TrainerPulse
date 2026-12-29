@@ -1,7 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { answered, keepSame, takePlace, useFresh, type Answer } from './lib/fresh';
 import type { DB, Filters, Row } from './lib/metrics';
-import { setZone, thisYear } from './lib/util';
+import { setRules } from './lib/program';
+import { setZone, thisYear, todayStr } from './lib/util';
 import { TeamPassword } from './pages/Auth';
 
 class ApiError extends Error {
@@ -48,19 +49,24 @@ type Store = {
   planId: number | null;
   openPlan: (id: number | null) => void;
   syncing: boolean;
-  syncNow: (filter?: { direction?: string; entity?: string }, retryId?: number) => Promise<void>;
+  /** Reads who is in training, and their scores, from the Portal. */
+  syncNow: () => Promise<void>;
+  /** Reads the log-ins and log-outs from the Discord sheet. */
+  readSheet: () => Promise<void>;
   saveSettings: (patch: Row, toastMsg?: string) => Promise<void>;
   /** How many surveys have come in since whoever is signed in last had Survey Summary open. */
   newSurveys: number;
   /** Survey Summary has shown every survey up to `last`, `fresh` of them for the first time. */
   sawSurveys: (last: number, fresh: number) => void;
-  testConnection: () => Promise<void>;
 };
 
 const Ctx = createContext<Store>(null as any);
 export const useStore = () => useContext(Ctx);
 
-const readRoute = () => window.location.hash.replace(/^#/, '') || '/home';
+/** Addresses from before these pages moved: a saved link still opens the right one. */
+const MOVED: Record<string, string> = { '/coaching': '/trainees/coaching', '/flags': '/trainees/flags', '/operations/schedule': '/schedule' };
+/** The page after "#" in the address, without anything a link may have added behind it (?…). */
+const readRoute = () => { const r = window.location.hash.replace(/^#/, '').split('?')[0] || '/home'; return MOVED[r] || r; };
 
 export function StoreProvider({ children, toasts }: { children: ReactNode; toasts: (t: Toast[]) => ReactNode }) {
   const [db, setDb] = useState<DB | null>(null);
@@ -71,6 +77,20 @@ export function StoreProvider({ children, toasts }: { children: ReactNode; toast
   const [toastList, setToasts] = useState<Toast[]>([]);
   const [place, setPlace] = useState(takePlace); // set when the page has just moved on to a new version by itself
   const [filters, setF] = useState<Filters>(place?.filters || { cohortId: 'all', range: 'YTD', year: thisYear(), from: '', to: '' });
+  // A page left open overnight shows the new day, on every page.
+  const [day, setDay] = useState('');
+  useEffect(() => {
+    const look = () => setDay(todayStr()), id = window.setInterval(look, 30000);
+    window.addEventListener('focus', look);
+    return () => { window.clearInterval(id); window.removeEventListener('focus', look); };
+  }, []);
+  // Left open over New Year, it moves on to the new year with the calendar, unless another one was chosen.
+  const year = db ? thisYear() : 0, before = useRef(0);
+  useEffect(() => {
+    const last = before.current;
+    if (year) before.current = year;
+    if (last && year > last) setF((f) => (f.year === last ? { ...f, year } : f));
+  }, [year]);
   const [me, setMeState] = useState<number>(Number(localStorage.getItem('tp_me')) || 0);
   const [theme, setTheme] = useState<'light' | 'dark'>((localStorage.getItem('tp_theme_v2') as any) || 'light'); // white by default
   const [route, setRoute] = useState(readRoute());
@@ -145,6 +165,7 @@ export function StoreProvider({ children, toasts }: { children: ReactNode; toast
     localStorage.setItem('tp_theme_v2', theme);
   }, [theme]);
 
+  if (db) setRules(db); // before any page works with training days
   const patchTable = (table: string, fn: (rows: Row[]) => Row[]) => setDb((d) => (d ? ({ ...d, [table]: fn(d[table] || []) } as DB) : d));
 
   const store = useMemo<Store | null>(() => {
@@ -159,7 +180,7 @@ export function StoreProvider({ children, toasts }: { children: ReactNode; toast
       create: async (table, row, opts) => {
         try {
           const saved = await http<Row>('POST', `/api/${table}`, row);
-          patchTable(table, (rows) => [...rows, saved]);
+          patchTable(table, (rows) => [...rows.filter((r) => r.id !== saved.id), saved]); // a day the sheet has filled in since may be there already
           if (!opts?.silent) toast(opts?.toast || 'Saved');
           return saved;
         } catch (e) { return fail(e); }
@@ -204,16 +225,19 @@ export function StoreProvider({ children, toasts }: { children: ReactNode; toast
         if (fresh) http('POST', '/api/survey/seen', { last }).catch(() => {}); // not saved: they are counted again the next time the data loads
       },
       syncing,
-      syncNow: async (filter, retryId) => {
+      syncNow: async () => {
         setSyncing(true);
         try {
-          const r = await http<{ logs: Row[]; data: DB }>('POST', retryId ? `/api/portal/retry/${retryId}` : '/api/portal/sync', filter || {});
+          const r = await http<{ log: Row; data: DB }>('POST', '/api/portal/sync');
           take(r.data);
-          const errors = r.logs.filter((l) => l.status === 'error');
-          if (!r.logs.length) toast('Nothing to sync — the matching sync rule is turned off', 'error');
-          else if (errors.length) toast(`Sync finished with ${errors.length} error(s): ${errors[0].message}`, 'error');
-          else toast(r.logs.length === 1 ? r.logs[0].message : `Portal sync complete · ${r.logs.reduce((n, l) => n + l.records_processed, 0)} records across ${r.logs.length} jobs`);
+          if (r.log.status === 'error') toast(`The sync stopped: ${r.log.message}`, 'error'); else toast(r.log.message);
         } catch (e) { fail(e); }
+        setSyncing(false);
+      },
+      readSheet: async () => {
+        setSyncing(true);
+        try { take((await http<{ data: DB }>('POST', '/api/discord/pull')).data); toast('Check-ins read from the Discord sheet'); }
+        catch (e) { fail(e); await refresh(); }
         setSyncing(false);
       },
       saveSettings: async (patch, toastMsg) => {
@@ -223,17 +247,8 @@ export function StoreProvider({ children, toasts }: { children: ReactNode; toast
           if (toastMsg !== '') toast(toastMsg || 'Settings saved');
         } catch (e) { fail(e); }
       },
-      testConnection: async () => {
-        setSyncing(true);
-        try {
-          const r = await http<{ ok: boolean; message: string; settings: Row }>('POST', '/api/portal/test');
-          setDb((d) => (d ? ({ ...d, settings: r.settings } as DB) : d));
-          toast(r.message, r.ok ? 'ok' : 'error');
-        } catch (e) { fail(e); }
-        setSyncing(false);
-      },
     };
-  }, [db, filters, me, theme, route, form, traineeId, planId, newSurveys, syncing, toast, refresh, take, signedOut]);
+  }, [db, day, filters, me, theme, route, form, traineeId, planId, newSurveys, syncing, toast, refresh, take, signedOut]);
 
   if (!store) {
     if (gate === 'signin') return <TeamPassword onDone={refresh} />;

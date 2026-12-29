@@ -8,6 +8,7 @@
  * saved, listed or served, and the folders of people who are not in training are never opened. Trainees upload these
  * files themselves, so a file only ever leaves this Worker as a plain picture.
  */
+import { hasName, nameWords } from '../../src/lib/names.ts';
 import { HttpError, lit, type Row, type Store } from '../db.ts';
 import { accessToken, parseSaKey } from './googleSheet.ts';
 import { ACTIVE } from './profileSheet.ts';
@@ -19,7 +20,7 @@ type File = { id: string; name: string; mimeType: string; parents?: string[]; mo
 
 export const folderIdOf = (link: string) => /\/folders\/([\w-]{10,})/.exec(link)?.[1] || /[?&]id=([\w-]{10,})/.exec(link)?.[1] || (/^[\w-]{20,}$/.test(link.trim()) ? link.trim() : '');
 
-/** A file name as plain words: "VARKResult_Angelique.png" → "VARK Result Angelique png". */
+/** A file name as plain words: "VARKResult_Maria.png" → "VARK Result Maria png". */
 export const words = (name: string) => name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/([A-Z]{2,})([A-Z][a-z])/g, '$1 $2').replace(/[^A-Za-z0-9]+/g, ' ').trim();
 
 /** IDs, clearances, health, money and contract papers, in English or Spanish: never shown, whatever else the name says. */
@@ -88,13 +89,6 @@ async function inside(d: Drive, ids: string[], more = ''): Promise<File[]> {
   return out;
 }
 
-const nameWords = (x: string) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[^a-z]+/).filter(Boolean);
-/** Does a folder's name hold the trainee's first and last name? */
-function isFor(folder: string, fullName: string): boolean {
-  const n = nameWords(fullName), f = new Set(nameWords(folder));
-  return n.length > 1 && f.has(n[0]) && f.has(n[n.length - 1]);
-}
-
 /** A batch's code as folder names have it: "B112526". */
 const codeOf = (x: unknown) => (/\b[a-z]{0,3}\d{5,8}\b/i.exec(String(x || ''))?.[0] || '').toUpperCase();
 /** Does the name have nothing in it but these words, a batch's code and what such folders are usually called? */
@@ -134,7 +128,7 @@ export async function syncScreenshots(store: Store): Promise<ScreenshotStatus> {
     const batches = named.filter((f) => f.id !== root && onlyHas(f.name, []));
     const theirs = new Map<string, { who: number; name: string; right: boolean }>(); // right: the folder's name has the trainee's batch in it
     const ownerIn = (f: File) => {
-      const same = people.filter((t) => isFor(f.name, String(t.full_name))), code = codeOf(f.name);
+      const same = people.filter((t) => hasName(f.name, t.full_name)), code = codeOf(f.name);
       const who = same.find((t) => code && codeOf(t.batch) === code) || same[0];
       return who && { who: Number(who.id), name: String(who.full_name), right: !!code && codeOf(who.batch) === code };
     };
@@ -160,6 +154,9 @@ export async function syncScreenshots(store: Store): Promise<ScreenshotStatus> {
     // where folders can only be asked about one at a time, one question by name takes fewer calls (Cloudflare allows 50 a run)
     const subs = await (d.several === false ? list(`trashed = false and mimeType = '${FOLDER}' and name contains 'Requirement'`, token) : inside(d, [...ownerOf.keys()], ` and mimeType = '${FOLDER}'`));
     for (const f of subs) { const who = ownerOf.get(parentOf(f, ownerOf)); if (who && /requirement/i.test(f.name)) reqs.set(f.id, { who, name: '' }); }
+    // Each folder is one call of the 50 that Cloudflare allows a run: too many of them would stop the rest of the job.
+    const oneByOne = (n: number) => { if (d.several === false && n > 20) throw new Error('Google answers for one folder at a time just now, and there are too many of them for one run. The pictures found before are still shown'); };
+    oneByOne(reqs.size);
     const found: (File & { who: number; full: string })[] = [];
     const deeper = new Map<string, { who: number; name: string }>();
     for (const f of await inside(d, [...reqs.keys()])) {
@@ -168,6 +165,7 @@ export async function syncScreenshots(store: Store): Promise<ScreenshotStatus> {
       if (f.mimeType === FOLDER) { if (!isPrivatePaper(f.name)) deeper.set(f.id, { who: at.who, name: f.name }); }
       else found.push({ ...f, who: at.who, full: f.name });
     }
+    oneByOne(reqs.size + deeper.size);
     for (const f of await inside(d, [...deeper.keys()])) { const at = deeper.get(parentOf(f, deeper)); if (at && f.mimeType !== FOLDER) found.push({ ...f, who: at.who, full: `${at.name} ${f.name}` }); }
     // 3. Which of the files are test results or setup pictures.
     const keep: { who: number; file: File; test: Test }[] = [];
@@ -184,7 +182,8 @@ export async function syncScreenshots(store: Store): Promise<ScreenshotStatus> {
     if (plain.length) {
       // Pictures whose names don't say: ask Google which of them have the tests' own words in them.
       const holders = [...new Set(plain.flatMap((f) => f.parents || []))].slice(0, 40);
-      const having = (text: string) => inside(d, holders, ` and mimeType contains 'image/' and ${text}`).then((x) => new Set(x.map((f) => f.id)), () => new Set<string>());
+      const images = ` and mimeType contains 'image/' and `;
+      const having = (text: string) => (d.several === false ? list(`trashed = false${images}${text}`, token) : inside(d, holders, images + text)).then((x) => new Set(x.map((f) => f.id)), () => new Set<string>());
       const [vark, dope] = await Promise.all([
         having("(fullText contains 'VARK' or fullText contains 'kinesthetic')"),
         having("fullText contains 'peacock' and (fullText contains 'dove' or fullText contains 'owl' or fullText contains 'eagle')"),

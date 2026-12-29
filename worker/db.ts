@@ -2,10 +2,6 @@
 export interface Env {
   DB: D1Database;
   ASSETS: Fetcher;
-  PORTAL_API_MODE?: string;
-  PORTAL_BASE_URL?: string;
-  PORTAL_API_TOKEN?: string;
-  PORTAL_WEBHOOK_SECRET?: string;
   APP_TZ?: string;
   PORTAL_DB?: D1Database;   // the LSH Training Portal's logins D1 (read-only)
   COURSE_KV?: KVNamespace;  // the Portal courses' KV, for attendance (read-only)
@@ -17,7 +13,6 @@ export const SCHEMA_VERSION = '22';
 export const DDL = `
 CREATE TABLE IF NOT EXISTS trainers (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  external_portal_id TEXT,
   name TEXT NOT NULL,
   email TEXT,
   role TEXT DEFAULT 'Trainer',
@@ -62,7 +57,6 @@ CREATE TABLE IF NOT EXISTS trainees (
   assessment_score REAL,
   mock_score REAL,
   qa_score REAL,
-  last_synced_at TEXT,
   discord_name TEXT,
   outcome TEXT,
   turnover_reason TEXT,
@@ -109,7 +103,6 @@ CREATE TABLE IF NOT EXISTS trainee_action_plans (
   start_date TEXT,
   target_date TEXT,
   status TEXT DEFAULT 'Draft',
-  is_visible_on_portal INTEGER DEFAULT 0,
   summary_notes TEXT,
   created_at TEXT DEFAULT (datetime('now'))
 );
@@ -133,16 +126,6 @@ CREATE TABLE IF NOT EXISTS competency_scores (
   post_score REAL,
   recorded_at TEXT
 );
-CREATE TABLE IF NOT EXISTS dept_costs (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  cohort_id INTEGER REFERENCES cohorts(id) ON DELETE SET NULL,
-  month_year TEXT NOT NULL,
-  category TEXT NOT NULL,
-  description TEXT,
-  budgeted_amount REAL DEFAULT 0,
-  actual_amount REAL DEFAULT 0,
-  created_by_id INTEGER REFERENCES trainers(id) ON DELETE SET NULL
-);
 CREATE TABLE IF NOT EXISTS feedback_logs (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   cohort_id INTEGER REFERENCES cohorts(id) ON DELETE SET NULL,
@@ -154,7 +137,6 @@ CREATE TABLE IF NOT EXISTS feedback_logs (
   support_rating REAL,
   comments TEXT,
   improvement_suggestions TEXT,
-  form_source_url TEXT,
   source TEXT DEFAULT 'manual',
   status TEXT DEFAULT 'New'
 );
@@ -178,8 +160,7 @@ CREATE TABLE IF NOT EXISTS schedule_events (
   start_datetime TEXT NOT NULL,
   end_datetime TEXT NOT NULL,
   notes TEXT,
-  source TEXT,
-  external_uid TEXT
+  source TEXT
 );
 CREATE TABLE IF NOT EXISTS personal_goals (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -202,7 +183,6 @@ CREATE TABLE IF NOT EXISTS resources (
   description TEXT,
   url TEXT,
   is_pinned INTEGER DEFAULT 0,
-  publish_to_portal INTEGER DEFAULT 0,
   updated_at TEXT DEFAULT (datetime('now'))
 );
 CREATE TABLE IF NOT EXISTS resource_acknowledgments (
@@ -402,7 +382,7 @@ CREATE TABLE IF NOT EXISTS login_attempts (
 /** Tables exposed through the generic CRUD API (system_settings, sessions and the trainees' survey are handled separately). */
 export const TABLES = [
   'trainers', 'daily_pulse_updates', 'cohorts', 'trainees', 'attendance_records', 'coaching_logs',
-  'trainee_action_plans', 'action_plan_milestones', 'competency_scores', 'dept_costs', 'feedback_logs',
+  'trainee_action_plans', 'action_plan_milestones', 'competency_scores', 'feedback_logs',
   'tasks', 'schedule_events', 'personal_goals', 'personal_reminders', 'resources',
   'resource_acknowledgments', 'portal_sync_logs', 'trainee_flags', 'roadmap_entries',
   'outcome_stats', 'report_items', 'excellence_ratings', 'trainer_coaching', 'attendance_reasons', 'course_scores', 'trainee_profiles', 'trainee_screenshots', 'shift_extensions',
@@ -412,7 +392,7 @@ export const TABLES = [
 type Col = { name: string; required: boolean };
 export const COLUMNS: Record<string, Col[]> = {};
 for (const m of DDL.matchAll(/CREATE TABLE IF NOT EXISTS (\w+) \(([\s\S]*?)\n\);/g)) {
-  COLUMNS[m[1]] = m[2].split('\n').map((l) => l.trim()).filter((l) => /^[a-z_]+ (INTEGER|TEXT|REAL)/.test(l)).map((l) => ({
+  COLUMNS[m[1]] = m[2].split('\n').map((l) => l.trim()).filter((l) => /^[a-z_0-9]+ (INTEGER|TEXT|REAL)/.test(l)).map((l) => ({
     name: l.split(' ')[0],
     required: /NOT NULL/.test(l) && !/DEFAULT|PRIMARY KEY/.test(l),
   }));
@@ -476,6 +456,14 @@ export class Store {
   async insert(table: string, data: Row): Promise<Row> {
     this.everyone = null;
     return (await this.insertStmt(table, data).first<Row>())!;
+  }
+  /** Adds a record, unless one with the same Portal ID is there already, as from another run at the same moment: then it is that one. */
+  async insertOnce(table: 'cohorts' | 'trainees', data: Row): Promise<Row> {
+    this.everyone = null;
+    const row = pick(table, data), keys = Object.keys(row), there = `FROM ${table} WHERE external_portal_id = ? COLLATE NOCASE`;
+    const made = await this.db.prepare(`INSERT INTO ${table} (${keys.join(',')}) SELECT ${keys.map(() => '?').join(',')} WHERE NOT EXISTS (SELECT 1 ${there}) RETURNING *`)
+      .bind(...keys.map((k) => row[k]), row.external_portal_id).first<Row>();
+    return made || (await this.db.prepare(`SELECT * ${there}`).bind(row.external_portal_id).first<Row>())!;
   }
   async update(table: string, id: number, data: Row): Promise<Row> {
     this.everyone = null;

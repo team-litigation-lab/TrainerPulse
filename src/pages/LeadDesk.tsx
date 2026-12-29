@@ -3,7 +3,7 @@ import { SalaryCard } from '../components/Salary';
 import { useStore } from '../store';
 import { Badge } from '../components/ui';
 import {
-  byId, cohortName, isOverdueLog, missingStamps, planNeedsReview, spotlight, teamTasks, traineeName, trainerName, type Row,
+  byId, cohortName, isOverdueLog, missingStamps, planNeedsReview, spotlight, teamTasks, traineeName, trainerName,
 } from '../lib/metrics';
 import { addDays, fmtDate, thisYear, todayStr } from '../lib/util';
 
@@ -19,7 +19,6 @@ export function LeadDesk() {
 
   // ---- Needs monitoring ----
   const items: Item[] = [];
-  const tr = (id: any) => byId(db.trainees, id);
   for (const f of db.trainee_flags.filter((x) => x.status !== 'Resolved')) {
     items.push({ level: ['High', 'Critical'].includes(f.severity) ? 0 : 1, area: 'Red Flag', item: `${traineeName(db, f.trainee_id)}: ${f.title}`, detail: `${f.category} · ${f.severity}`, owner: trainerName(db, f.owner_trainer_id), date: f.date, open: () => s.navigate('/trainees/flags') });
   }

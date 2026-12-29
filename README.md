@@ -1,15 +1,15 @@
 # TrainerPulse
 
-**Training Operations & Calibration Hub** — a centralized dashboard for a VA training team: daily calibration, trainee tracking, coaching logs and action plans, issue flagging, task delegation and scheduling, YTD / end-of-year reporting, and two-way sync with the Company / Trainee Portal.
+**Training Operations & Calibration Hub** — a centralized dashboard for a VA training team: daily calibration, trainee tracking, coaching logs and action plans, issue flagging, task delegation and scheduling, the trainees' survey, and YTD / end-of-year reporting. Who is in training, their scores and their attendance come in by themselves, from LSH Nexus (*the Portal* below) and the Discord sheet.
 
-Design philosophy: **Pulse → Drill Down → Act → Report → Sync.**
+Design philosophy: **Pulse → Drill Down → Act → Report.**
 
 ## Where it runs
 
 TrainerPulse runs on **Cloudflare Workers** with a **D1** database: https://trainerpulse.legalsupporthelp.workers.dev
 
 - The Worker (`worker/index.ts`) serves the JSON API and the built client (`dist/`).
-- **One team password, no accounts.** Anyone on the team enters the shared team password once per device; the device then stays signed in until someone signs it out (*Portal Sync & Settings → Team access*, which lists every signed-in device) or the team password changes. Signing devices out and changing the team password both need the **Lead PIN** (8–12 digits), which only the Leads hold; it can be changed there too. The password is stored only as a PBKDF2 hash; 10 wrong tries from one network address lock it out for 15 minutes. Who's who is picked with *Viewing as* in the sidebar.
+- **Every trainer has a password of their own.** They register once, with the team password, on the sign-in screen (*First time? Register*). A device then stays signed in until someone signs it out. *Portal Sync & Settings → Team Access* lists the devices and the trainers. Signing a device out, resetting a trainer's password, editing another trainer (or marking them *Not Active* when they leave), and changing the team password or the PIN itself all need the **Lead PIN** (8–12 digits), which only the Leads hold. The team password alone signs a device in as *Admin*, without a workspace. Passwords are stored only as PBKDF2 hashes; 10 wrong tries at one from a network address lock it for that address for 15 minutes.
 - On the first request the Worker creates the tables with just the four trainers (Matt, Mitch, Lei, Mikee) and no other data. Locally, `POST /api/dev/reset` (with `AUTH_DISABLED=1`) loads a full sample data set for trying things out.
 - Pushing to `main` redeploys (Cloudflare Workers Builds). To deploy by hand: `npm run deploy`.
 - Every pull request gets a preview built from its branch (`previews` in `wrangler.jsonc`). It has no database, so its page only says that it shows no data; the check on the pull request tells whether the branch builds and deploys.
@@ -31,18 +31,19 @@ Open http://localhost:5173 (the Worker runs on 8787 with a local D1 database in 
 | **Home** | Daily Pulse Board (What's New / What's Up / What's for Tomorrow, with auto-pulled items), attendance snapshot, At-Risk / Spotlight VAs, urgent directives |
 | **Trainee Tracker** | Master table by cohort: Learning Curve, a score out of 5 for every training and their average, action plan and status. Scores come from the courses on the Portal; Litigation, which is not on the Portal yet, and any other training without a Portal score are entered here (4.2, or points such as 186/224). Without a score, a time stamp on a training's days shows the trainee is in it (*Day 1 of 8*). VAs on a refresher are in a group of their own below the batches. Also the attendance matrix, Portal ID links and the slide-over profile drawer (trends, action plans, coaching & feedback, flags) |
 | **Trainee Profiles** | One section per batch, newest first, with the training it is on today; the *Batch* dropdown shows one batch alone (it is the same choice as in the top bar). Each batch has a pale heading with an edge in its color, the same color as on the Tracker and the Trainer Calendar. In it, one card per trainee in training; click a batch or a name to fold or open it (*Expand All* / *Collapse All* at the top; each device remembers). Filled from the linked profile sheet (DOPE bird type, VARK style, experience, red flags) with coaching tips, plus the pictures in the trainee's Drive *Requirements* folder (DOPE, VARK, PC Specs, HS Running, MS License). Share both as a **Viewer** with the robot account; they are read every 15 minutes. Link one batch folder; the folders of other batches, and trainee folders kept elsewhere, only need to be shared with the robot and to have the batch ID in their name. IDs and other papers in the folder are never listed or shown |
-| **Attendance** | Attendance sheet by cohort (two weeks or a month): exact Time In / Out from the Discord sheet, a mark for every kind of day (Late with or without Notice, Early Out, NCNS, Sick Leave, OOO, outages, …; see *What a day can be*), a list of the days with no Discord time stamp, a **Refreshers** section for VAs who are back for a training, Discord sheet import, CSV export |
-| **Coaching Logs** | Filterable check-in logs with *Convert to Action Plan*, personalized action plans with nested milestones, templates, portal publishing and a print summary |
-| **Trainee Flags** | Log and track trainee-side issues — Tech Issue, Tools & Access, Compliance, Other — with severity, owner, impact, status and resolution notes |
-| **Dept. Operations** | The team's task board (Kanban with drag-and-drop, or table): what the Lead gives out, to one trainer or to all of them at once (one task each), and what a trainer adds here. Trainers' own workspace tasks aren't on it. |
+| **Attendance** | Attendance sheet by cohort (two weeks or a month): exact Time In / Out from the Discord sheet, a mark for every kind of day (Late with or without Notice, Early Out, NCNS, Sick Leave, OOO, outages, …; see *What a day can be*), a list of the days with no Discord time stamp, a **Refreshers** section for VAs who are back for a training, *Import Check-ins* (reads the Discord sheet at once), export to a spreadsheet |
+| **Coaching Logs** | Filterable check-in logs with *Convert to Action Plan*, and personalized action plans with steps, templates and a print summary |
+| **Red Flags** | Log and track trainee-side issues — Tech Issue, Tools & Access, Compliance, Other — with severity, owner, impact, status and resolution notes |
+| **Dept. Tasks** | The team's task board (Kanban with drag-and-drop, or table): what the Lead gives out, to one trainer or to all of them at once (one task each), and what a trainer adds here. Trainers' own workspace tasks aren't on it. |
 | **Training Schedule** | The Trainer Calendar (Day / Week / Month): every batch's training days fill themselves in, with the day of the training, its hours and who logged in; click one for its log-ins. Trainers' own blocks beside them: click to add, drag to move. Also the Training Roadmap |
-| **Personal Workspaces** | Per-trainer dashboard: urgent tasks from the manager, today's agenda and the tasks and events coming up, daily goals, pending tasks & plan check-ins, reminders. A task somebody adds for themselves shows only on their own workspace: nobody else gets it, the Lead included, until its **Show only on my workspace** box is unticked. A task from the Lead shows on the workspace of whoever it is for. `+ Add Trainer` creates a new workspace and adds the trainer everywhere |
+| **Personal Workspaces** | Per-trainer dashboard: urgent tasks from the manager, today's agenda and the tasks and events coming up, daily goals, pending tasks & plan check-ins, reminders. A task somebody adds for themselves shows only on their own workspace: nobody else gets it, the Lead included, until its **Show only on my workspace** box is unticked. A task from the Lead shows on the workspace of whoever it is for. *New Trainer* in the menu creates a workspace and adds the trainer everywhere |
 | **Survey Summary** | What trainees answered in the training survey, as averages: by question, by trainer, by month and by year, for every batch or one. Trainees fill it in on LSH Nexus or from its link. Who sent it and what they wrote open in a pop-up, with the Lead PIN. The menu shows each trainer how many have come in since they last opened it |
-| **YTD Analytics & Reports** | KPI strip, four charts, four exportable report tables (CSV), cost entries, feedback logs, printable EOY report |
+| **YTD Analytics & Reports** | Key figures and charts for a range of dates and one batch or all, every report as CSV files, the trainees' feedback logs, and a printable report |
+| **Year-End Report** | Each quarter's outcomes beside the year before (figures from before TrainerPulse are typed in), challenges and action plans, ratings and milestones, weaknesses and threats, and the plan for the next year; as CSV files or printed |
 | **Common Links** | Curriculum, SOPs & rubrics, management updates with per-trainer "Mark as Read" tracking |
-| **Portal Sync & Settings** | Connection settings, sync rule toggles, audit log with retry |
+| **Portal Sync & Settings** | Team access, the two automatic readings (the Portal and the Discord sheet), the passing score, the crawlers' last run, and a history of the syncs |
 
-The top bar holds the batch filter, date range (YTD / Q1–Q4 / Custom), global search, the live Portal Sync pill with **Sync Now**, and the Quick Action menu.
+The top bar holds the batch filter, date range (YTD / Q1–Q4 / Custom), global search, how long ago the last sync was with **Sync Portal**, and the *Create* menu.
 
 ## Which training a batch is on
 
@@ -56,10 +57,7 @@ Trainees' exact time stamps come from the Discord attendance sheet. Only **train
 
 Every 15 minutes the app reads two tabs of the sheet: the time stamps tab, which lists only today's log-ins, and the last week of the log tab, which has every log-in and log-out. The app found the time stamps tab by its columns and remembers it. When that tab is empty or can't be opened for a moment, the run goes on with the log alone, which misses nothing. Only when it has had nothing new for three training days (days off don't count) does the app look through every tab for one with newer log-ins: by itself at most every six hours, or at once with *Read Now* in Portal Sync & Settings. A tab with no log-ins in those days, such as an old copy, never takes its place, and a list of an older day changes nothing. Times only widen (earliest log-in, latest log-out); a status or reason a trainer set stays. A training day with no time stamp counts as NCNS by itself, but only for trainees who are on the sheet: never before their batch's first time stamp, nor, for someone who has just joined a batch, for the days before they came. When someone logs out and comes back the same day, the time in between is kept in `attendance_records.sessions` and is not counted.
 
-Two ways in, both needing only **view** access to the sheet:
-
-1. **Import Discord Sheet** on the Attendance page: paste copied cells or upload the sheet's CSV, check the columns and preview, save.
-2. **15-minute sync**: [`public/discord-attendance-sync.gs`](public/discord-attendance-sync.gs), a Google Apps Script created in the trainer's own Google account (script.google.com). It reads the sheet and posts to `POST /api/hooks/discord-attendance` with the sheet key from *Portal Sync & Settings → Discord attendance sheet*. Set-up steps are at the top of the script and on that card.
+The app reads the sheet by itself, with a Google service account (*the robot account*) that the sheet is shared with as a **Viewer**. *How To Connect* on the Attendance page, there as long as the sheet can't be read, has the steps and the robot's address. Its key is kept in the settings, on the server only. *Import Check-ins* on the same page reads the sheet at once.
 
 **No time stamp → NCNS, until a trainer says otherwise.** A training day of the last two weeks that counts as NCNS only because there is no time stamp (today once it's past *Flag "no time stamp" after*) shows on Home and on the Attendance page, with the *Change to…* list. Each trainer sees their own cohorts first.
 
@@ -84,15 +82,18 @@ A late day is only *Late* until a trainer says whether there was notice, with th
 
 **The sync repairs itself, and pages stay current.** Should the sheet not have been read for 20 minutes, the next open page starts the reading again (at most once in 5 minutes). *Discord Sheet Sync Has Stopped* shows only when that has not helped for 40 minutes, with the reason. A page left open asks the server every two minutes, and at once when someone comes back to it, whether anything has changed (`GET /api/fresh`, a very small request), and loads the data again only then: never while a window is open or someone is typing. After an update, a page nobody has touched for 5 minutes moves on to the new version by itself. Nothing is asked while the page is out of sight, so this stays well inside the free plan.
 
-**Crawlers check it all every hour.** Nine of them read what the app has and compare it with where it came from. None changes a record. They take turns, a few each quarter of an hour. Their last run is listed, with *Run Now*, on *Portal Sync & Settings* (the first six) and at the bottom of *Trainee Profiles* (the last three).
+**Crawlers check it all every hour.** Fourteen of them read what the app has and compare it with where it came from, or work out what a page shows. None changes a record. They take turns, a few each quarter of an hour. Their last run is listed, with *Run Now*, on *Portal Sync & Settings*, and that of the Trainee Profiles' three at the bottom of their own page.
 
 | Crawlers | What they check |
 | --- | --- |
 | Discord Sheet, Records, App | the sheet can be read and has its columns; two weeks of attendance have no missing days, odd times or days ahead; the app serves every screen |
 | Refreshers, Calendar, Tracker | nobody back for a training is assumed absent; each batch's training days fit today and the Portal; every trainee's scores are there, and nobody is left waiting for their next batch |
 | Sheet, Profile, App (Trainee Profiles) | the profile sheet's tabs and headings; each saved profile; pictures and photos, a few trainees an hour in turn |
+| Tasks, Coaching | no task, coaching log, action plan or red flag has a status that no list shows, and what is open belongs to a trainer who works here and a trainee who has not left; Google Calendars are still read |
+| Survey, Reports | trainees can open the survey and find their batch in it, and every answer counts in the summary; every report and the yearly figures can be worked out and add up |
+| Links | LSH Nexus and the links in Common Links open, five an hour in turn; one that did not is looked at every hour until it does |
 
-A page says so only when a crawler finds something broken in it (*A Check Found A Problem*, with *Check Again*); what is only worth knowing stays in those lists. One run of the 15-minute job may make 50 requests and ask the database 50 times on the free plan, so what several parts need is read once (`Store.people()`), and look-ups that grow with the number of trainees take turns. The code is in [`attendanceCrawlers.ts`](worker/services/attendanceCrawlers.ts), [`trainingCrawlers.ts`](worker/services/trainingCrawlers.ts) and [`profileCrawlers.ts`](worker/services/profileCrawlers.ts).
+A page says so only when a crawler finds something broken in it (*A Check Found A Problem*, with *Check Again*); what is only worth knowing stays in those lists. One run of the 15-minute job may make 50 requests and ask the database 50 times on the free plan, so what several parts need is read once (`Store.people()`), and look-ups that grow with the number of trainees take turns. The code is in [`attendanceCrawlers.ts`](worker/services/attendanceCrawlers.ts), [`trainingCrawlers.ts`](worker/services/trainingCrawlers.ts), [`profileCrawlers.ts`](worker/services/profileCrawlers.ts) and [`moduleCrawlers.ts`](worker/services/moduleCrawlers.ts).
 
 ## Trainee survey
 
@@ -107,48 +108,39 @@ A page says so only when a crawler finds something broken in it (*A Check Found 
 - **By month and by year:** a survey counts in the month it was sent, by the training days' time zone. The page opens on the newest year with surveys, with a row for each of its months; *All Years* has a row for each year. *Names and Comments* and both CSV files follow what is chosen.
 - **Limits**, as anyone with the link can send one: 20 surveys an hour from one address (kept in memory, never with a survey), 120 an hour and 400 a day in all. A survey that is sent twice counts once.
 
-## Portal integration
+## LSH Nexus (the Portal)
 
-All portal traffic goes through one abstraction: [`worker/services/portalApi.ts`](worker/services/portalApi.ts).
+Every 15 minutes TrainerPulse reads what the training portal has, and with *Sync Portal* at once. It writes nothing there. Two bindings in `wrangler.jsonc` lead to the Portal's own storage, in the same Cloudflare account:
 
-- **Mock mode (default)** — a simulated portal, so Sync Now, Test Connection, the sync rules and the audit log all work with no credentials. Nothing leaves the app.
-- **Live mode** — set `PORTAL_API_MODE` to `live` in `wrangler.jsonc` and deploy.
-
-The Base URL, API token and webhook secret come from *Portal Sync & Settings* (stored server-side; secrets are never sent back to the browser) or from Worker secrets `PORTAL_BASE_URL`, `PORTAL_API_TOKEN`, `PORTAL_WEBHOOK_SECRET` (`npx wrangler secret put …`).
-
-Live mode expects these REST endpoints on the portal (`Authorization: Bearer <token>`); adjust the paths in `LivePortalAdapter` if yours differ:
-
-| Direction | Endpoint |
+| Binding | What is read |
 | --- | --- |
-| Inbound | `GET /api/v1/health`, `/cohorts`, `/trainees`, `/assessments`, `/attendance?date=`, `/feedback?since=` |
-| Outbound | `POST /api/v1/trainees/deployment-status`, `/action-plans`, `/resources` |
+| `PORTAL_DB` | its logins: approved trainees, their batch and the day their training started ([`lshPortal.ts`](worker/services/lshPortal.ts)) |
+| `COURSE_KV` | the courses' records: every trainee's scores ([`courseScores.ts`](worker/services/courseScores.ts)), when they worked in which course, and the attendance taken on the Portal |
 
-**Webhooks:** the portal can push events to `POST /api/webhooks/portal` with header `x-portal-signature` = hex HMAC-SHA256 of the raw body using the webhook secret. Supported events: `feedback.submitted`, `trainee.upserted`, `assessment.updated`, `attendance.checked_in`.
-
-**Sign-in:** see *Where it runs* above. "Viewing as" starts on the signed-in trainer and can be changed.
+A new batch, a new trainee and a move to another batch come in this way. *Portal logins to leave out* in *Portal Sync & Settings* has the trainers' test accounts. Without the two bindings, as on a computer of one's own, the app runs with what is typed in.
 
 ## Architecture
 
 ```
 worker/
-  index.ts              Worker: API (bootstrap, CRUD, settings, sync, webhooks, Discord hook), static client
-  auth.ts               Team password: hashing, device sessions, sign-out of devices, lockout
+  index.ts              Worker: API (bootstrap, CRUD, settings, sync), the 15-minute job, static client
+  auth.ts               Signing in: the trainers' own passwords, the team password and the Lead PIN, devices, lockout
   db.ts                 D1 schema (normalized, foreign keys) + data helpers
   seed.ts               Schema creation and sample data (batched)
-  discord.ts            Discord sheet import (trainees only)
-  services/portalApi.ts Portal adapter interface, mock + live adapters
-  services/sync.ts      Two-way sync jobs and audit logging
+  discord.ts            Turns the Discord sheet's rows into days (trainees only)
+  services/lshPortal.ts Reads LSH Nexus: who is in training, batches, attendance
+  services/googleSheet.ts  Reads the Discord sheet
+  services/*Crawlers.ts The hourly checks
   services/survey.ts    The trainees' survey: checks and keeps the answers, counts the ratings
 src/
   store.tsx             Single client store — every widget reads the same state
   lib/fresh.ts          Keeps an open page current: asks for changes, loads them, moves on to a new version
-  lib/attendance.ts     Org attendance statuses, time stamp parsing, trainee matching (shared with the Worker)
+  lib/                  The rules, shared with the Worker: attendance, training days, overtime, salary, scores, reports
   components/forms.tsx  Schema-driven create/edit forms with validation
   theme.css             Every color, light and dark; styles.css uses the names. Dark is for the screen only: prints and saved charts are light
   pages/                One file per module
   survey/               The survey page that trainees open (/survey), built from survey.html
-public/discord-attendance-sync.gs  Google Apps Script for the Discord sheet
-wrangler.jsonc          Worker, assets and D1 binding
+wrangler.jsonc          Worker, assets, databases and the job's schedule
 ```
 
 Tech: React 18, TypeScript, Vite, Recharts, Cloudflare Workers, D1.

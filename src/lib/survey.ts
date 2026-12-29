@@ -106,9 +106,9 @@ export const missingIn = (part: Part, answers: Answers) => askedIn(part, answers
 export type Counts = Record<string, number[]>;
 /** What one batch sent in one month, such as 2026-12; `form` of the answers are from the Google Form. */
 export type BatchCounts = { cohort_id: number | null; batch: string; month: string; answers: number; form: number; counts: Counts };
-/** The code of a batch in what someone typed: b071125 is B071125. Anything else is '', as it could be a name. */
+/** The code of a batch in what someone typed: b071125, "Batch 071125" and 7/11/2025 are all B071125. Anything else is '', as it could be a name. */
 export function batchCode(typed: string): string {
-  const day = /^B?(\d{6})$/i.exec(typed.trim())?.[1];
+  const t = typed.trim().replace(/^batch\b\W*/i, ''), day = /^B?\W*(\d{6})$/i.exec(t)?.[1] ?? /^(\d{1,2})[/.-](\d{1,2})[/.-](?:20)?(\d{2})$/.exec(t)?.slice(1).map((x) => x.padStart(2, '0')).join('');
   return day ? `B${day}` : '';
 }
 /** What tells batches apart: the number TrainerPulse has for one, or its code when it is from before TrainerPulse. */

@@ -4,11 +4,12 @@ import { useStore } from '../store';
 import { Badge, Modal } from './ui';
 import { cohortName, type Row } from '../lib/metrics';
 import { todayStr } from '../lib/util';
-import { scheduleOf, setRules } from '../lib/program';
+import { scheduleOf } from '../lib/program';
 import { TRANSFERRED } from '../lib/moves';
+import { nameWords } from '../lib/names';
 import { isRefresher, REFRESHER } from '../lib/refreshers';
 
-const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]+/g, ' ').trim();
+const norm = (s: string) => nameWords(s).join(' ');
 
 /** One name per line, optionally ", email" or a tab and an email after it (pasted from a sheet). */
 function parse(text: string): { name: string; email: string }[] {
@@ -53,7 +54,6 @@ export function AddTrainees({ cohortId, refresher, onClose }: { cohortId?: numbe
     setBusy(true);
     let cohort: Row | null | undefined = isNew ? null : db.cohorts.find((c) => c.id === Number(batch));
     if (isNew) {
-      setRules(db);
       const end = scheduleOf({ start_date: nb.start_date }).filter((x) => x.end).pop()?.end || null; // last day of the route
       cohort = await s.create('cohorts', { name: nb.name.trim(), external_portal_id: nb.name.trim(), program_track: 'LSH Training Route', start_date: nb.start_date, end_date: end, status: 'Active', lead_trainer_id: Number(nb.lead_trainer_id) || null }, { silent: true });
       if (!cohort) { setBusy(false); return; }

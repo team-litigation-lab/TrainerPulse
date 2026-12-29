@@ -17,7 +17,8 @@ import { five, progressOf, scoreOf, stampsOf, TRAININGS } from '../../src/lib/sc
 import { trainingDays } from '../../src/lib/trainingDays.ts';
 import { addDays, fmtDate } from '../../src/lib/util.ts';
 import { todayIn, trainingZone, type Env, type Row, type Store } from '../db.ts';
-import { ends, type Seen } from './courseScores.ts';
+import { ends } from '../../src/lib/names.ts';
+import type { Seen } from './courseScores.ts';
 import { hasLshPortal } from './lshPortal.ts';
 import { run, type CrawlResult, type Finding } from './profileCrawlers.ts';
 import { nextTrack } from './tracks.ts';
@@ -25,7 +26,7 @@ import { nextTrack } from './tracks.ts';
 /** Names in a sentence: the first few, and how many more. */
 export const list = (xs: string[], n = 6) => `${xs.slice(0, n).join(', ')}${xs.length > n ? ` and ${xs.length - n} more` : ''}`;
 /** One finding for all it concerns; none when that is nobody. */
-const say = (f: Finding[], level: Finding['level'], text: string, about: string[]) => { if (about.length) f.push({ level, text: `${text}: ${list(about)}` }); };
+export const say = (f: Finding[], level: Finding['level'], text: string, about: string[]) => { if (about.length) f.push({ level, text: `${text}: ${list(about)}` }); };
 const inTraining = (db: DB, c: Row) => db.trainees.filter((t) => t.cohort_id === c.id && t.deployment_status === 'In Training');
 
 export const refresherCrawler = (data: Promise<DB>, seen?: Seen) => run('Refreshers Crawler', async (f, tick) => {
@@ -81,11 +82,11 @@ export const calendarCrawler = (data: Promise<DB>, seen?: Seen) => run('Calendar
 
 export const trackerCrawler = (data: Promise<DB>, env: Env) => run('Tracker Crawler', async (f, tick) => {
   const db = await data, today = todayIn(trainingZone(db.settings)), stamps = stampsOf(db), scores = db.course_scores as Row[];
-  const old = (at: string) => !(Date.now() - Date.parse(at) < 60 * 60_000), when = (at: string) => (Date.parse(at) ? `${Math.round((Date.now() - Date.parse(at)) / 60_000)} minutes ago` : 'never');
+  const old = (at: string) => !(Date.now() - Date.parse(at) < 60 * 60_000), when = (at: string) => (Date.parse(at) ? `last read ${Math.round((Date.now() - Date.parse(at)) / 60_000)} minutes ago` : 'never read');
   if (hasLshPortal(env)) {
     const read = db.settings.portal_last_sync || '', saved = scores.map((x) => String(x.updated_at || '')).sort().pop() || '';
-    tick(); if (old(read)) f.push({ level: 'fail', text: `The Training Portal was last read ${when(read)} (it is read every 15 minutes).` });
-    tick(); if (env.COURSE_KV && saved && old(saved)) f.push({ level: 'fail', text: `The scores on the Portal were last read ${when(saved)} (they are read every 15 minutes).` });
+    tick(); if (old(read)) f.push({ level: 'fail', text: `The Training Portal was ${when(read)} (it is read every 15 minutes).` });
+    tick(); if (env.COURSE_KV && saved && old(saved)) f.push({ level: 'fail', text: `The scores on the Portal were ${when(saved)} (they are read every 15 minutes).` });
   }
   const lost: string[] = [], odd: string[] = [], missing: string[] = [], waiting: string[] = [], names = new Map<string, string[]>();
   for (const t of db.trainees) {

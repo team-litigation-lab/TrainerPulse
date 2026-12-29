@@ -11,10 +11,11 @@
  * own pages included. So TrainerPulse asks once an hour (`look`), when a trainer clicks Sync Portal, and when someone new
  * comes in; the course records it knows are read on every sync (courseScores.ts).
  */
+import { ends } from '../../src/lib/names.ts';
 import { setRules } from '../../src/lib/program.ts';
 import type { Row, Store } from '../db.ts';
 import { fromPortal } from './moves.ts';
-import { comesBack, newRefresher } from './refreshers.ts';
+import { comesBack, newRefresher, readBack } from './refreshers.ts';
 
 export interface PortalEnv { PORTAL_DB?: D1Database; COURSE_KV?: KVNamespace }
 export const hasLshPortal = (env: PortalEnv) => !!env.PORTAL_DB;
@@ -29,6 +30,7 @@ const ORG: Record<string, string> = {
   Late: 'Late', 'Late with Notif': 'Late',
   NCNS: 'Absent', 'Sick Leave': 'Absent', RL: 'Absent', EOP: 'Absent', 'Absent with Notif': 'Absent',
 };
+const low = (s: unknown) => String(s || '').trim().toLowerCase();
 const norm = (s: string) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]+/g, ' ').trim();
 const batchKey = (b: string) => String(b || '').normalize('NFD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') || '_none';
 const time = (t: any) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(t || '')) ? String(t) : null);
@@ -43,63 +45,77 @@ export async function syncLshPortal(store: Store, env: PortalEnv, look = true, t
   const users = ((await env.PORTAL_DB.prepare(
     "SELECT first_name, last_name, email, batch_id, username, status, training_start_date FROM users WHERE user_type = 'Trainee'",
   ).all()).results as Row[]).filter((u) => !ignore.has(String(u.username).toLowerCase()));
-  const approved = users.filter((u) => u.status === 'Approved' && u.batch_id);
+  // Someone with two accounts has the batch of the one whose training began last: that one comes first.
+  const approved = users.filter((u) => u.status === 'Approved' && u.batch_id).sort((a, b) => String(b.training_start_date || '').localeCompare(String(a.training_start_date || '')));
 
   const tp = await store.tables(['trainers', 'cohorts', 'trainees']);
   const lead = tp.trainers.find((t) => /lead/i.test(t.role || '')) || tp.trainers[0];
 
   // 1. Batches: one per Portal batch ID, started on its trainees' training start date.
-  const cohortOf = new Map<string, Row>(tp.cohorts.map((c) => [c.external_portal_id || c.name, c]));
+  const cohortOf = new Map<string, Row>(tp.cohorts.map((c) => [low(c.external_portal_id || c.name), c]));
+  const stmts: (D1PreparedStatement | null)[] = [];
   let newBatches = 0;
-  for (const b of [...new Set(approved.map((u) => u.batch_id as string))]) {
-    if (cohortOf.has(b)) continue;
-    const start = approved.filter((u) => u.batch_id === b).map((u) => u.training_start_date).filter(Boolean).sort()[0] || null;
-    const c = await store.insert('cohorts', { external_portal_id: b, name: b, program_track: 'LSH Training Route', start_date: start, end_date: null, status: 'Active', lead_trainer_id: lead?.id ?? null });
-    cohortOf.set(b, c);
+  for (const b of new Set(approved.map((u) => low(u.batch_id)))) {
+    const its = approved.filter((u) => low(u.batch_id) === b), start = its.map((u) => u.training_start_date).filter(Boolean).sort()[0] || null, c = cohortOf.get(b);
+    if (c && (c.start_date || !start)) continue;
+    if (c) { // the Portal has its first day now: the log-ins since then are read
+      stmts.push(store.updateStmt('cohorts', c.id, { start_date: start }));
+      c.start_date = start;
+      await readBack(store, start, today);
+      continue;
+    }
+    const id = String(its[0].batch_id).trim();
+    cohortOf.set(b, await store.insertOnce('cohorts', { external_portal_id: id, name: id, program_track: 'LSH Training Route', start_date: start, end_date: null, status: 'Active', lead_trainer_id: lead?.id ?? null }));
     newBatches++;
   }
 
-  // 2. Trainees: matched by Portal username, then email, then name.
-  const byKey = new Map<string, Row>();
-  for (const t of tp.trainees) {
-    if (t.external_portal_id) byKey.set(`u:${String(t.external_portal_id).toLowerCase()}`, t);
-    if (t.email) byKey.set(`e:${String(t.email).toLowerCase()}`, t);
-    byKey.set(`n:${norm(t.full_name)}`, t);
-  }
-  const find = (u: Row) => byKey.get(`u:${String(u.username).toLowerCase()}`) || (u.email && byKey.get(`e:${String(u.email).toLowerCase()}`)) || byKey.get(`n:${norm(`${u.first_name} ${u.last_name}`)}`);
+  // 2. Trainees: matched by Portal username, then email, then name. Of two with the same name it is the one in the same
+  //    batch; "Ana Cruz", added by a trainer, is also the "Ana Maria Cruz" that the Portal has in that batch.
+  const people = [...tp.trainees];
+  const find = (u: Row, name: string, batch: number): Row | undefined => {
+    const by = (is: (t: Row) => boolean) => people.filter(is), named = by((t) => norm(t.full_name) === norm(name));
+    const alike = by((t) => t.cohort_id === batch && !t.external_portal_id && ends(t.full_name) === ends(name));
+    return by((t) => low(t.external_portal_id) === low(u.username))[0] || (u.email && by((t) => low(t.email) === low(u.email)).pop())
+      || named.find((t) => t.cohort_id === batch) || (alike.length === 1 ? alike[0] : named.pop());
+  };
+  let was: Record<string, string> = {}; // the batch the Portal had each login in the last time
+  try { was = JSON.parse(settings.portal_batches || '{}') || {}; } catch { /* as if it were the first time */ }
+  const done = new Set<number>();
   let added = 0;
-  const back: string[] = [], moved: string[] = [], behind: string[] = []; // VAs from an old batch, here for a refresher; who has another batch now; who has one here, but not there yet
+  // VAs from an old batch, here for a refresher; who has another batch now; who has one here, but not there yet; who has one there, but left here; who has a second account there
+  const back: string[] = [], moved: string[] = [], behind: string[] = [], gone: string[] = [], twice: string[] = [];
   setRules({ settings } as any);
   let came: Promise<Set<number>> | undefined; // who has logged in before today: asked once, when somebody has another batch now
   const cameBefore = async (id: number) => (await (came ??= store.db.prepare('SELECT DISTINCT trainee_id AS id FROM attendance_records WHERE time_in IS NOT NULL AND date < ?').bind(today).all<Row>().then((r) => new Set(r.results.map((x) => Number(x.id)))))).has(id);
-  const stmts: D1PreparedStatement[] = [];
   const now = new Date().toISOString();
   for (const u of approved) {
     const name = `${String(u.first_name).trim()} ${String(u.last_name).trim()}`.replace(/\s+/g, ' ');
-    const cohort = cohortOf.get(u.batch_id)!;
-    const t = find(u);
+    const cohort = cohortOf.get(low(u.batch_id))!;
+    const t = find(u, name, cohort.id);
+    if (t && done.has(t.id)) { twice.push(`${name} (${u.username}, ${cohort.name})`); continue; }
     if (!t) {
       const refresher = comesBack(cohort, today);
-      const row = await store.insert('trainees', { external_portal_id: u.username, cohort_id: cohort.id, full_name: name, email: u.email || null, overall_status: 'On Track', deployment_status: 'In Training', last_synced_at: now, ...(refresher ? newRefresher(today) : {}) });
-      if (refresher) back.push(name);
-      byKey.set(`n:${norm(name)}`, row);
-      byKey.set(`u:${String(u.username).toLowerCase()}`, row);
+      const row = await store.insertOnce('trainees', { external_portal_id: u.username, cohort_id: cohort.id, full_name: name, email: u.email || null, overall_status: 'On Track', deployment_status: 'In Training', ...(refresher ? newRefresher(today) : {}) });
+      if (refresher) back.push(name); else await readBack(store, cohort.start_date, today); // the log-ins since their batch began
+      people.push(row);
+      done.add(row.id);
       added++;
     } else {
-      const { data, note } = await fromPortal(t, cohort, tp.cohorts, today, () => cameBefore(t.id));
-      if (note === 'moved') moved.push(`${name} to ${cohort.name}`); else if (note) behind.push(name);
-      const s = store.updateStmt('trainees', t.id, { external_portal_id: u.username, email: u.email || t.email, last_synced_at: now, ...data });
-      if (s) stmts.push(s);
+      done.add(t.id);
+      const before = was[low(u.username)] ?? was[low(t.external_portal_id)];
+      const { data, note } = await fromPortal(t, cohort, tp.cohorts, today, before !== low(u.batch_id), () => cameBefore(t.id));
+      if (note === 'moved') moved.push(`${name} to ${cohort.name}`); else if (note === 'left') gone.push(`${name} (${cohort.name})`); else if (note) behind.push(name);
+      stmts.push(store.updateStmt('trainees', t.id, { ...(note === 'left' ? {} : { external_portal_id: u.username, email: u.email || t.email }), ...data }));
     }
   }
+  await store.setSetting('portal_batches', JSON.stringify(Object.fromEntries(approved.map((u) => [low(u.username), low(u.batch_id)]))));
   await store.batch(stmts);
 
   // Trainees TrainerPulse tracks whose Portal account is no longer approved: listed for a trainer to set their status.
-  const live = new Set(approved.map((u) => String(u.username).toLowerCase()));
-  const portalNames = new Set(users.map((u) => String(u.username).toLowerCase()));
+  const live = new Set(approved.map((u) => low(u.username))), portalNames = new Set(users.map((u) => low(u.username)));
   const { trainees, cohorts } = await store.people(); // with whoever has just come in
   const inactive = trainees
-    .filter((t) => ['In Training', 'Refresher'].includes(t.deployment_status) && t.external_portal_id && portalNames.has(String(t.external_portal_id).toLowerCase()) && !live.has(String(t.external_portal_id).toLowerCase()))
+    .filter((t) => ['In Training', 'Refresher'].includes(t.deployment_status) && portalNames.has(low(t.external_portal_id)) && !live.has(low(t.external_portal_id)))
     .map((t) => t.full_name);
 
   // 3. Attendance the trainers took in the Portal, for the batches TrainerPulse tracks.
@@ -109,12 +125,11 @@ export async function syncLshPortal(store: Store, env: PortalEnv, look = true, t
     const nameIndex = new Map<string, Row>();
     for (const t of trainees) nameIndex.set(`${t.cohort_id}|${norm(t.full_name)}`, t);
     const findRow = (cohortId: number, id: string, rowName: string) => {
-      const n = norm(rowName);
-      const exact = nameIndex.get(`${cohortId}|${n}`) || trainees.find((t) => t.external_portal_id && String(t.external_portal_id).toLowerCase() === id.toLowerCase());
+      const exact = nameIndex.get(`${cohortId}|${norm(rowName)}`) || trainees.find((t) => t.external_portal_id && low(t.external_portal_id) === low(id));
       if (exact) return exact;
-      // "Oriel Canoy" vs "Oriel Gilo Canoy": same batch, first and last name match
-      const parts = n.split(' ');
-      return trainees.find((t) => t.cohort_id === cohortId && (() => { const p = norm(t.full_name).split(' '); return p[0] === parts[0] && p[p.length - 1] === parts[parts.length - 1]; })());
+      // "Ana Cruz" is "Ana Maria Cruz", when only one in the batch has these two names
+      const alike = trainees.filter((t) => t.cohort_id === cohortId && ends(rowName) && ends(t.full_name) === ends(rowName));
+      return alike.length === 1 ? alike[0] : undefined;
     };
     const keys: { key: string; cohort: Row }[] = [];
     for (const pre of PREFIXES) { // one question for all the batches
@@ -145,8 +160,8 @@ export async function syncLshPortal(store: Store, env: PortalEnv, look = true, t
              VALUES (?, ?, ?, ?, ?, ?, ?, 'portal')
              ON CONFLICT (trainee_id, date) DO UPDATE SET status = excluded.status, org_status = excluded.org_status,
                time_in = COALESCE(excluded.time_in, attendance_records.time_in), time_out = COALESCE(excluded.time_out, attendance_records.time_out),
-               notes = COALESCE(excluded.notes, attendance_records.notes)
-             WHERE attendance_records.source = 'portal'`,
+               notes = COALESCE(excluded.notes, attendance_records.notes), source = excluded.source
+             WHERE attendance_records.source IN ('portal', 'auto')`, // also instead of an absence that was only assumed
           ).bind(t.id, date, status, r.status, time(r.timeIn), time(r.timeOut), r.note ? String(r.note).slice(0, 500) : null));
           attendance++;
         }
@@ -157,6 +172,7 @@ export async function syncLshPortal(store: Store, env: PortalEnv, look = true, t
 
   await store.setSetting('portal_last_sync', now);
   const message = `${approved.length} trainee(s) in training on the Portal · ${added} new · ${newBatches} new batch(es)` + (back.length ? ` · back for a refresher: ${back.join(', ')}` : '') + (moved.length ? ` · moved to another batch: ${moved.join(', ')}` : '') + (behind.length ? ` · still in their last batch on the Portal: ${behind.join(', ')}` : '')
+    + (gone.length ? ` · left here, but in training on the Portal: ${gone.join(', ')}` : '') + (twice.length ? ` · with a second account on the Portal, which is left out: ${twice.join(', ')}` : '')
     + (looked ? ` · ${attendance} Portal attendance day(s)` : '') + problem + (skipped ? ` · ${skipped} row(s) with no matching trainee` : '') + (inactive.length ? ` · no longer approved on the Portal: ${inactive.join(', ')}` : '');
   return { trainees: approved.length, added, batches: newBatches, attendance, skipped, inactive, message, looked };
 }

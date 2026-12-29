@@ -1,5 +1,6 @@
 import { lit, type Store, type Row } from '../db.ts';
 import { learningCurveOf } from '../../src/lib/learningCurve.ts';
+import { hasName, isNameOf, onlyName } from '../../src/lib/names.ts';
 import { accessToken, openSheet, pacedGet, parseSaKey } from './googleSheet.ts';
 
 /**
@@ -16,10 +17,9 @@ export const PROFILE_SECTIONS = [
   ['Competencies', /competenc|skill|strength|proficien|abilit|knowledge|typing|wpm/i],
 ] as const;
 const LINK_HEAD = /^(photo|picture|pic|resume|résumé|cv)\b/i;
-const NAME_HEAD = /^(trainee|name|full\s*name|trainee\s*name|candidate|employee)$/i;
+const NAME_HEAD = /^((va|trainee|candidate|employee|agent|new\s*hire)(['’]?s)?|((va|trainee|candidate|employee|agent|new\s*hire|full|complete)(['’]?s)?\s*(full\s*)?)?name)$/i;
 const SKIP_HEAD = /^(batch|cohort|batch\s*(no\.?|number|code)|#|no\.?|updated\s+as\s+of\b.*|last\s+updated\b.*)$/i; // already in TrainerPulse, or sheet notes
 
-const fold = (x: string) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 export const sheetIdOf = (url: string) => /\/d\/([a-zA-Z0-9_-]{20,})/.exec(url)?.[1] || (/^[a-zA-Z0-9_-]{20,}$/.test(url.trim()) ? url.trim() : '');
 
 export function sectionOf(heading: string, tab: string): string {
@@ -30,18 +30,19 @@ export function sectionOf(heading: string, tab: string): string {
 }
 
 const BIRD = /^(eagle|owl|peacock|dove)$/i;
-const looksLikeName = (x: string) => /^[A-Za-zÀ-ÿ'".-]+(\s+[A-Za-zÀ-ÿ'".()-]+)+$/.test(x) && x !== x.toUpperCase() && !NAME_HEAD.test(x);
+const looksLikeName = (cell: string) => { const x = onlyName(cell); return /^[A-Za-zÀ-ÿ'".-]+(\s+[A-Za-zÀ-ÿ'".-]+)+$/.test(x) && x !== x.toUpperCase() && !NAME_HEAD.test(x); };
 
 /**
  * Column labels from a header that can span several rows (for example "DOPE Personality Test" over "Bird Type" over
  * "Eagle | Owl | Peacock | Dove"): every header row's text for the column, a merged group heading carried right over
- * the columns under it. The header runs from the first row with 2+ filled cells to the first row that names a person.
+ * the columns under it. The header runs from the first row with 2+ filled cells to the first row that names a person, at
+ * the latest to the row of the one it is read for (`mine`).
  */
-export function headerLabels(rows: string[][], h: number, nameCol: number): { labels: string[]; end: number } {
+export function headerLabels(rows: string[][], h: number, nameCol: number, mine: number): { labels: string[]; end: number } {
   // A row naming the birds is always the last heading row, whatever its name column says ("VA Name" looks like a name).
   const birdRow = rows.findIndex((r, i) => i >= h && i < h + 8 && r.filter((x) => BIRD.test(x || '')).length >= 3);
   let end = birdRow >= 0 ? birdRow + 1 : h + 1;
-  if (birdRow < 0) while (end < rows.length && end < h + 5 && !(nameCol >= 0 && looksLikeName(rows[end][nameCol] || ''))) end++;
+  if (birdRow < 0) while (end < mine && end < h + 5 && !(nameCol >= 0 && looksLikeName(rows[end][nameCol] || ''))) end++;
   const block = rows.slice(h, end).map((r) => [...r]);
   const width = Math.max(...rows.slice(h, Math.min(rows.length, end + 3)).map((r) => r.length), 0);
   const low = block[block.length - 1];
@@ -74,22 +75,33 @@ export function birdOf(items: { label: string; value: string }[], marked: string
   return pct.every((n) => n === pct[0]) ? birds.map(name).join(' / ') + show(pct[0]) : birds.map((b, i) => name(b) + show(pct[i])).join(' / ');
 }
 
+/**
+ * The rows of a tab that are about one person: those with their name in the column that has the names, when a heading says
+ * which one it is, otherwise in any cell. Another person's row that only mentions them, or has a name like theirs, is not one.
+ */
+export function rowsOf(rows: string[][], fullName: string): number[] {
+  const cols = [...new Set(rows.slice(0, 10).flatMap((r) => r.flatMap((x, j) => (NAME_HEAD.test(x) ? [j] : []))))];
+  const where = (is: (r: string[]) => boolean) => rows.flatMap((r, i) => (is(r) ? [i] : []));
+  const ways = [
+    () => where((r) => cols.some((j) => isNameOf(r[j], fullName))),
+    () => where((r) => cols.some((j) => hasName(r[j], fullName))),
+    () => where((r) => r.some((x) => x.length < 60 && isNameOf(x, fullName))),
+  ];
+  for (const way of ways) { const found = way(); if (found.length) return found; }
+  return [];
+}
+
 /** The profile rows of one trainee out of one tab's cells (marked: the birds the sheet highlights for them, if known). */
 export function profileFromGrid(disp: any[][], tab: string, fullName: string, marked?: string[]): { section: string; label: string; value: string; tab: string }[] {
-  const parts = fold(fullName).split(/[^a-z]+/).filter(Boolean);
-  const first = parts[0], last = parts[parts.length - 1];
-  if (!first) return [];
   const rows = disp.map((r) => (r || []).map((x: any) => String(x ?? '').trim()));
   const h = rows.findIndex((r) => r.filter(Boolean).length >= 2);
   if (h < 0) return [];
-  const isName = (v: string) => fold(v).includes(first) && fold(v).includes(last) && v.length < 60 && !/^https?:/.test(v);
-  const mine = rows.findIndex((r, i) => i > h && fold(r.join(' ')).includes(first) && fold(r.join(' ')).includes(last));
-  if (mine < 0) return [];
-  const { labels, end } = headerLabels(rows, h, rows[mine].findIndex(isName));
+  const isName = (v: string) => v.length < 60 && !/^https?:/.test(v) && hasName(v, fullName);
+  const mine = rowsOf(rows, fullName).filter((i) => i > h);
+  if (!mine.length) return [];
+  const { labels, end } = headerLabels(rows, h, rows[mine[0]].findIndex(isName), mine[0]);
   const out: { section: string; label: string; value: string; tab: string }[] = [];
-  for (const r of rows.slice(end)) {
-    const text = fold(r.join(' '));
-    if (!text.includes(first) || !text.includes(last)) continue;
+  for (const r of mine.filter((i) => i >= end).map((i) => rows[i])) {
     const before = out.length;
     r.forEach((v, j) => {
       if (!v) return;
@@ -151,10 +163,8 @@ export function markedBirds(html: string): (fullName: string) => string[] | unde
   let cols: [number, string][] = [];
   for (const r of text) { const c = r.map((x, j) => [j, x] as [number, string]).filter(([, x]) => BIRD.test(x || '')); if (c.length >= 3) { cols = c; break; } }
   return (fullName) => {
-    const parts = fold(fullName).split(/[^a-z]+/).filter(Boolean);
-    const first = parts[0], last = parts[parts.length - 1];
-    const i = text.findIndex((r) => { const t = fold((r || []).join(' ')); return t.includes(first) && t.includes(last); });
-    if (i < 0) return undefined;
+    const [i] = rowsOf(text.map((r) => Array.from(r || [], (x) => x || '')), fullName);
+    if (i === undefined) return undefined;
     const green = cols.map(([j]) => greenness(bg[i]?.[j] || ''));
     const top = Math.max(...green);
     const hits = top >= 15 ? cols.filter((_, k) => green[k] > top * 0.6) : [];

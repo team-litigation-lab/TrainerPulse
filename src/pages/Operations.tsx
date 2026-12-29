@@ -1,12 +1,12 @@
 import { useMemo, useState, type CSSProperties } from 'react';
 import { ChevronLeft, ChevronRight, Circle, CircleCheck, Flame, ListTodo, Loader, OctagonAlert, Pencil, Plus, Users } from 'lucide-react';
 import { useStore } from '../store';
-import { Avatar, Badge, Empty, Seg } from '../components/ui';
-import { TASK_STATUSES } from '../components/forms';
-import { activeTrainers, byId, catOf, SCHEDULE_CATS, teamTasks, trainerName, type Row } from '../lib/metrics';
+import { Badge, Empty, Seg } from '../components/ui';
+import { CheckBar } from '../components/ModuleHealth';
+import { activeTrainers, byId, catOf, fromGoogle, type Row, SCHEDULE_CATS, TASK_STATUSES, teamTasks, trainerName } from '../lib/metrics';
 import { cameOf, TrainingDayModal } from '../components/TrainingDay';
 import { fmtClock } from '../lib/attendance';
-import { offDaysOf, setRules } from '../lib/program';
+import { offDaysOf } from '../lib/program';
 import { batchTone, trainingDays, type TrainingDay } from '../lib/trainingDays';
 import { addDays, fmtDate, fmtDow, fmtTime, initials, parseDate, startOfWeek, todayStr } from '../lib/util';
 
@@ -79,6 +79,7 @@ function Tasks() {
         </div>
       </div>
 
+      <CheckBar of={['Tasks Crawler']} />
       <div className="team-load mb">
         <button className={`load-card ${!who ? 'on' : ''}`} onClick={() => setWho(0)}>
           <span className="tr-avatar"><Users size={18} /></span>
@@ -207,7 +208,6 @@ const monthWeeks = (month: string) => Math.ceil((((parseDate(`${month}-01`).getD
 export function Schedule({ onRoadmap }: { onRoadmap?: (r: Row) => void } = {}) {
   const s = useStore();
   const { db } = s;
-  setRules(db);
   const trainers = activeTrainers(db);
   const [view, setView] = useState<'Day' | 'Week' | 'Month'>('Week');
   const [anchor, setAnchor] = useState(todayStr());
@@ -231,10 +231,11 @@ export function Schedule({ onRoadmap }: { onRoadmap?: (r: Row) => void } = {}) {
   };
   const moveEvent = (id: number, date: string, startMin?: number, trainerId?: number) => {
     const e = byId(db.schedule_events, id);
-    if (!e) return;
-    const dur = mins(e.end_datetime) - mins(e.start_datetime);
-    const st = Math.min(startMin ?? mins(e.start_datetime), 24 * 60 - dur);
-    const patch: Row = { start_datetime: `${date}T${hhmm(st)}`, end_datetime: `${date}T${hhmm(st + dur)}` };
+    if (!e || fromGoogle(e)) return;
+    const ms = (t: string) => Date.parse(`${t.slice(0, 16)}Z`), dur = (ms(e.end_datetime) - ms(e.start_datetime)) / 60000;
+    // A block stays within its day, unless it went over midnight before.
+    const sameDay = e.start_datetime.slice(0, 10) === e.end_datetime.slice(0, 10), wanted = startMin ?? mins(e.start_datetime), st = sameDay ? Math.min(wanted, 24 * 60 - dur) : wanted;
+    const start = `${date}T${hhmm(st)}`, patch: Row = { start_datetime: start, end_datetime: new Date(ms(start) + dur * 60000).toISOString().slice(0, 16) };
     if (trainerId) patch.trainer_id = trainerId;
     if (patch.start_datetime === e.start_datetime && (!trainerId || trainerId === e.trainer_id)) return;
     s.update('schedule_events', id, patch, { toast: `Moved to ${fmtDow(date)} · ${fmtTime(patch.start_datetime)}` });
@@ -350,7 +351,7 @@ export function Schedule({ onRoadmap }: { onRoadmap?: (r: Row) => void } = {}) {
                         key={e.id}
                         className={`cal-ev ${catOf(e.category).cls} ${e._rm ? 'from-rm' : ''}`}
                         style={box}
-                        draggable={!e._rm}
+                        draggable={!e._rm && !fromGoogle(e)}
                         onDragStart={(ev) => ev.dataTransfer.setData('text/event', String(e.id))}
                         onClick={(ev) => { ev.stopPropagation(); openEv(e); }}
                         title={`${e.title}\n${tr?.name} · ${e.category}\n${fmtTime(e.start_datetime)} – ${fmtTime(e.end_datetime)}${e.notes ? `\n${e.notes}` : ''}`}
@@ -390,8 +391,7 @@ function MonthGrid({ anchor, events, trainings, offDays, onOpen, onDay, over, se
         {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => <div key={d} className="cal-head">{d}</div>)}
         {[...Array(weeks * 7)].map((_, i) => {
           const d = addDays(start, i);
-          const list = events.filter((e) => e.start_datetime.slice(0, 10) === d && e.title !== 'Morning Huddle').sort((a, b) => a.start_datetime.localeCompare(b.start_datetime));
-          const huddle = events.some((e) => e.start_datetime.slice(0, 10) === d && e.title === 'Morning Huddle');
+          const list = events.filter((e) => e.start_datetime.slice(0, 10) === d).sort((a, b) => a.start_datetime.localeCompare(b.start_datetime));
           const classes = trainings.filter((x) => x.date === d), room = Math.max(1, 4 - classes.length);
           return (
             <div
@@ -403,7 +403,6 @@ function MonthGrid({ anchor, events, trainings, offDays, onOpen, onDay, over, se
               onDrop={(ev) => { setOver(''); onMove(Number(ev.dataTransfer.getData('text/event')), d); }}
             >
               <span className="dnum">{Number(d.slice(8))}</span>
-              {huddle && <span className="small faint"> · huddle</span>}
               {offDays.has(d) && <span className="cal-off">{offDays.get(d)}</span>}
               {classes.map((x) => (
                 <button key={x.c.id} className={`cal-chip tr ${batchTone(x.c)}`} onClick={(ev) => { ev.stopPropagation(); onDay(x); }} title={`${x.c.name} · ${x.stage.name} · Day ${x.day} of ${x.stage.days.length}${cameOf(x) ? ` · ${cameOf(x)}` : ''}`}>
@@ -411,7 +410,7 @@ function MonthGrid({ anchor, events, trainings, offDays, onOpen, onDay, over, se
                 </button>
               ))}
               {list.slice(0, room).map((e) => (
-                <div key={e.id} className={`cal-chip ${catOf(e.category).cls} ${e._rm ? 'from-rm' : ''}`} draggable={!e._rm} onDragStart={(ev) => ev.dataTransfer.setData('text/event', String(e.id))} onClick={(ev) => { ev.stopPropagation(); onOpen(e); }} title={`${e.title} · ${trainerName(s.db, e.trainer_id)} · ${fmtTime(e.start_datetime)}`}>
+                <div key={e.id} className={`cal-chip ${catOf(e.category).cls} ${e._rm ? 'from-rm' : ''}`} draggable={!e._rm && !fromGoogle(e)} onDragStart={(ev) => ev.dataTransfer.setData('text/event', String(e.id))} onClick={(ev) => { ev.stopPropagation(); onOpen(e); }} title={`${e.title} · ${trainerName(s.db, e.trainer_id)} · ${fmtTime(e.start_datetime)}`}>
                   {fmtTime(e.start_datetime).replace(':00', '').replace(' ', '').toLowerCase()} {trainerName(s.db, e.trainer_id)}: {e.title}
                 </div>
               ))}

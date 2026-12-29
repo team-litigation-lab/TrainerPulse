@@ -2,8 +2,9 @@ import { useState } from 'react';
 import { Download, Pencil, Plus } from 'lucide-react';
 import { useStore } from '../store';
 import { Badge, Empty, Kpi } from '../components/ui';
-import { FLAG_CATEGORIES, FLAG_SEVERITIES, FLAG_STATUSES } from '../components/forms';
-import { activeTrainers, byId, cohortName, traineeName, trainerName } from '../lib/metrics';
+import { CheckBar } from '../components/ModuleHealth';
+import { FLAG_CATEGORIES, FLAG_SEVERITIES } from '../components/forms';
+import { activeTrainers, byId, cohortName, LOG_STATUSES, traineeName, trainerName } from '../lib/metrics';
 import { downloadCsv, fmtDate, todayStr } from '../lib/util';
 
 const SEV_ORDER: Record<string, number> = { Critical: 0, High: 1, Medium: 2, Low: 3 };
@@ -35,6 +36,7 @@ export default function Flags() {
           <button className="btn btn-primary" onClick={() => s.openForm('flag')}><Plus size={14} /> New Red Flag</button>
         </div>
       </div>
+      <CheckBar of={['Coaching Crawler']} />
 
       <div className="kpi-strip mb">
         <Kpi label="Open red flags" value={open.length} toneCls={open.length ? 'bad' : 'good'} hint={`${scoped.length - open.length} resolved`} />
@@ -43,7 +45,7 @@ export default function Flags() {
       </div>
 
       <div className="row wrap mb">
-        <select className="input sm" value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })} aria-label="Status"><option value="">All statuses</option><option>Unresolved</option>{FLAG_STATUSES.map((x) => <option key={x}>{x}</option>)}</select>
+        <select className="input sm" value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })} aria-label="Status"><option value="">All statuses</option><option>Unresolved</option>{LOG_STATUSES.map((x) => <option key={x}>{x}</option>)}</select>
         <select className="input sm" value={f.category} onChange={(e) => setF({ ...f, category: e.target.value })} aria-label="Category"><option value="">All categories</option>{FLAG_CATEGORIES.map((x) => <option key={x}>{x}</option>)}</select>
         <select className="input sm" value={f.severity} onChange={(e) => setF({ ...f, severity: e.target.value })} aria-label="Severity"><option value="">All severities</option>{FLAG_SEVERITIES.map((x) => <option key={x}>{x}</option>)}</select>
         <select className="input sm" value={f.owner} onChange={(e) => setF({ ...f, owner: e.target.value })} aria-label="Owner"><option value="">All owners</option>{activeTrainers(db).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
@@ -68,7 +70,7 @@ export default function Flags() {
                   <td>{trainerName(db, x.owner_trainer_id)}</td>
                   <td>
                     <select className="input sm" value={x.status} aria-label="Status" onChange={(e) => (e.target.value === 'Resolved' ? s.openForm('flag', { ...x, status: 'Resolved' }) : s.update('trainee_flags', x.id, { status: e.target.value, resolved_at: null }, { toast: `Flag marked ${e.target.value}` }))}>
-                      {FLAG_STATUSES.map((st) => <option key={st}>{st}</option>)}
+                      {LOG_STATUSES.map((st) => <option key={st}>{st}</option>)}
                     </select>
                   </td>
                   <td><button className="icon-btn" title="Edit flag" onClick={() => s.openForm('flag', x)}><Pencil size={13} /></button></td>

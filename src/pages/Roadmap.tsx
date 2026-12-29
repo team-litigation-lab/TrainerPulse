@@ -64,14 +64,15 @@ function place(entries: Row[], days: string[]): { placed: Placed[]; lanes: numbe
   return { placed, lanes: laneEnds.length };
 }
 
-export default function Roadmap({ head, focus }: { head?: ReactNode; focus?: Row | null } = {}) {
+/** `focus`: a session to open; `onFocused` is called once it is. */
+export default function Roadmap({ head, focus, onFocused }: { head: ReactNode; focus: Row | null; onFocused: () => void }) {
   const s = useStore();
   const { db } = s;
   const today = todayStr();
   const [ym, setYm] = useState(today.slice(0, 7));
   const [f, setF] = useState({ facilitator: '', cohort: '', kind: '' });
   const [open, setOpen] = useState<Row | null>(null);
-  useEffect(() => { if (focus) { setYm(focus.start_date.slice(0, 7)); setOpen(focus); } }, [focus]);
+  useEffect(() => { if (focus) { setYm(focus.start_date.slice(0, 7)); setOpen(focus); onFocused(); } }, [focus]);
   const entries = useMemo(() => (db.roadmap_entries || []).filter((e) =>
     (!f.facilitator || e.facilitator_id === Number(f.facilitator) || e.co_facilitator_id === Number(f.facilitator)) &&
     (!f.cohort || e.cohort_id === Number(f.cohort)) && (!f.kind || e.kind === f.kind)), [db.roadmap_entries, f]);
@@ -83,7 +84,7 @@ export default function Roadmap({ head, focus }: { head?: ReactNode; focus?: Row
   return (
     <>
       <div className="page-head">
-        {head ?? <div><div className="eyebrow">Planning</div><h1>Training Roadmap</h1></div>}
+        {head}
         <div className="row">
           <div className="month-nav">
             <button className="icon-btn" onClick={() => setYm(shiftMonth(ym, -1))} aria-label="Previous month"><ChevronLeft size={18} /></button>

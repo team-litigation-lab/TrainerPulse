@@ -113,15 +113,29 @@ export function instancesFromIcs(text: string, from: number, to: number, appTz: 
     // Step on the wall clock in the event's own zone so 9:00 stays 9:00 across daylight saving.
     const w0 = start.wall.getTime();
     const at = (wallMs: number) => (start.utc ? wallMs : wallToEpoch(new Date(wallMs), start.tz));
+    // One that has run for years starts at its last round before these days: from its first day it would take too long.
+    const round = (r.FREQ === 'DAILY' ? 1 : r.FREQ === 'WEEKLY' ? 7 : 0) * interval * DAY;
+    const first = round && count === Infinity ? Math.max(0, Math.floor((from - dur - s0) / round) - 1) : 0;
     let n = 0;
-    for (let k = 0; k < 2000 && n < count; k++) {
+    for (let k = first; k < first + 2000 && n < count; k++) {
       let wall: number[] = [];
       if (r.FREQ === 'DAILY') wall = [w0 + k * interval * DAY];
       else if (r.FREQ === 'WEEKLY') {
         const weekStart = w0 - new Date(w0).getUTCDay() * DAY + k * interval * 7 * DAY;
         const days = byDay.length ? byDay : [new Date(w0).getUTCDay()];
         wall = days.sort((a: number, b: number) => a - b).map((d: number) => weekStart + d * DAY).filter((x: number) => x >= w0);
-      } else if (r.FREQ === 'MONTHLY') { const d = new Date(w0); d.setUTCMonth(d.getUTCMonth() + k * interval); if (d.getUTCDate() === new Date(w0).getUTCDate()) wall = [d.getTime()]; }
+      } else if (r.FREQ === 'MONTHLY') {
+        // On a date (the 15th, or -1 for the last day), or on a weekday (2TU is the second Tuesday, -1FR the last Friday).
+        const d = new Date(w0), y = d.getUTCFullYear(), mo = d.getUTCMonth() + k * interval, clock = w0 - Date.UTC(y, d.getUTCMonth(), d.getUTCDate());
+        const all = [...Array(new Date(Date.UTC(y, mo + 1, 0)).getUTCDate())].map((_, i) => i + 1);
+        const onDay = (x: string) => {
+          const [, nth, day] = /^([+-]?\d+)?([A-Z]{2})$/.exec(x) || [], n = Number(nth), days = all.filter((i) => new Date(Date.UTC(y, mo, i)).getUTCDay() === WD.indexOf(day));
+          return n ? days.slice(n > 0 ? n - 1 : n).slice(0, 1) : days;
+        };
+        const dates = (r.BYMONTHDAY || '').split(',').map(Number).filter(Boolean).map((x: number) => (x < 0 ? all.length + 1 + x : x));
+        const on: number[] = r.BYDAY ? r.BYDAY.split(',').flatMap(onDay).filter((x: number) => !dates.length || dates.includes(x)) : dates.length ? dates : [d.getUTCDate()];
+        wall = on.filter((x) => all.includes(x)).sort((a, b) => a - b).map((x) => Date.UTC(y, mo, x) + clock).filter((x) => x >= w0);
+      }
       else if (r.FREQ === 'YEARLY') { const d = new Date(w0); d.setUTCFullYear(d.getUTCFullYear() + k * interval); wall = [d.getTime()]; }
       else { add(s0); break; }
       let past = false;
@@ -156,21 +170,24 @@ export function categoryOf(title: string): string {
   return 'Admin / Grading';
 }
 
+/** Takes away the copies of a trainer's Google events that end at this time or later. What was over before it stays, in their hours. */
+export const dropFrom = (store: Store, trainerId: number, from: number, tz: string) =>
+  store.db.prepare("DELETE FROM schedule_events WHERE trainer_id = ? AND source = 'gcal' AND end_datetime >= ?").bind(trainerId, localStamp(from, tz));
+
 /** Copies one trainer's calendar into schedule_events; records when and how it went. */
 export async function syncCalendar(store: Store, trainerId: number, appTz: string, known?: Row): Promise<Row> {
   const row = known || await store.db.prepare('SELECT * FROM trainer_calendars WHERE trainer_id = ?').bind(trainerId).first<Row>();
   if (!row) throw new HttpError(404, 'No calendar connected.');
-  const now = Date.now(), from = now - WINDOW_BACK * DAY, to = now + WINDOW_AHEAD * DAY;
+  const now = Math.floor(Date.now() / 60000) * 60000, from = now - WINDOW_BACK * DAY, to = now + WINDOW_AHEAD * DAY; // to the minute, as the saved times are
   try {
     const res = await fetch(row.ics_url, { redirect: 'follow', headers: { Accept: 'text/calendar' } });
     const text = res.ok ? await res.text() : '';
     if (!res.ok || !/BEGIN:VCALENDAR/.test(text)) throw new Error(res.status === 404 ? 'Google no longer accepts this address (it may have been reset). Copy the secret address again.' : `The calendar could not be read (${res.status}). Check the secret address.`);
     const list = instancesFromIcs(text, from, to, appTz);
-    const fromDay = localStamp(from, appTz).slice(0, 10);
-    const stmts = [store.db.prepare("DELETE FROM schedule_events WHERE trainer_id = ? AND source = 'gcal' AND start_datetime >= ?").bind(trainerId, fromDay)];
+    const stmts = [dropFrom(store, trainerId, from, appTz)];
     for (const e of list) {
-      stmts.push(store.db.prepare("INSERT INTO schedule_events (trainer_id, title, category, start_datetime, end_datetime, notes, source, external_uid) VALUES (?, ?, ?, ?, ?, ?, 'gcal', ?)")
-        .bind(trainerId, e.title, categoryOf(e.title), localStamp(e.start, appTz), localStamp(e.end, appTz), e.notes ? `Google Calendar · ${e.notes}` : 'Google Calendar', e.uid.slice(0, 200)));
+      stmts.push(store.db.prepare("INSERT INTO schedule_events (trainer_id, title, category, start_datetime, end_datetime, notes, source) VALUES (?, ?, ?, ?, ?, ?, 'gcal')")
+        .bind(trainerId, e.title, categoryOf(e.title), localStamp(e.start, appTz), localStamp(e.end, appTz), e.notes ? `Google Calendar · ${e.notes}` : 'Google Calendar'));
     }
     stmts.push(store.db.prepare('UPDATE trainer_calendars SET last_sync = ?, last_error = NULL, events = ? WHERE trainer_id = ?').bind(new Date().toISOString(), list.length, trainerId));
     await store.batch(stmts);
@@ -182,7 +199,7 @@ export async function syncCalendar(store: Store, trainerId: number, appTz: strin
 }
 
 export async function syncAllCalendars(store: Store, appTz: string) {
-  const rows = (await store.db.prepare('SELECT * FROM trainer_calendars').all<Row>()).results;
+  const rows = (await store.db.prepare('SELECT c.* FROM trainer_calendars c JOIN trainers t ON t.id = c.trainer_id WHERE t.is_active = 1').all<Row>()).results;
   for (const r of rows) await syncCalendar(store, Number(r.trainer_id), appTz, r).catch(() => {});
 }
 

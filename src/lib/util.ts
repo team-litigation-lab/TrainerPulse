@@ -52,9 +52,9 @@ export const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) 
 export const sum = (xs: number[]) => xs.reduce((a, b) => a + (b || 0), 0);
 export const initials = (name = '') => name.split(/\s+/).map((p) => p[0]).slice(0, 2).join('').toUpperCase();
 
-export function downloadCsv(filename: string, rows: Record<string, unknown>[]) {
+/** `cols` keeps the order of the columns; without it, headings that are numbers, such as years, would come first. */
+export function downloadCsv(filename: string, rows: Record<string, unknown>[], cols = Object.keys(rows[0] || {})) {
   if (!rows.length) return false;
-  const cols = Object.keys(rows[0]);
   const esc = (v: unknown) => {
     const s = v === null || v === undefined ? '' : String(v);
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
@@ -73,3 +73,8 @@ export const popTop = (at: { top: number; bottom: number }, h: number): number =
   const end = window.innerHeight - 8;
   return at.bottom + h <= end ? at.bottom : at.top - h >= 8 ? at.top - h : Math.max(8, end - h);
 };
+/** "08:30" or "08:30:00" → 510 minutes; NaN when there is no time. */
+export const toMinutes = (t?: string | null) => { const m = /^(\d{1,2}):(\d{2})/.exec(String(t || '')); return m ? Number(m[1]) * 60 + Number(m[2]) : NaN; };
+
+/** Trainee Monitoring on LSH Nexus: every trainee's progress and feedback, by batch. No trainee has an address of their own there. */
+export const MONITORING = 'https://cm-training-activity.pages.dev/progress.html';

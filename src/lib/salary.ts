@@ -4,8 +4,9 @@
  * Overtime counts once the Lead approves it; until then a day is paid to the end of its expected hours.
  */
 import type { DB, Row } from './metrics';
-import { expectedOn, paidUntil, stretches, toMinutes } from './overtime';
+import { expectedOn, paidUntil, stretches } from './overtime';
 import { onRefresher } from './refreshers';
+import { toMinutes } from './util';
 
 export const rateOf = (db: DB) => Number(db.settings.training_rate) || 0;
 export const breakOf = (db: DB) => Number(db.settings.training_break_min) || 0;

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { KeyRound, LogOut, MonitorSmartphone } from 'lucide-react';
+import { KeyRound, LogOut, MonitorSmartphone, Pencil } from 'lucide-react';
 import { http, useStore } from '../store';
 import { Badge, Modal } from '../components/ui';
 import { relTime } from '../lib/util';
@@ -7,7 +7,6 @@ import type { Row } from '../lib/metrics';
 
 const Err = ({ msg }: { msg: string }) => (msg ? <div style={{ color: 'var(--bad)', fontWeight: 600, marginBottom: 12 }}>{msg}</div> : null);
 
-/** The only gate: the shared team password. The device then stays signed in until it is signed out in Settings. */
 type SignInTrainer = { id: number; name: string; role: string; registered: boolean };
 
 export function TeamPassword({ onDone }: { onDone: () => void }) {
@@ -105,10 +104,10 @@ export function TeamAccess() {
   const s = useStore();
   const [devices, setDevices] = useState<Row[] | null>(null);
   const [dialog, setDialog] = useState<'' | 'password' | 'pin' | 'mine'>('');
-  const [logins, setLogins] = useState<SignInTrainer[]>([]);
+  const [logins, setLogins] = useState<SignInTrainer[] | null>(null);
   useEffect(() => { http<Row[]>('GET', '/api/auth/devices').then(setDevices).catch(() => setDevices([])); }, []);
   useEffect(() => { http<SignInTrainer[]>('GET', '/api/auth/trainers').then(setLogins).catch(() => setLogins([])); }, []);
-  const resetLogin = async (t: SignInTrainer) => {
+  const resetLogin = async (t: Row) => {
     const pin = window.prompt(`Reset ${t.name}'s password?\n\n${t.name} will be signed out everywhere and registers a new password at the sign-in screen.\n\nEnter the Lead PIN to confirm:`);
     if (!pin) return;
     try { setLogins(await http<SignInTrainer[]>('POST', '/api/auth/reset-trainer', { trainer_id: t.id, pin })); s.toast(`${t.name}'s password was reset`); setDevices(await http<Row[]>('GET', '/api/auth/devices').catch(() => [])); } catch (x: any) { s.toast(x.message, 'error'); }
@@ -146,17 +145,23 @@ export function TeamAccess() {
           ))}
           {devices && !devices.length && <div className="muted">No devices signed in.</div>}
         </div>
-        <div className="row between mb mt"><b>Trainer Passwords</b></div>
+        <div className="row between mb mt"><b>Trainers</b></div>
         <div className="device-list">
-          {logins.map((t) => (
-            <div key={t.id} className="device">
-              <KeyRound size={20} className="faint" />
-              <div className="grow"><b>{t.name}</b> {t.registered ? <Badge t="good">Registered</Badge> : <Badge t="warn">Not registered yet</Badge>}</div>
-              {t.registered && <button className="btn btn-sm" onClick={() => resetLogin(t)}>Reset Password</button>}
-            </div>
-          ))}
+          {[...s.db.trainers].sort((a, b) => b.is_active - a.is_active || a.id - b.id).map((t) => {
+            const registered = logins?.some((l) => l.id === t.id && l.registered);
+            return (
+              <div key={t.id} className="device">
+                <KeyRound size={20} className="faint" />
+                <div className="grow"><b>{t.name}</b> {!t.is_active ? <Badge>Not Active</Badge> : registered ? <Badge t="good">Registered</Badge> : logins && <Badge t="warn">Not registered yet</Badge>}</div>
+                <span className="row wrap">
+                  {registered && <button className="btn btn-sm" onClick={() => resetLogin(t)}>Reset Password</button>}
+                  <button className="btn btn-sm" onClick={() => s.openForm('trainer', t)}><Pencil size={13} /> Edit</button>
+                </span>
+              </div>
+            );
+          })}
         </div>
-        <p className="small muted">Each trainer registers once at the sign-in screen (“First time? Register”) with the team password, then signs in with their own password. Forgot it? Reset it here with the Lead PIN.</p>
+        <p className="small muted mt">Each trainer registers once at the sign-in screen (“First time? Register”) with the team password, then signs in with their own password. Forgot it? Reset it here with the Lead PIN. Someone left the team? Untick Active under Edit.</p>
       </div>
       {dialog && <ChangeSecret kind={dialog} onClose={() => setDialog('')} onDone={async () => { setDialog(''); setDevices(await http<Row[]>('GET', '/api/auth/devices').catch(() => [])); }} />}
     </div>

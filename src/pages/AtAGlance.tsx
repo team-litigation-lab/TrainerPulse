@@ -46,8 +46,8 @@ export default function AtAGlance() {
     return { name: fmtMonth(m), Rate: rows.length ? Math.round((rows.filter((a) => a.status !== 'Absent').length / rows.length) * 1000) / 10 : null };
   });
 
-  // Trainee outcomes (bar)
-  const cohortIds = new Set(db.cohorts.filter((c) => inCohort(c.id) && (c.start_date || '') <= b.to && (c.end_date || '9999') >= b.from).map((c) => c.id));
+  // Trainee outcomes (bar), of the batches that began in these days
+  const cohortIds = new Set(db.cohorts.filter((c) => inCohort(c.id) && inRange(c.start_date, b)).map((c) => c.id));
   const trainees = batchPeople(db).filter((t) => cohortIds.has(t.cohort_id));
   const outcomeNames = [...new Set(trainees.map((t) => t.deployment_status || 'In Training'))];
   const outcomes = outcomeNames.map((n) => ({ name: n, Trainees: trainees.filter((t) => (t.deployment_status || 'In Training') === n).length })).sort((a, b2) => b2.Trainees - a.Trainees);

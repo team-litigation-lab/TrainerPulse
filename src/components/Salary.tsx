@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Download, Lock, Wallet } from 'lucide-react';
 import { http, useStore } from '../store';
 import { Badge, Modal } from './ui';
-import { cohortName, type Row } from '../lib/metrics';
+import { cohortName } from '../lib/metrics';
 import { breakOf, payByTrainee, payDays, rateOf, total, totalHours } from '../lib/salary';
 import { downloadCsv, fmtDate, relTime, todayStr } from '../lib/util';
 
@@ -116,5 +116,3 @@ export function SalaryCard({ year }: { year: number }) {
     </section>
   );
 }
-
-export type { Row };

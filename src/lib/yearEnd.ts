@@ -8,8 +8,9 @@
  * years kept outside TrainerPulse).
  */
 import type { DB, Row } from './metrics';
+import { TO_NEXT, TRANSFERRED } from './moves';
 import { batchPeople } from './refreshers';
-import type { ColType, Section } from './reports';
+import type { Section } from './reports';
 
 export const OUTCOMES = [
   'Still in Training',
@@ -56,6 +57,7 @@ export function outcomeOf(t: Row): string {
   if (t.outcome) return t.outcome;
   if (t.deployment_status === 'Deployed') return t.retained_90_days === 0 ? 'Resigned After Endorsement' : 'Retained & Endorsed to Client';
   if (t.deployment_status === 'Dropped/Attrited') return 'Resigned Before Endorsement';
+  if (t.deployment_status === TRANSFERRED) return TO_NEXT;
   return 'Still in Training';
 }
 
@@ -79,7 +81,7 @@ export function quarterStats(db: DB, year: number, q: number): Stats {
     const m = METRICS.find((x) => 'outcome' in x && x.outcome === outcomeOf(t));
     if (m) out[m.key]++;
   }
-  const reasons = rankReasons(ts.map((t) => t.turnover_reason).filter(Boolean));
+  const reasons = rankReasons(ts.filter((t) => t.deployment_status !== 'In Training').map((t) => t.turnover_reason).filter(Boolean));
   return { ...out, reasons, source: ts.length ? 'records' : 'none' };
 }
 
@@ -152,9 +154,9 @@ export function ratingRows(db: DB, year: number): { area: string; metric: string
 export const itemsOf = (db: DB, year: number, section: SectionKey) =>
   (db.report_items || []).filter((r) => Number(r.year) === year && r.section === section).sort((a, b) => a.id - b.id);
 
-/** Every part of the report as Google Sheets / CSV tabs. */
+/** Every part of the report, each for a CSV file. */
 export function yearEndSections(db: DB, year: number, trainerName: (id: any) => string): Section[] {
-  const sec = (name: string, cols: [string, ColType?][], rows: Section['rows']): Section => ({ name: `YE ${year} · ${name}`, columns: cols.map(([title, type]) => ({ title, type: type || 'text' })), rows });
+  const sec = (name: string, columns: string[], rows: Section['rows']): Section => ({ name: `YE ${year} · ${name}`, columns, rows });
   const now = yearStats(db, year), prev = yearStats(db, year - 1);
   const label = (i: number) => (i < 4 ? `Q${i + 1}` : 'Gross');
   const pick = (y: typeof now, i: number) => (i < 4 ? y.quarters[i] : y.gross);
@@ -164,18 +166,18 @@ export function yearEndSections(db: DB, year: number, trainerName: (id: any) => 
       outcomeRows.push([label(i), yr, ...METRICS.map((m) => st[m.key]), retention(st), turnover(st)]);
     }
   }
-  const items = (k: SectionKey, cols: [string, ColType?][], map: (r: Row) => (string | number | null)[]) => sec(SECTIONS[k].label, cols, itemsOf(db, year, k).map(map));
+  const items = (k: SectionKey, cols: string[], map: (r: Row) => (string | number | null)[]) => sec(SECTIONS[k].label, cols, itemsOf(db, year, k).map(map));
   const ratings = ratingRows(db, year);
   return [
-    sec('Quarterly Outcomes', [['Period'], ['Year', 'number'], ...METRICS.map((m) => [m.label, 'number'] as [string, ColType]), ['Retention', 'percent'], ['Turnover', 'percent']], outcomeRows),
-    sec('Conclusions', [['Period'], ['Conclusion']], [0, 1, 2, 3, 4].map((i) => [label(i), conclusion(pick(now, i))])),
-    items('Challenge', [['Challenge'], ['Summary'], ['Details'], ['Action Plan / Solution'], ['Owner'], ['Status', 'status']], (r) => [r.title, r.focus || '', r.detail || '', r.action || '', r.owner_id ? trainerName(r.owner_id) : '', r.status || '']),
-    items('Milestone', [['Milestone'], ['Details'], ['Status', 'status']], (r) => [r.title, r.detail || '', r.status || '']),
-    sec('% Excellent Ratings', [['Area'], ['Metric'], [`${year - 1}`, 'percent'], [`${year}`, 'percent'], ['Change (pts)', 'number']],
+    sec('Quarterly Outcomes', ['Period', 'Year', ...METRICS.map((m) => m.label), 'Retention', 'Turnover'], outcomeRows),
+    sec('Conclusions', ['Period', 'Conclusion'], [0, 1, 2, 3, 4].map((i) => [label(i), conclusion(pick(now, i))])),
+    items('Challenge', ['Challenge', 'Summary', 'Details', 'Action Plan / Solution', 'Owner', 'Status'], (r) => [r.title, r.focus || '', r.detail || '', r.action || '', r.owner_id ? trainerName(r.owner_id) : '', r.status || '']),
+    items('Milestone', ['Milestone', 'Details', 'Status'], (r) => [r.title, r.detail || '', r.status || '']),
+    sec('% Excellent Ratings', ['Area', 'Metric', `${year - 1}`, `${year}`, 'Change (pts)'],
       ratings.map((r) => [r.area, r.metric, r.prev?.pct ?? null, r.now?.pct ?? null, r.now && r.prev ? Math.round((r.now.pct - r.prev.pct) * 10) / 10 : null])),
-    items('Weakness', [['Weakness'], ['Trend'], ['Details'], ['Status', 'status']], (r) => [r.title, r.focus || '', r.detail || '', r.status || '']),
-    items('Threat', [['Threat'], ['Details'], ['Mitigation'], ['Status', 'status']], (r) => [r.title, r.detail || '', r.action || '', r.status || '']),
-    items('Comparison', [['Area'], ['Details'], ['Trend', 'status']], (r) => [r.title, r.detail || '', r.status || '']),
-    items('Plan', [['Plan'], ['Details'], ['Owner'], ['Status', 'status']], (r) => [r.title, r.detail || '', r.owner_id ? trainerName(r.owner_id) : '', r.status || '']),
+    items('Weakness', ['Weakness', 'Trend', 'Details', 'Status'], (r) => [r.title, r.focus || '', r.detail || '', r.status || '']),
+    items('Threat', ['Threat', 'Details', 'Mitigation', 'Status'], (r) => [r.title, r.detail || '', r.action || '', r.status || '']),
+    items('Comparison', ['Area', 'Details', 'Trend'], (r) => [r.title, r.detail || '', r.status || '']),
+    items('Plan', ['Plan', 'Details', 'Owner', 'Status'], (r) => [r.title, r.detail || '', r.owner_id ? trainerName(r.owner_id) : '', r.status || '']),
   ];
 }

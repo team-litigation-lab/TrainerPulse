@@ -3,12 +3,12 @@ import { ExternalLink, Pencil, Plus, Sparkles } from 'lucide-react';
 import { useState } from 'react';
 import { TraineeProfile } from '../components/TraineeProfile';
 import { useStore } from '../store';
-import { Badge, Drawer, Empty, Kpi, Progress, Stars, Switch, Tabs } from '../components/ui';
+import { Badge, Drawer, Empty, Kpi, Progress, Stars, Tabs } from '../components/ui';
 import { ChartTip, Legend, SERIES } from '../components/charts';
 import { attendanceFor, attendanceRate, cohortName, competencyDelta, consecutiveAbsences, isOverdueLog, planProgress, trainerName } from '../lib/metrics';
 import { movesOf } from '../lib/moves';
-import { fmtDate, fmtFull, pct } from '../lib/util';
-import { AttCell, portalUrl } from './Trainees';
+import { fmtDate, fmtFull, MONITORING, pct } from '../lib/util';
+import { AttCell } from './Trainees';
 
 type Tab = 'Overview & Trends' | 'Action Plans' | 'Coaching & Feedback' | 'Flags';
 
@@ -58,7 +58,7 @@ export default function TraineeDrawer({ id }: { id: number }) {
             {abs >= 2 && <Badge t="bad">{abs} consecutive absences</Badge>}
             {t.retained_90_days !== null && <Badge t={t.retained_90_days ? 'good' : 'bad'}>{t.retained_90_days ? 'Retained 90 days' : 'Not retained at 90 days'}</Badge>}
             <span className="grow" />
-            {t.external_portal_id && <a className="btn btn-sm" href={portalUrl(db.settings.portal_base_url, t)} target="_blank" rel="noreferrer"><ExternalLink size={13} /> Open in Portal</a>}
+            {t.external_portal_id && <a className="btn btn-sm" href={MONITORING} title="Open Trainee Monitoring on LSH Nexus" target="_blank" rel="noreferrer"><ExternalLink size={13} /> Open in Portal</a>}
             {t.deployment_status === 'In Training' && <button className="btn btn-sm btn-primary" onClick={() => setProfile(true)}><Sparkles size={13} /> Trainee Profile</button>}
             <button className="btn btn-sm" onClick={() => s.openForm('trainee', t)}><Pencil size={13} /> Edit</button>
           </div>
@@ -146,17 +146,6 @@ export default function TraineeDrawer({ id }: { id: number }) {
                 <div className="small muted">{p.plan_type} · Owner: {trainerName(db, p.owner_trainer_id)} · {fmtDate(p.start_date)} → {fmtFull(p.target_date)}</div>
                 <div className="small">🎯 {p.target_metric}</div>
                 <Progress value={planProgress(db, p.id)} />
-                <label className="row small">
-                  <Switch
-                    on={!!p.is_visible_on_portal}
-                    label="Publish to Trainee Portal"
-                    onChange={async (v) => {
-                      await s.update('trainee_action_plans', p.id, { is_visible_on_portal: v ? 1 : 0 }, { toast: v ? 'Plan marked visible on the Trainee Portal' : 'Plan hidden from the Trainee Portal' });
-                      if (v && p.status !== 'Draft' && db.settings.sync_out_action_plans === '1') s.syncNow({ direction: 'outbound', entity: 'Action Plans' });
-                    }}
-                  />
-                  Publish to Trainee Portal
-                </label>
               </div>
             </div>
           ))}
