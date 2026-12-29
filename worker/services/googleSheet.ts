@@ -8,6 +8,7 @@
 import type { Row, Store } from '../db.ts';
 import { autoNcns, importDiscordRows, nowIn } from '../discord.ts';
 import { matchTrainee, parseStamp } from '../../src/lib/attendance.ts';
+import { hasName, nameWords } from '../../src/lib/names.ts';
 import { isWorkday, setRules } from '../../src/lib/program.ts';
 import { ownTrainings } from '../../src/lib/refreshers.ts';
 
@@ -18,7 +19,7 @@ const LAST_ROWS = 3000;
 const LOG_DAYS = 7;
 /** When to look through every tab for the time stamps: now (a trainer clicked Read Now or Check Now), seldom (the 15-minute job) or never (one day's look-up). */
 type Search = 'now' | 'seldom' | 'never';
-/** Looking through every tab takes about a hundred requests, twice what Cloudflare's free plan allows a run, so the job does it at most this often. */
+/** Looking through every tab takes up to 25 more requests, half of what Cloudflare's free plan allows a run, so the job does it at most this often. */
 const SEARCH_EVERY = 6 * 3600_000;
 const GUESS: Record<string, RegExp> = {
   name: /^(trainee ?)?(full ?)?name$|display ?name|user ?name|member|author|discord ?name|nickname|^user$/i,
@@ -120,6 +121,7 @@ function serialToIso(serial: number, tz: string): string {
 }
 
 type Tab = { gid: number; title: string };
+/** A tab as it is shown, and for the log also the values behind its cells (its time stamps are full date-times there). */
 type Grid = { vals: any[][]; disp: any[][] };
 /** A tab with Name / Time In / Time Out columns: how many time stamps it has and the newest day among them. */
 type Stamps = { t: Tab; g: Grid; cols: TsCols; rows: number; latest: string };
@@ -162,7 +164,7 @@ export async function pullDiscordSheet(store: Store, search: Search = 'seldom'):
 type Opened = { tabs: Tab[]; read: (t: Tab) => Promise<Grid>; tz: string; logGid: number };
 export async function openSheet(settings: Record<string, string>, sheetId?: string): Promise<Opened> {
   const id = sheetId || settings.discord_sheet_id || DISCORD_SHEET_ID;
-  const logGid = Number(settings.discord_sheet_gid || DISCORD_SHEET_GID);
+  const logGid = DISCORD_SHEET_GID;
   let tz = settings.attendance_tz || 'America/New_York';
   let tabs: Tab[];
   let read: (t: Tab) => Promise<Grid>;
@@ -185,11 +187,10 @@ export async function openSheet(settings: Record<string, string>, sheetId?: stri
       tabs = (meta.sheets || []).map((x: any) => ({ gid: x.properties.sheetId, title: String(x.properties.title) }));
       read = async (t) => {
         const base = `https://sheets.googleapis.com/v4/spreadsheets/${id}/values/${encodeURIComponent(`'${t.title.replace(/'/g, "''")}'`)}`;
-        const [raw, shown] = await Promise.all([
-          gget(`${base}?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER`, token),
-          gget(`${base}?valueRenderOption=FORMATTED_VALUE`, token),
-        ]);
-        return { vals: raw.values || [], disp: shown.values || [] };
+        const cells = (how: string) => gget(`${base}?valueRenderOption=${how}`, token).then((x) => x.values || []);
+        const shown = cells('FORMATTED_VALUE'); // one request for a tab, two for the log
+        const [vals, disp] = await Promise.all([t.gid === logGid ? cells('UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER') : shown, shown]);
+        return { vals, disp };
       };
     }
   }
@@ -219,8 +220,8 @@ function inUseSince(settings: Record<string, string>): string {
 }
 
 /**
- * Read-only: every row in any tab of the Discord sheet that names a trainee (first and last name) on a date, with
- * each tab's headers, so a trainer can see what the sheet says about a day. Rows with no date cell are listed
+ * Read-only: every row in any tab of the Discord sheet that names a trainee (first and last name, or their Discord name)
+ * on a date, with each tab's headers, so a trainer can see what the sheet says about a day. Rows with no date cell are listed
  * separately (a tab may hold the date in its title or header).
  */
 export async function lookupSheet(store: Store, name: string, date: string, all = false): Promise<Row> {
@@ -239,11 +240,11 @@ export async function lookupSheet(store: Store, name: string, date: string, all 
   const tabs = [...all0].sort((a, b) => rank(a) - rank(b));
   const stop = Date.now() + 25_000;
   const unchecked: string[] = [];
-  const parts = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[^a-z]+/).filter(Boolean);
-  const first = parts[0], last = parts[parts.length - 1];
-  if (!first || !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('Give a trainee name and a date (YYYY-MM-DD).');
+  if (!nameWords(name).length || !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('Give a trainee name and a date (YYYY-MM-DD).');
   const dayCache = new Map<string, string | null>();
   const dateOf = (x: string) => { if (!dayCache.has(x)) dayCache.set(x, dayOf(x)); return dayCache.get(x)!; };
+  const { trainees } = await store.people(), who = trainees.find((t) => t.full_name === name && t.discord_name), known = new Map<string, boolean>();
+  const isThem = (x: string) => { if (!known.has(x)) known.set(x, matchTrainee(x, trainees as any)?.id === who!.id); return known.get(x)!; };
   const found: Row[] = [];
   for (const t of tabs.slice(0, 40)) {
     if (!all && Date.now() > stop) { unchecked.push(t.title); continue; }
@@ -253,8 +254,7 @@ export async function lookupSheet(store: Store, name: string, date: string, all 
     const onDay: string[] = [], undated: string[] = [];
     for (const r of g.disp) {
       const cells = (r || []).map((x: any) => String(x ?? '').trim());
-      const text = cells.join(' ').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-      if (!text.includes(first) || !text.includes(last)) continue;
+      if (!hasName(cells.join(' '), name) && !(who && cells.some((x) => x && x.length <= 80 && isThem(x)))) continue;
       const dates = cells.filter((x) => /\d/.test(x) && /[\/-]|\b[A-Za-z]{3}\b/.test(x) && x.length <= 40).map(dateOf).filter(Boolean);
       const line = cells.filter(Boolean).join(' | ').slice(0, 300);
       if (dates.includes(date)) { if (onDay.length < 30) onDay.push(line); }
@@ -274,12 +274,12 @@ async function readSheet(store: Store, search: Search, open?: Opened): Promise<R
   let tabs = opened.tabs;
   // The time stamps tab lists only today's log-ins, so the log-outs (and a log-in it hasn't listed yet) come from the raw
   // Discord log tab: its last week on every run.
-  const again = settings.history_done === 'again'; // set once by an upgrade: read it all one more time
+  const anew = settings.history_done === 'anew', again = anew || settings.history_done === 'again'; // read it all one more time (readBack in refreshers.ts)
   let logRead: Row | null = null, logError = '';
   const routine = async (): Promise<void> => {
     try {
       const g = await read(tabs.find((t) => t.gid === logGid) || { gid: logGid, title: 'Discord log' });
-      logRead = await importTable(store, g.vals, g.disp, tz, sheetTz(settings, g.disp, 0), again ? await firstDay(store) : daysAgo(settings, LOG_DAYS), true);
+      logRead = await importTable(store, g.vals, g.disp, tz, sheetTz(settings, g.disp, 0), again ? await firstDay(store) : daysAgo(settings, LOG_DAYS), true, anew);
       await store.setSetting('discord_log_last', new Date().toISOString());
       if (again) await store.setSetting('history_done', '1');
     } catch (e: any) { logError = String(e?.message || e).slice(0, 300); }
@@ -421,7 +421,7 @@ export function stampOf(cell: string, day: string | null): string | null {
 /** The trainee time stamps a time stamps tab holds, and the newest day among them. */
 export function timesheetRows(disp: any[][], c: TsCols, title: string): { rows: Row[]; latest: string } {
   const rows: Row[] = [];
-  // The day, when there is no date column: from the tab's name ("12/21") or a date written in the header row
+  // The day, when there is no date column: from the tab's name ("12.21.26") or a date written in the header row
   // ("TIME IN DATE | 12/21/26").
   const headDay = [...(disp[c.head] || []), ...(c.head > 0 ? disp[c.head - 1] || [] : [])]
     .map((x: any) => String(x ?? '').trim()).filter((x) => /\d/.test(x) && /[\/-]/.test(x)).map(dayOf).find(Boolean) || null;
@@ -458,7 +458,7 @@ async function importTimesheet(store: Store, settings: Record<string, string>, x
   return { ...out, rows: rows.length, tab: x.t.title, sheet_tz: zone };
 }
 
-async function importTable(store: Store, vals: any[][], disp: any[][], tz: string, zone: string, since = '', routine = false): Promise<Row> {
+async function importTable(store: Store, vals: any[][], disp: any[][], tz: string, zone: string, since = '', routine = false, replaceTimes = false): Promise<Row> {
   if (vals.length < 2) { await store.setSetting('discord_last_sync', new Date().toISOString()); return { saved: 0, rows: 0 }; }
   const head = (disp[0] || []).map((h: any) => String(h).trim());
   const col: Record<string, number> = {};
@@ -506,7 +506,7 @@ async function importTable(store: Store, vals: any[][], disp: any[][], tz: strin
   if (col.text !== undefined) for (const r of rows) { const k = String(r.text || '').trim().slice(0, 30) || '(blank)'; statuses.set(k, (statuses.get(k) || 0) + 1); }
   const skipped = new Map<string, number>();
   for (let i = 0; i < rows.length; i += 20000) {
-    const r = await importDiscordRows(store, rows.slice(i, i + 20000), { via: since ? 'history' : 'read automatically', routine });
+    const r = await importDiscordRows(store, rows.slice(i, i + 20000), { via: since ? 'history' : 'read automatically', routine, replaceTimes });
     saved += Number(r.saved) || 0; reasons += Number(r.reasons) || 0; notTrainees += Number(r.not_trainees) || 0; unreadable += Number(r.unreadable) || 0;
     for (const x of (r.skipped as { name: string; rows: number }[]) || []) skipped.set(x.name, (skipped.get(x.name) || 0) + x.rows);
   }

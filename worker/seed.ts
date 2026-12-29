@@ -1,4 +1,3 @@
-import { YEAR_END_HISTORY } from './yearEndData.ts';
 import { lit, SCHEMA_VERSION, TABLES, todayIn, trainingZone, type Row, type Store, DDL } from './db.ts';
 import { checkDays, markRefreshers } from './services/refreshers.ts';
 
@@ -56,7 +55,6 @@ export async function ensureSchema(store: Store, tz?: string): Promise<void> {
   await addMissingColumns(store);
   const n = await db.prepare('SELECT COUNT(*) AS n FROM trainers').first<Row>();
   if (!n?.n) await seed(store, tz);
-  else if (from && from < 5) await insertRows(store, YEAR_END_HISTORY); // upgrading: load the Year-End report history once
   if (from && from < 21) { // upgrading: look for the time stamps tab again at the next run (an old copy had taken its place), and read the Discord log once more, for the times that copy changed and every day's log-outs and returns
     await db.prepare("UPDATE system_settings SET value = '' WHERE key = 'discord_search_at'").run();
     if ((await store.getSettings()).history_done === '1') await store.setSetting('history_done', 'again');
@@ -77,10 +75,9 @@ export async function seed(store: Store, tz?: string, sample = false): Promise<v
   settingsOut = {};
   run();
   if (!sample) {
-    rows = { trainers: rows.trainers.map((t) => ({ ...t, email: null, external_portal_id: null })) };
-    Object.assign(settingsOut, { discord_since: '', portal_connected: '0', portal_base_url: '', portal_api_token: '', feedback_form_url: '' });
+    rows = { trainers: rows.trainers.map((t) => ({ ...t, email: null })) };
+    Object.assign(settingsOut, { discord_since: '', portal_connected: '0' });
   }
-  Object.assign(rows, YEAR_END_HISTORY); // the department's real report history, in sample and live databases alike
   const stmts = insertStatements(store, rows);
   stmts.push(store.db.prepare(`INSERT OR REPLACE INTO system_settings (key, value) VALUES ${Object.entries(settingsOut).map(([k, v]) => `(${lit(k)},${lit(v)})`).join(',')}`));
   await store.db.batch(stmts);
@@ -97,10 +94,10 @@ export async function resetAll(store: Store, tz?: string): Promise<void> {
 function run(): void {
   // ---- Trainers -------------------------------------------------------------
   const [matt, mitch, lei, mikee] = [
-    { name: 'Matt', email: 'matt@trainerpulse.example', role: 'Lead / Manager', color_code: '#6a4ce2', external_portal_id: 'PRT-STF-001' },
-    { name: 'Mitch', email: 'mitch@trainerpulse.example', role: 'Trainer', color_code: '#257de0', external_portal_id: 'PRT-STF-002' },
-    { name: 'Lei', email: 'lei@trainerpulse.example', role: 'Trainer', color_code: '#00b894', external_portal_id: 'PRT-STF-003' },
-    { name: 'Mikee', email: 'mikee@trainerpulse.example', role: 'Trainer', color_code: '#f47230', external_portal_id: 'PRT-STF-004' },
+    { name: 'Matt', email: 'matt@trainerpulse.example', role: 'Lead / Manager', color_code: '#6a4ce2' },
+    { name: 'Mitch', email: 'mitch@trainerpulse.example', role: 'Trainer', color_code: '#257de0' },
+    { name: 'Lei', email: 'lei@trainerpulse.example', role: 'Trainer', color_code: '#00b894' },
+    { name: 'Mikee', email: 'mikee@trainerpulse.example', role: 'Trainer', color_code: '#f47230' },
   ].map((t) => insert('trainers', t).id as number);
 
   // ---- Cohorts --------------------------------------------------------------
@@ -113,7 +110,6 @@ function run(): void {
   const cohorts = cohortDefs.map((c) =>
     insert('cohorts', { name: c.name, program_track: c.program_track, start_date: D(c.start), end_date: D(c.end), status: c.status, lead_trainer_id: c.lead, external_portal_id: c.pid }).id as number,
   );
-  const [b10, b11, b12, b13] = cohorts;
 
   // ---- Trainees -------------------------------------------------------------
   // [cohortIdx, name, pre, assessment, mock, qa, overall_status, deployment_status, retained_90_days]
@@ -152,7 +148,6 @@ function run(): void {
       deployment_status: deploy,
       deployment_date: deploy === 'Deployed' ? D(def.end + 7) : null,
       retained_90_days: retained,
-      last_synced_at: stamp(2),
     }).id as number;
   });
   const byName = (n: string) => trainees[T.findIndex((t) => t[1].startsWith(n))];
@@ -235,7 +230,7 @@ function run(): void {
     return id;
   };
   plan(
-    { trainee_id: byName('Nathan'), owner_trainer_id: mitch, source_coaching_log_id: logs[0], title: 'QA Accuracy Remediation', plan_type: 'Remediation / At-Risk', target_metric: 'Raise QA Score from 66% to 85%+', start_date: D(-6), target_date: D(8), status: 'Active', is_visible_on_portal: 1, summary_notes: 'Focus on verification discipline before speed. Review progress at every Friday 1-on-1.' },
+    { trainee_id: byName('Nathan'), owner_trainer_id: mitch, source_coaching_log_id: logs[0], title: 'QA Accuracy Remediation', plan_type: 'Remediation / At-Risk', target_metric: 'Raise QA Score from 66% to 85%+', start_date: D(-6), target_date: D(8), status: 'Active', summary_notes: 'Focus on verification discipline before speed. Review progress at every Friday 1-on-1.' },
     [
       ['Complete the "Ticket Verification Checklist" refresher module', 'trainee', -4, 1, 'Completed with 90% on the module quiz.'],
       ['Apply the 3-point checklist on 25 consecutive tickets', 'trainee', -1, 1, 'Error rate down from 9 to 4 per 25 tickets.'],
@@ -245,7 +240,7 @@ function run(): void {
     ],
   );
   plan(
-    { trainee_id: byName('Rafael'), owner_trainer_id: mikee, source_coaching_log_id: logs[1], title: 'Attendance Recovery Plan', plan_type: 'Attendance Recovery', target_metric: '100% attendance for 10 consecutive training days', start_date: D(-1), target_date: D(14), status: 'Escalated', is_visible_on_portal: 0, summary_notes: 'Escalated to Matt after the third consecutive absence. Awaiting policy decision.' },
+    { trainee_id: byName('Rafael'), owner_trainer_id: mikee, source_coaching_log_id: logs[1], title: 'Attendance Recovery Plan', plan_type: 'Attendance Recovery', target_metric: '100% attendance for 10 consecutive training days', start_date: D(-1), target_date: D(14), status: 'Escalated', summary_notes: 'Escalated to Matt after the third consecutive absence. Awaiting policy decision.' },
     [
       ['1-on-1 to identify attendance barriers', String(mikee), -1, 0, 'Trainee was absent — reschedule.'],
       ['Submit backup internet / power contingency plan', 'trainee', 1, 0],
@@ -254,7 +249,7 @@ function run(): void {
     ],
   );
   plan(
-    { trainee_id: byName('Katrina'), owner_trainer_id: lei, source_coaching_log_id: logs[5], title: 'Fast-Track: Escalation Handling & Peer Mentoring', plan_type: 'Fast-Track / Upskill', target_metric: 'Certify on Tier-2 escalations before graduation', start_date: D(-5), target_date: D(7), status: 'Active', is_visible_on_portal: 0, summary_notes: 'Stretch plan for a top performer.' },
+    { trainee_id: byName('Katrina'), owner_trainer_id: lei, source_coaching_log_id: logs[5], title: 'Fast-Track: Escalation Handling & Peer Mentoring', plan_type: 'Fast-Track / Upskill', target_metric: 'Certify on Tier-2 escalations before graduation', start_date: D(-5), target_date: D(7), status: 'Active', summary_notes: 'Stretch plan for a top performer.' },
     [
       ['Finish Escalation Handling module (advanced track)', 'trainee', -2, 1, 'Scored 96%.'],
       ['Run two peer-coaching sessions with Maricel', 'trainee', 1, 0],
@@ -263,7 +258,7 @@ function run(): void {
   );
 
   plan(
-    { trainee_id: byName('Lorenzo'), owner_trainer_id: lei, source_coaching_log_id: logs[4], title: 'Email Handle-Time Improvement', plan_type: 'Skill Improvement', target_metric: 'Bring email AHT within 10% of target', start_date: D(-8), target_date: D(-2), status: 'Completed', is_visible_on_portal: 0, summary_notes: 'Completed — AHT now within target after adopting macros and time-boxing.' },
+    { trainee_id: byName('Lorenzo'), owner_trainer_id: lei, source_coaching_log_id: logs[4], title: 'Email Handle-Time Improvement', plan_type: 'Skill Improvement', target_metric: 'Bring email AHT within 10% of target', start_date: D(-8), target_date: D(-2), status: 'Completed', summary_notes: 'Completed — AHT now within target after adopting macros and time-boxing.' },
     [
       ['Set up text-expander macros for the top 10 replies', 'trainee', -6, 1],
       ['Time-box each ticket and log AHT for one week', 'trainee', -3, 1, 'AHT down 24%.'],
@@ -272,7 +267,6 @@ function run(): void {
   );
 
   // ---- Feedback -------------------------------------------------------------
-  const FORM_URL = 'https://portal.trainerpulse.example/forms/training-feedback';
   const fb: [number, string | null, number, number, number, number, number, string, string, string, string][] = [
     // cohortIdx, trainee, trainer, dayOffset, overall, curriculum, support, comments, suggestions, source, status
     [0, 'Andrea', mitch, -300, 4, 4, 5, 'Mock calls were the most useful part of the program.', 'More time on CRM tooling in week 2.', 'portal', 'Actioned'],
@@ -292,28 +286,9 @@ function run(): void {
   fb.forEach(([ci, tr, trainer, off, o, c, s, comments, sug, source, status]) =>
     insert('feedback_logs', {
       cohort_id: cohorts[ci], trainee_id: tr ? byName(tr) : null, trainer_id: trainer, date: D(off), overall_rating: o, curriculum_rating: c,
-      support_rating: s, comments, improvement_suggestions: sug, form_source_url: FORM_URL, source, status,
+      support_rating: s, comments, improvement_suggestions: sug, source, status,
     }),
   );
-
-  // ---- Department costs (last 12 months) ------------------------------------
-  for (let m = 11; m >= 0; m--) {
-    const b = new Date(BASE);
-    const d = new Date(Date.UTC(b.getUTCFullYear(), b.getUTCMonth() - m, 15));
-    const month_year = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}`;
-    const ci = cohortDefs.findIndex((c) => D(c.start).slice(0, 7) <= month_year && D(c.end).slice(0, 7) >= month_year);
-    const active = ci >= 0;
-    const k = 11 - m;
-    const rows: [string, string, number, number][] = [
-      ['Trainer Salaries', 'Training team payroll allocation', 9200, 9200 + (k % 4 === 3 ? 350 : 0)],
-      ['Tools & Software', 'LMS, sandbox CRM/Shopify seats, call simulator', 1400, 1320 + ((k * 37) % 190)],
-      ['Trainee Stipends', active ? `Stipends — ${cohortDefs[ci].name}` : 'No active batch this month', active ? 3600 : 0, active ? 3350 + ((k * 53) % 420) : 0],
-      ['Training Materials', 'Curriculum updates, assessments, headsets', 650, 480 + ((k * 71) % 310)],
-    ];
-    rows.filter((r) => r[2] || r[3]).forEach(([category, description, budgeted_amount, actual_amount]) =>
-      insert('dept_costs', { cohort_id: active ? cohorts[ci] : null, month_year, category, description, budgeted_amount, actual_amount, created_by_id: matt }),
-    );
-  }
 
   // ---- Tasks ----------------------------------------------------------------
   [
@@ -382,17 +357,17 @@ function run(): void {
 
   // ---- Resources ------------------------------------------------------------
   const res = [
-    ['Curriculum', 'General VA — 10-Week Master Curriculum', 'Week-by-week lesson plans, objectives and assessments.', 'https://drive.example.com/curriculum/general-va-master', 1, 1],
-    ['Curriculum', 'E-Commerce VA — Shopify & Amazon Track', 'Lesson plans, sandbox labs and listing exercises.', 'https://drive.example.com/curriculum/ecommerce-va', 0, 1],
-    ['Curriculum', 'Mock Call Scenario Bank', '40 graded call scenarios from basic to Tier-2 escalations.', 'https://drive.example.com/curriculum/mock-call-bank', 0, 0],
-    ['SOP', 'QA Scoring Rubric v3 (Draft)', 'Updated accuracy weighting (40%). Pending final review.', 'https://drive.example.com/sops/qa-rubric-v3', 1, 0],
-    ['SOP', 'Attendance & Escalation Policy', 'Notice requirements, consecutive-absence thresholds and escalation path.', 'https://drive.example.com/sops/attendance-policy', 0, 0],
-    ['SOP', 'Coaching Log & Action Plan SOP', 'How to document check-ins and convert them to action plans.', 'https://drive.example.com/sops/coaching-sop', 0, 0],
-    ['Management Update', 'Client QA weighting change effective next cohort', 'Accuracy weighting increases from 30% to 40%. All trainers to acknowledge.', 'https://drive.example.com/updates/qa-weighting-change', 1, 0],
-    ['Management Update', 'Q4 training calendar & holiday coverage', 'Coverage plan for the holiday weeks and Batch 14 kickoff date.', 'https://drive.example.com/updates/q4-calendar', 0, 1],
-    ['Management Update', 'New portal feedback form is live', 'Use the portal form link for all end-of-week trainee feedback.', 'https://drive.example.com/updates/portal-feedback-form', 0, 0],
-  ].map(([category, title, description, url, is_pinned, publish_to_portal]) =>
-    insert('resources', { category, title, description, url, is_pinned, publish_to_portal }).id as number,
+    ['Curriculum', 'General VA — 10-Week Master Curriculum', 'Week-by-week lesson plans, objectives and assessments.', 'https://drive.example.com/curriculum/general-va-master', 1],
+    ['Curriculum', 'E-Commerce VA — Shopify & Amazon Track', 'Lesson plans, sandbox labs and listing exercises.', 'https://drive.example.com/curriculum/ecommerce-va', 0],
+    ['Curriculum', 'Mock Call Scenario Bank', '40 graded call scenarios from basic to Tier-2 escalations.', 'https://drive.example.com/curriculum/mock-call-bank', 0],
+    ['SOP', 'QA Scoring Rubric v3 (Draft)', 'Updated accuracy weighting (40%). Pending final review.', 'https://drive.example.com/sops/qa-rubric-v3', 1],
+    ['SOP', 'Attendance & Escalation Policy', 'Notice requirements, consecutive-absence thresholds and escalation path.', 'https://drive.example.com/sops/attendance-policy', 0],
+    ['SOP', 'Coaching Log & Action Plan SOP', 'How to document check-ins and convert them to action plans.', 'https://drive.example.com/sops/coaching-sop', 0],
+    ['Management Update', 'Client QA weighting change effective next cohort', 'Accuracy weighting increases from 30% to 40%. All trainers to acknowledge.', 'https://drive.example.com/updates/qa-weighting-change', 1],
+    ['Management Update', 'Q4 training calendar & holiday coverage', 'Coverage plan for the holiday weeks and Batch 14 kickoff date.', 'https://drive.example.com/updates/q4-calendar', 0],
+    ['Management Update', 'New portal feedback form is live', 'Use the portal form link for all end-of-week trainee feedback.', 'https://drive.example.com/updates/portal-feedback-form', 0],
+  ].map(([category, title, description, url, is_pinned]) =>
+    insert('resources', { category, title, description, url, is_pinned }).id as number,
   );
   [[res[6], matt], [res[6], lei], [res[7], matt], [res[7], mitch], [res[7], lei], [res[7], mikee], [res[8], matt], [res[8], mikee]].forEach(
     ([resource_id, trainer_id]) => insert('resource_acknowledgments', { resource_id, trainer_id }),
@@ -414,6 +389,24 @@ function run(): void {
     }),
   );
 
+  // ---- Year-End Report: the figures of last year and the year before, as if typed in from older reports ----
+  const lastYear = Number(D(0).slice(0, 4)) - 1;
+  // endorsed, retained, still in training, resigned after endorsement, VLF, end of project, resigned before endorsement, transferred
+  [[30, 14, 0, 2, 3, 5, 6, 0], [28, 15, 0, 1, 2, 4, 5, 1], [32, 18, 0, 2, 1, 6, 5, 0], [24, 13, 0, 1, 2, 3, 5, 0], [36, 20, 0, 2, 3, 5, 6, 0], [30, 18, 0, 1, 2, 4, 5, 0], [34, 21, 1, 1, 2, 4, 5, 0], [20, 11, 2, 1, 1, 2, 3, 0]]
+    .forEach(([endorsed, retained, still_training, resigned_after, vlf, end_of_project, resigned_before, transferred], i) =>
+      insert('outcome_stats', { year: lastYear - 1 + Math.floor(i / 4), quarter: (i % 4) + 1, endorsed, retained, still_training, resigned_after, vlf, end_of_project, resigned_before, transferred, reasons: i > 3 ? 'Better opportunities, Personal and health problems' : '' }));
+  [
+    ['Challenge', 'Feedback on written work', 'Turnaround', 'Trainees waited too long for feedback.', 'Two trainers share the grading.', 'Done'],
+    ['Challenge', 'Material for other practice areas', 'Curriculum', 'Most lessons are about one practice area.', 'New decks are being written.', 'In Progress'],
+    ['Milestone', 'High ratings for the trainers', null, 'Clear explanations and patience were praised most.', null, null],
+    ['Weakness', 'Pacing of the heavy topics', 'Slight improvement', 'Some lessons still run long.', null, 'Still Observed'],
+    ['Threat', 'Trainees leave for other offers', null, 'Long waits for a client may cost trainees.', 'Earlier matching with clients.', null],
+    ['Comparison', 'Training materials', null, 'Clearer than the year before.', null, 'Improved'],
+    ['Plan', 'Interaction', null, 'More lessons led by the trainees themselves.', null, 'Planned'],
+  ].forEach(([section, title, focus, detail, action, status]) => insert('report_items', { year: lastYear, section, title, focus, detail, action, status }));
+  [['Trainer Effectiveness', 'Knowledgeable', 82, 86], ['Trainer Effectiveness', 'Feedback timeliness', 74, 79], ['Training Materials', 'Easy to understand', 72, 77], ['Program', 'Time allocation', 65, 70]].forEach(([area, metric, before, last]) =>
+    [before, last].forEach((pct, i) => insert('excellence_ratings', { year: lastYear - 1 + i, area, metric, pct })));
+
   // ---- Portal sync logs -----------------------------------------------------
   [
     ['inbound', 'Trainees', 18, 'success', 'Inbound Trainees Synced: 18 (4 cohorts)', 1445],
@@ -429,25 +422,13 @@ function run(): void {
 
   // ---- Settings -------------------------------------------------------------
   const settings: Record<string, string> = {
-    portal_base_url: 'https://portal.trainerpulse.example',
-    portal_api_token: 'tp_mock_4f9a2c7e81d04b6c',
-    portal_webhook_secret: '' /* inbound webhooks stay off until a real secret is saved */,
     portal_connected: '1',
-    feedback_form_url: FORM_URL,
     passing_threshold: '80',
     currency_symbol: '$',
-    sync_in_rosters: '1',
-    sync_in_assessments: '1',
-    sync_in_attendance: '1',
-    sync_in_feedback: '1',
-    sync_out_deployment: '1',
-    sync_out_action_plans: '1',
-    sync_out_resources: '1',
     // Discord attendance sheet
     attendance_tz: 'America/New_York',
     late_after: '08:00',
     no_stamp_after: '10:00',
-    discord_sheet_key: '',
     discord_since: D(-9),
   };
   for (const [k, v] of Object.entries(settings)) setSetting(k, v);
@@ -468,8 +449,4 @@ function insertStatements(store: Store, rows: Record<string, Row[]>): D1Prepared
         stmts.push(store.db.prepare(`INSERT INTO ${table} (${cols}) VALUES ${list.slice(i, i + 100).map((r) => `(${Object.values(r).map(lit).join(',')})`).join(',')}`));
   }
   return stmts;
-}
-async function insertRows(store: Store, rows: Record<string, Row[]>): Promise<void> {
-  const stmts = insertStatements(store, rows);
-  if (stmts.length) await store.db.batch(stmts);
 }

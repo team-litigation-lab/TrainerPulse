@@ -7,7 +7,7 @@
  *   The cookie is renewed on every visit, so it never runs out on its own.
  * - Signing devices out and changing the team password need the Lead PIN (settings key lead_pin_hash),
  *   which only the Leads hold. The Lead PIN can be changed with the current Lead PIN.
- * - 10 wrong passwords from one network address lock that address out for 15 minutes.
+ * - 10 wrong tries at a password from one network address lock that password for the address for 15 minutes.
  */
 import { HttpError, type Env, type Row, type Store } from './db.ts';
 
@@ -75,7 +75,8 @@ export async function sessionOf(req: Request, env: Env, store: Store): Promise<s
   const token = cookieOf(req);
   if (!/^[0-9a-f]{64}$/.test(token)) return '';
   const h = await sha256(token);
-  const row = await store.db.prepare('SELECT last_seen FROM team_sessions WHERE token_hash = ?').bind(h).first<Row>();
+  // A trainer who is no longer active is signed out everywhere.
+  const row = await store.db.prepare('SELECT s.last_seen FROM team_sessions s LEFT JOIN trainers t ON t.id = s.trainer_id WHERE s.token_hash = ? AND (s.trainer_id IS NULL OR t.is_active = 1)').bind(h).first<Row>();
   if (!row) return '';
   // Note the visit at most once an hour.
   if (!row.last_seen || Date.parse(row.last_seen) < Date.now() - 3600_000) {
@@ -98,9 +99,9 @@ export async function sessionTrainer(store: Store, tokenHash: string): Promise<n
   return r?.trainer_id ? Number(r.trainer_id) : null;
 }
 
-/** Per-address lockout shared by every sign-in: 10 wrong tries lock the address for 15 minutes. */
-async function lockout(req: Request, store: Store) {
-  const ip = ipOf(req);
+/** 10 wrong tries at one password (the team's, the Lead PIN or a trainer's own) lock it for that address for 15 minutes. Another password that is right does not clear them. */
+async function lockout(req: Request, store: Store, what: Secret | number) {
+  const ip = `${ipOf(req)} ${what}`;
   const att = await store.db.prepare('SELECT * FROM login_attempts WHERE ip = ?').bind(ip).first<Row>();
   if (att?.locked_until && att.locked_until > now()) throw new HttpError(429, `Too many wrong passwords. Try again in ${Math.ceil((att.locked_until - now()) / 60)} minute(s).`);
   return {
@@ -151,8 +152,8 @@ export async function trainerRegister(req: Request, store: Store, body: Row): Pr
 
 /** Trainer name + their own password → a session that knows who they are. */
 export async function trainerSignIn(req: Request, store: Store, body: Row): Promise<string> {
-  const guard = await lockout(req, store);
   const t = await activeTrainer(store, body.trainer_id);
+  const guard = await lockout(req, store, t.id);
   const login = await loginOf(store, t.id);
   if (!login) throw new HttpError(409, `${t.name} has not registered a password yet. Choose “First time? Register”.`);
   if (!(await checkPassword(String(body.password ?? ''), login.password_hash))) {
@@ -180,7 +181,7 @@ export async function changeMyPassword(req: Request, store: Store, session: stri
   const me = await sessionTrainer(store, session);
   if (!me) throw new HttpError(400, 'Sign in as a trainer to change your password.');
   const login = await loginOf(store, me);
-  const guard = await lockout(req, store);
+  const guard = await lockout(req, store, me);
   if (!login || !(await checkPassword(String(body.current ?? ''), login.password_hash))) { await guard.fail(); throw new HttpError(403, 'Your current password is not right.'); }
   await guard.ok();
   const bad = trainerPasswordProblem(body.password);
@@ -194,17 +195,12 @@ export const verifyLeadPin = (req: Request, store: Store, pin: unknown) => verif
 async function verify(req: Request, store: Store, password: unknown, key: Secret = 'team_password_hash') {
   const stored = await storedHash(store, key);
   if (!stored) throw new HttpError(503, `The ${NAME[key]} has not been set up yet.`);
-  const ip = ipOf(req);
-  const att = await store.db.prepare('SELECT * FROM login_attempts WHERE ip = ?').bind(ip).first<Row>();
-  if (att?.locked_until && att.locked_until > now()) throw new HttpError(429, `Too many wrong passwords. Try again in ${Math.ceil((att.locked_until - now()) / 60)} minute(s).`);
+  const guard = await lockout(req, store, key);
   if (!(await checkPassword(String(password ?? ''), stored))) {
-    const fails = (att?.fails || 0) + 1;
-    const lock = fails >= MAX_FAILS;
-    await store.db.prepare(`INSERT INTO login_attempts (ip, fails, locked_until) VALUES (?, ?, ?)
-      ON CONFLICT(ip) DO UPDATE SET fails = excluded.fails, locked_until = excluded.locked_until`).bind(ip, lock ? 0 : fails, lock ? now() + LOCK_MIN * 60 : null).run();
+    await guard.fail();
     throw new HttpError(key === 'team_password_hash' ? 401 : 403, `That is not the ${NAME[key]}.`);
   }
-  await store.db.prepare('DELETE FROM login_attempts WHERE ip = ?').bind(ip).run();
+  await guard.ok();
 }
 
 /** Team password → Set-Cookie; the device stays signed in until it is signed out. */
@@ -229,19 +225,18 @@ export async function revoke(req: Request, store: Store, current: string, body: 
   else throw new HttpError(400, 'Choose a device to sign out.');
 }
 
-/** New team password (needs the Lead PIN): every device is signed out except this one. */
-export async function changeTeamPassword(req: Request, store: Store, body: Row): Promise<string> {
+/** New team password (needs the Lead PIN): every device signed in with the old one is signed out, except this one; trainers keep their own sign-in. */
+export async function changeTeamPassword(req: Request, store: Store, body: Row, trainer: number | null): Promise<string> {
   await verify(req, store, body.pin, 'lead_pin_hash');
   const bad = passwordProblem(body.password);
   if (bad) throw new HttpError(400, bad);
   const { token, stmt } = await newSession(req, store);
   await store.db.batch([
     await saveHash(store, 'team_password_hash', String(body.password)),
-    // Admin devices need the new password; trainers keep their own sign-in.
     store.db.prepare('DELETE FROM team_sessions WHERE trainer_id IS NULL'),
-    stmt,
+    ...(trainer ? [] : [stmt]),
   ]);
-  return setCookie(token);
+  return trainer ? '' : setCookie(token);
 }
 
 /** New Lead PIN (needs the current one). */

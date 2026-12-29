@@ -10,10 +10,8 @@ import { matt, trainerName, type DB, type Row } from './metrics';
 import { batchOn } from './moves';
 import { scheduleOf, setRules } from './program';
 import { onRefresher, trainingOn } from './refreshers';
-import { nowIn } from './util';
+import { nowIn, toMinutes } from './util';
 
-/** "17:42" or "17:42:10" as minutes; "24:10" is ten past midnight, the next day. */
-export const toMinutes = (t?: string | null) => { const m = /^(\d{1,2}):(\d{2})/.exec(String(t || '')); return m ? Number(m[1]) * 60 + Number(m[2]) : NaN; };
 /** 1062 → "17:42" */
 export const hhmm = (n: number) => `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`;
 /** 81 → "1 h 21 m" */

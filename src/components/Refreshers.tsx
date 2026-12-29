@@ -74,6 +74,7 @@ function RefresherDays({ trainee, onClose }: { trainee: Row; onClose: () => void
   const [busy, setBusy] = useState(false);
   const runs = new Map(ownTrainings({ ...trainee, refresher: planText({ ...planOf(trainee), taken }) }).map((x) => [x.course, x]));
   const set = (id: string, patch: Partial<Taken>) => setTaken((all) => ({ ...all, [id]: { ...(all[id] || { start: '' }), by: 'start' in patch ? 'hand' : all[id]?.by || 'hand', ...patch } }));
+  const wrong = TRAININGS.find((x) => { const on = taken[x.id]; return on?.start && on.from && on.to && on.to <= on.from; })?.name;
   const save = async () => {
     setBusy(true);
     try { await http('POST', `/api/refreshers/${trainee.id}`, { trainings: taken }); await s.refresh(); s.toast('Training days saved'); onClose(); }
@@ -84,7 +85,7 @@ function RefresherDays({ trainee, onClose }: { trainee: Row; onClose: () => void
     <Modal title={`Training Days · ${trainee.full_name}`} onClose={onClose} wide footer={<>
       <span className="grow" />
       <button className="btn" onClick={onClose}>Cancel</button>
-      <button className="btn btn-primary" onClick={save} disabled={busy}>Save Training Days</button>
+      <button className="btn btn-primary" onClick={save} disabled={busy || !!wrong}>Save Training Days</button>
     </>}>
       <div className="modal-body">
         <p className="small muted" style={{ marginBottom: 12 }}>Attendance is tracked on these days only. A training starts by itself on the day they open its course on the Portal. Set a first day to start it yourself, or clear it to stop. Without hours, nobody is late and no log-out is overtime.</p>
@@ -111,6 +112,7 @@ function RefresherDays({ trainee, onClose }: { trainee: Row; onClose: () => void
             </tbody>
           </table>
         </div>
+        {wrong && <p className="small" style={{ color: 'var(--bad)' }}>{wrong}: the end must be after the start.</p>}
       </div>
     </Modal>
   );

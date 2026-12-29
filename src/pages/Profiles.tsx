@@ -4,7 +4,7 @@ import { http, useStore } from '../store';
 import { Empty } from '../components/ui';
 import { ProfileBody, TraineeProfile } from '../components/TraineeProfile';
 import { isStyle } from '../lib/learningCurve';
-import { setRules, stageLabel } from '../lib/program';
+import { stageLabel } from '../lib/program';
 import { batchTone } from '../lib/trainingDays';
 import { useFolds } from '../lib/useFolds';
 import { relTime } from '../lib/util';
@@ -16,7 +16,6 @@ import type { Row } from '../lib/metrics';
 export default function Profiles() {
   const s = useStore();
   const { db, filters } = s;
-  setRules(db);
   const [reading, setReading] = useState<Row | null>(null);
   const [folds, setFolds] = useFolds('tp_profile_folds'); // by trainee, and "b" + batch; each is open until someone folds it
   // Only trainees still in training: one tagged as deployed or no longer active leaves this page at once, and the next
@@ -85,7 +84,7 @@ export default function Profiles() {
       })}
 
       <Sources />
-      <ModuleHealth />
+      <ModuleHealth of={['crawl_results']} title="Module Health" note="Three crawlers check the Trainee Profiles module every hour." />
       {reading && <TraineeProfile trainee={reading} onClose={() => setReading(null)} />}
     </>
   );

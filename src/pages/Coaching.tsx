@@ -2,15 +2,16 @@ import { useState } from 'react';
 import { ArrowUpRight, FileText, Pencil, Plus, Printer, Trash2 } from 'lucide-react';
 import { useStore } from '../store';
 import { Badge, Card, Empty, Modal, Progress, Switch, Tabs } from '../components/ui';
-import { FOCUS_METRICS, PLAN_STATUSES, PLAN_TEMPLATES, PLAN_TYPES } from '../components/forms';
-import { activeTrainers, assigneeLabel, byId, cohortName, isOverdueLog, milestonesOf, planProgress, traineeName, trainerName, type Row } from '../lib/metrics';
+import { CheckBar } from '../components/ModuleHealth';
+import { FOCUS_METRICS, PLAN_TEMPLATES, PLAN_TYPES } from '../components/forms';
+import { activeTrainers, assigneeLabel, byId, cohortName, isOverdueLog, LOG_STATUSES, milestonesOf, PLAN_STATUSES, planProgress, traineeName, trainerName, type Row } from '../lib/metrics';
 import { addDays, fmtDate, fmtFull, todayStr } from '../lib/util';
 
 const PLAN_TYPE_BY_FOCUS: Record<string, string> = { Attendance: 'Attendance Recovery', Accuracy: 'Remediation / At-Risk' };
 
 export default function Coaching() {
   const s = useStore();
-  const [tab, setTab] = useState<'logs' | 'plans'>(s.route.endsWith('/plans') ? 'plans' : 'logs');
+  const [tab, setTab] = useState<'logs' | 'plans'>('logs');
   return (
     <>
       <div className="page-head">
@@ -23,6 +24,7 @@ export default function Coaching() {
           <button className="btn btn-primary" onClick={() => s.openForm('plan')}><Plus size={14} /> New Action Plan</button>
         </div>
       </div>
+      <CheckBar of={['Coaching Crawler']} />
       <Tabs tabs={[['logs', 'Coaching & Check-in Logs'], ['plans', 'Personalized Action Plans']] as const} value={tab} onChange={setTab} />
       {tab === 'logs' ? <Logs /> : <Plans />}
     </>
@@ -54,7 +56,7 @@ function Logs() {
       <div className="row wrap mb">
         <select className="input sm" value={f.trainee} onChange={(e) => setF({ ...f, trainee: e.target.value })} aria-label="Filter by trainee"><option value="">All trainees</option>{trainees.map((t) => <option key={t.id} value={t.id}>{t.full_name}</option>)}</select>
         <select className="input sm" value={f.trainer} onChange={(e) => setF({ ...f, trainer: e.target.value })} aria-label="Filter by trainer"><option value="">All trainers</option>{activeTrainers(db).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
-        <select className="input sm" value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })} aria-label="Filter by status"><option value="">All statuses</option>{['Open', 'In Progress', 'Resolved'].map((x) => <option key={x}>{x}</option>)}</select>
+        <select className="input sm" value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })} aria-label="Filter by status"><option value="">All statuses</option>{LOG_STATUSES.map((x) => <option key={x}>{x}</option>)}</select>
         <select className="input sm" value={f.focus} onChange={(e) => setF({ ...f, focus: e.target.value })} aria-label="Filter by focus metric"><option value="">All focus metrics</option>{FOCUS_METRICS.map((x) => <option key={x}>{x}</option>)}</select>
         <label className="check"><input type="checkbox" checked={f.overdue} onChange={(e) => setF({ ...f, overdue: e.target.checked })} /> Overdue follow-ups only</label>
         <span className="grow" /><span className="small muted">{logs.length} log{logs.length === 1 ? '' : 's'}</span>
@@ -78,7 +80,7 @@ function Logs() {
                     <td className="nowrap">{fmtDate(l.follow_up_date)} {isOverdueLog(l) && <Badge t="bad">Overdue</Badge>}</td>
                     <td>
                       <select className="input sm" value={l.status} onChange={(e) => s.update('coaching_logs', l.id, { status: e.target.value }, { toast: `Log marked ${e.target.value}` })} aria-label="Status">
-                        {['Open', 'In Progress', 'Resolved'].map((x) => <option key={x}>{x}</option>)}
+                        {LOG_STATUSES.map((x) => <option key={x}>{x}</option>)}
                       </select>
                     </td>
                     <td><Switch on={!!l.needs_calibration} label="Needs Team Calibration" onChange={(v) => s.update('coaching_logs', l.id, { needs_calibration: v ? 1 : 0 }, { toast: v ? 'Pushed to Home Hub for team calibration' : 'Removed from team calibration' })} /></td>
@@ -124,9 +126,9 @@ function Plans() {
       <div className="card flush">
         <div className="table-wrap">
           <table className="table">
-            <thead><tr><th>Plan</th><th>Trainee</th><th>Owner</th><th>Type</th><th>Target Metric / Goal</th><th>Timeline</th><th>Progress</th><th>Status</th><th>On Portal</th></tr></thead>
+            <thead><tr><th>Plan</th><th>Trainee</th><th>Owner</th><th>Type</th><th>Target Metric / Goal</th><th>Timeline</th><th>Progress</th><th>Status</th></tr></thead>
             <tbody>
-              {!plans.length && <tr><td colSpan={9}><Empty action={<button className="btn" onClick={() => s.openForm('plan')}>New Action Plan</button>}>No action plans yet. Start from a template above or convert a coaching log.</Empty></td></tr>}
+              {!plans.length && <tr><td colSpan={8}><Empty action={<button className="btn" onClick={() => s.openForm('plan')}>New Action Plan</button>}>No action plans yet. Start from a template above or convert a coaching log.</Empty></td></tr>}
               {plans.map((p) => (
                 <tr key={p.id} className="click" onClick={() => s.openPlan(p.id)}>
                   <td><b>{p.title}</b></td>
@@ -137,7 +139,6 @@ function Plans() {
                   <td className="nowrap">{fmtDate(p.start_date)} → {fmtDate(p.target_date)}</td>
                   <td style={{ minWidth: 120 }}><Progress value={planProgress(db, p.id)} /></td>
                   <td><Badge>{p.status}</Badge></td>
-                  <td>{p.is_visible_on_portal ? <Badge t="purple">Published</Badge> : <span className="faint">—</span>}</td>
                 </tr>
               ))}
             </tbody>
@@ -199,17 +200,6 @@ export function PlanModal({ id }: { id: number }) {
           <span className="small muted nowrap">{ms.filter((m) => m.is_completed).length} of {ms.length} milestones</span>
         </div>
         <div className="row between wrap no-print">
-          <label className="row">
-            <Switch
-              on={!!p.is_visible_on_portal}
-              label="Visible on Trainee Portal"
-              onChange={async (v) => {
-                await s.update('trainee_action_plans', id, { is_visible_on_portal: v ? 1 : 0 }, { toast: v ? 'Plan marked visible on the Trainee Portal' : 'Plan hidden from the Trainee Portal' });
-                if (v && p.status !== 'Draft' && db.settings.sync_out_action_plans === '1') s.syncNow({ direction: 'outbound', entity: 'Action Plans' });
-              }}
-            />
-            Visible on Trainee Portal? <span className="small faint">Pushes the plan and its trainee-assigned milestones{p.status === 'Draft' ? ' once it is no longer a Draft' : ''}.</span>
-          </label>
           <select className="input sm" value={p.status} onChange={(e) => s.update('trainee_action_plans', id, { status: e.target.value }, { toast: `Plan status: ${e.target.value}` })} aria-label="Plan status">
             {PLAN_STATUSES.map((x) => <option key={x}>{x}</option>)}
           </select>

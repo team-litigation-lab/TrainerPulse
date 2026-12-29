@@ -7,7 +7,8 @@ import { answerTo, askedIn, batchCode, batchOf, everyPart, keyOf, partsFor, SCAL
 
 const MAX_SIZE = 150_000; // bytes: every question answered in full, for eight trainers
 /** Far more than the trainees send, and little enough that a flood fills neither the free database nor the results. */
-const LIMIT = { address: 20, hour: 120, day: 400 };
+export const DAY_LIMIT = 400;
+const LIMIT = { address: 20, hour: 120, day: DAY_LIMIT };
 
 /** What the page needs to ask: the batches, newest first, and the trainers. Nothing about any trainee. */
 export async function surveyForm(store: Store): Promise<{ batches: Choice[]; trainers: Choice[] }> {
@@ -38,7 +39,7 @@ export async function saveSurvey(req: Request, store: Store): Promise<void> {
   const id = String(b?.id || '');
   if (!b || !/^[\w-]{20,60}$/.test(id)) throw new HttpError(400, 'This survey could not be read. Please open it again from its link.');
 
-  const other = line(b.other, 40), now = new Date(), ago = (hours: number) => new Date(now.getTime() - hours * 3600_000).toISOString();
+  const typed = line(b.other, 40), other = batchCode(typed) || typed, now = new Date(), ago = (hours: number) => new Date(now.getTime() - hours * 3600_000).toISOString();
   const [cohorts, trainers, before] = await store.db.batch<Row>([
     store.db.prepare('SELECT id, name FROM cohorts WHERE id = ? OR name = ? COLLATE NOCASE LIMIT 1').bind(Number(b.batch) || 0, other),
     store.db.prepare('SELECT id, name FROM trainers ORDER BY id'),

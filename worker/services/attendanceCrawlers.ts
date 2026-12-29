@@ -18,14 +18,13 @@ import { run, type CrawlResult } from './profileCrawlers.ts';
 import { PORTAL_WORK } from './refreshers.ts';
 import { list, trainingCrawlers } from './trainingCrawlers.ts';
 import { expectedOnSheet, nowIn } from '../discord.ts';
+import { noShowAt } from '../../src/lib/attendance.ts';
 import { arrival } from '../../src/lib/dayMarks.ts';
 import { batchOn } from '../../src/lib/moves.ts';
-import { setRules, stageOn } from '../../src/lib/program.ts';
+import { setRules, shiftOn, stageOn } from '../../src/lib/program.ts';
 import { trainingOn } from '../../src/lib/refreshers.ts';
-import { fmtDate } from '../../src/lib/util.ts';
+import { addDays, fmtDate, toMinutes } from '../../src/lib/util.ts';
 
-const addDays = (d: string, n: number) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
-const mins = (hm: string) => { const m = /^(\d{1,2}):(\d{2})/.exec(hm || ''); return m ? Number(m[1]) * 60 + Number(m[2]) : NaN; };
 
 export function discordCrawler(store: Store) {
   return run('Discord Sheet Crawler', async (f, tick) => {
@@ -51,14 +50,13 @@ export function discordCrawler(store: Store) {
     // today: past the cutoff on a training day, someone in training should have stamped
     const tz = settings.attendance_tz || 'America/New_York';
     const now = nowIn(tz);
-    const cutoff = /^\d{2}:\d{2}$/.test(settings.no_stamp_after || '') ? settings.no_stamp_after : '10:00';
     setRules({ settings } as any);
-    const { cohorts } = await store.people();
-    const training = cohorts.filter((c) => c.start_date && c.start_date <= now.date && (!c.end_date || c.end_date >= now.date) && stageOn(c, now.date));
+    const { cohorts } = await store.people(), by = (c: Row) => noShowAt(settings, shiftOn(c, now.date)?.from);
+    const training = cohorts.filter((c) => stageOn(c, now.date) && now.hm >= by(c));
     tick();
-    if (training.length && now.hm >= cutoff) {
+    if (training.length) {
       const r = await store.db.prepare(`SELECT COUNT(*) AS n FROM attendance_records a JOIN trainees t ON t.id = a.trainee_id WHERE a.date = ? AND a.source = 'discord' AND a.time_in IS NOT NULL AND t.deployment_status = 'In Training'`).bind(now.date).first<Row>();
-      if (!Number(r?.n)) f.push({ level: 'warn', text: `Today is a training day for ${training.map((c) => c.name).join(', ')}, it's past ${cutoff}, and no trainee has a Discord stamp yet. Check the sheet is updating.` });
+      if (!Number(r?.n)) f.push({ level: 'warn', text: `Today is a training day for ${training.map((c) => c.name).join(', ')}, it's past ${by(training[0])}, and no trainee has a Discord stamp yet. Check the sheet is updating.` });
     }
   });
 }
@@ -68,7 +66,6 @@ export function recordsCrawler(store: Store) {
     const settings = await store.getSettings();
     const tz = settings.attendance_tz || 'America/New_York';
     const now = nowIn(tz);
-    const cutoff = /^\d{2}:\d{2}$/.test(settings.no_stamp_after || '') ? settings.no_stamp_after : '10:00';
     setRules({ settings } as any);
     const from = [addDays(now.date, -14), settings.discord_since || ''].sort().pop()!;
     const { trainees, cohorts } = await store.people();
@@ -81,7 +78,7 @@ export function recordsCrawler(store: Store) {
     const missing: string[] = [], quiet = new Set<string>();
     for (const t of trainees.filter((x) => x.deployment_status === 'In Training')) {
       for (let d = from; d <= now.date; d = addDays(d, 1)) {
-        if (!expected(t, d) || (d === now.date && now.hm < cutoff)) continue;
+        if (!expected(t, d) || (d === now.date && now.hm < noShowAt(settings, shiftOn(cohortOf.get(t.cohort_id), d)?.from))) continue;
         tick();
         if (!fed.has(d)) { quiet.add(d); continue; }
         if (!byKey.has(`${t.id}|${d}`)) missing.push(`${t.full_name} on ${fmtDate(d)}`);
@@ -94,10 +91,10 @@ export function recordsCrawler(store: Store) {
       const t = trainees.find((x) => x.id === r.trainee_id);
       const c = cohortOf.get(batchOn(t, r.date)), at = trainingOn(t, c, r.date);
       tick(); if (r.source === 'auto' && !stageOn(c, r.date)) offAuto.push(`${name(r.trainee_id)} on ${fmtDate(r.date)}`);
-      tick(); if (r.time_in && r.time_out && mins(r.time_out) < mins(r.time_in)) backwards.push(`${name(r.trainee_id)} on ${fmtDate(r.date)}`);
+      tick(); if (r.time_in && r.time_out && toMinutes(r.time_out) < toMinutes(r.time_in)) backwards.push(`${name(r.trainee_id)} on ${fmtDate(r.date)}`);
       // A time zone slip moves the whole day; a late log-out after a normal log-in is overtime, which the Lead decides on.
       const first = r.time_in || r.time_out;
-      tick(); if (first && (mins(first) < 300 || mins(first) > 23 * 60)) oddHours.push(`${name(r.trainee_id)} on ${fmtDate(r.date)} at ${String(first).slice(0, 5)}`);
+      tick(); if (first && (toMinutes(first) < 300 || toMinutes(first) > 23 * 60)) oddHours.push(`${name(r.trainee_id)} on ${fmtDate(r.date)} at ${String(first).slice(0, 5)}`);
       tick(); if (r.time_in && !r.time_out && r.date < now.date && ['In Training', 'Refresher'].includes(t?.deployment_status) && at) noOut.push(`${name(r.trainee_id)} on ${fmtDate(r.date)}`);
       if (r.source === 'discord' && (r.status === 'Present' || r.status === 'Late')) {
         tick(); if (!r.time_in) { noTimes.push(`${name(r.trainee_id)} on ${fmtDate(r.date)}`); continue; }

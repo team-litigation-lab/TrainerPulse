@@ -55,5 +55,5 @@ export function DownloadAllCharts() {
     const buttons = [...document.querySelectorAll<HTMLButtonElement>('.chart-card .no-export')];
     for (const b of buttons) { b.click(); await new Promise((r) => setTimeout(r, 450)); }
   };
-  return <button className="btn btn-sm" onClick={run}>Download All Charts</button>;
+  return <button className="btn btn-sm no-print" onClick={run}>Download All Charts</button>;
 }

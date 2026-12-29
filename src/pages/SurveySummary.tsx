@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { BookOpen, CalendarDays, ChevronRight, Copy, Download, Lock, MonitorCheck, Trash2, Users } from 'lucide-react';
 import { http, useStore } from '../store';
 import { Card, Empty, Kpi, Modal } from '../components/ui';
-import { leftAt, setRules } from '../lib/program';
+import { CheckBar } from '../components/ModuleHealth';
+import { leftAt } from '../lib/program';
 import type { DB, Row } from '../lib/metrics';
 import { averageOf, batchOf, FEEDBACK, keyOf, MATERIALS, NEXUS, partsIn, saysNothing, SCALE, together, TRAINER, WHOLE_TEAM, type Answers, type BatchCounts, type Choice, type Counts, type Part } from '../lib/survey';
 import { downloadCsv, fmtDate, fmtFull } from '../lib/util';
@@ -46,7 +47,6 @@ function Spread({ counts }: { counts?: number[] }) {
 export default function SurveySummary() {
   const s = useStore();
   const { db, filters } = s;
-  setRules(db);
   const [batches, setBatches] = useState<BatchCounts[] | null>(null);
   const [failed, setFailed] = useState('');
   const [year, setYear] = useState(''); // until one is chosen, the newest
@@ -108,7 +108,7 @@ export default function SurveySummary() {
           {total > 0 && (
             <select className="input sm pf-pick" value={batch} onChange={(e) => choose(e.target.value)} aria-label="Batch">
               <option value="all">All Batches ({total})</option>
-              {starts.length > 1 ? starts.map((y) => <optgroup key={y} label={y}>{choices.filter((c) => c.start.startsWith(y)).map(choice)}</optgroup>) : choices.map(choice)}
+              {starts.length > 1 ? starts.map((y) => <optgroup key={y} label={y || 'No Start Date'}>{choices.filter((c) => c.start.slice(0, 4) === y).map(choice)}</optgroup>) : choices.map(choice)}
             </select>
           )}
           {years.length > 0 && (
@@ -127,6 +127,7 @@ export default function SurveySummary() {
           <button className="btn btn-sm" onClick={copy}><Copy size={14} /> Copy Survey Link</button>
         </div>
       </div>
+      <CheckBar of={['Survey Crawler']} />
 
       {failed ? <div className="notice warn mb">The survey's results could not be loaded: {failed}</div>
         : !batches ? <p className="faint">Loading the results…</p>
@@ -206,7 +207,6 @@ type Survey = Row & { answers: Answers; parts: Part[] };
  * file. The months fold, and the newest is open. The Lead PIN opens them until the pop-up is closed.
  */
 function Sent({ db, total, batch, name, span, onChange, onClose }: { db: DB; total: number; batch: string; name: string; span: string; onChange: () => Promise<unknown>; onClose: () => void }) {
-  const s = useStore();
   const [pin, setPin] = useState('');
   const [rows, setRows] = useState<Row[] | null>(null);
   const [busy, setBusy] = useState(false);

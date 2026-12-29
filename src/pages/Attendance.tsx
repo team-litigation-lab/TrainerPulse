@@ -4,16 +4,16 @@ import { useStore } from '../store';
 import { Badge, Empty, Kpi, Modal, Seg } from '../components/ui';
 import { attendanceRate, cohortName, consecutiveAbsences, trainerName, type Row } from '../lib/metrics';
 import { cellRange, downloadXlsx, type Dropdown, type Note } from '../lib/xlsx';
-import { fmtDate, fmtFull, pct, thisYear, todayStr } from '../lib/util';
+import { fmtDate, fmtFull, pct, thisYear, todayStr, toMinutes } from '../lib/util';
 import { fmtClock } from '../lib/attendance';
 import { leavingMark, statusName } from '../lib/dayMarks';
 import { awayOn, inStay, leftOn, TO_NEXT } from '../lib/moves';
 import { useFolds } from '../lib/useFolds';
-import { decisionOf, earlyBy, extensionOf, fmtSpan, markOf, overtimeOf, toMinutes } from '../lib/overtime';
+import { decisionOf, earlyBy, extensionOf, fmtSpan, markOf, overtimeOf } from '../lib/overtime';
 import { isRefresher, onlyRefreshers, onRefresher, ownTrainings, standingOn, teamOf } from '../lib/refreshers';
 import {
-  offDaysBetween, shiftOn, offRulesOf, overridesOf, ROUTE, scheduleOf, setRules, stageOn, standardHours,
-  TRAINEE_STATUSES, traineeStatus, usHolidays, type Stage, type TraineeStatus,
+  offDaysBetween, shiftOn, offRulesOf, overridesOf, ROUTE, scheduleOf, stageOn, standardHours,
+  TRAINEE_STATUSES, traineeStatus, usHolidays, type Stage, type StageKey, type TraineeStatus,
 } from '../lib/program';
 import { AttCell } from './Trainees';
 import { ExpectedHours, ExtensionModal, isLead, OvertimePanel } from '../components/Overtime';
@@ -22,7 +22,7 @@ import { useStatus } from '../components/DayStatus';
 import { DayLegend, SHEET_DAY_LIST, SHEET_STATUS_LIST, STATUS_CLASS, StatusMenu } from '../components/StatusColors';
 import { AddTrainees } from '../components/AddTrainees';
 import { Refreshers } from '../components/Refreshers';
-import { AutoSyncBar, DiscordImport, NeedsStatusPanel, TodayWatch } from './AttendanceDiscord';
+import { AutoSyncBar, NeedsStatusPanel, TodayWatch } from './AttendanceDiscord';
 
 const STATUSES = ['Present', 'Late', 'Absent', 'Excused'] as const;
 const HEADS = { Present: 'P', Late: 'L', Absent: 'A', Excused: 'OOO' };
@@ -31,9 +31,7 @@ export default function Attendance() {
   const s = useStore();
   const { db, filters } = s;
   const today = todayStr();
-  setRules(db);
   const [scope, setScope] = useState<'Active Batches' | 'All Batches'>('Active Batches');
-  const [importing, setImporting] = useState(false);
   const [editing, setEditing] = useState<Row | null>(null);
   const [offDays, setOffDaysOpen] = useState(false);
   const [hours, setHours] = useState(false);
@@ -55,26 +53,27 @@ export default function Attendance() {
   const batchOpen = (c: Row) => folds[`b${c.id}`] ?? c.status === 'Active';
   const setAll = (open: boolean) => setFolds((f) => ({ ...f, refreshers: open, ...Object.fromEntries(cohorts.map((c) => [`b${c.id}`, open])) }));
 
-  /** The attendance sheet as .xlsx: one column per training day, log-in/out times in the cell, the sheet's reason as a note (a comment in Google Sheets). */
+  /** The attendance sheet as .xlsx: one column per training day with its mark, the times and the reason in a note (a comment in Google Sheets). */
   const exportSheet = () => {
     const fixed = ['Batch', 'Trainee', 'Status', 'Left / Endorsed At'];
-    const cols: string[] = [];
+    const marked = new Set<string>(); // the days that anyone has a mark on
     const lines: { row: Record<string, string>; why: Record<string, string> }[] = [];
     const reasonOf = new Map((db.attendance_reasons || []).map((r: Row) => [`${r.trainee_id}|${r.date}`, String(r.reason)]));
     const groups = [
       ...cohorts.map((c) => ({ c, stages: scheduleOf(c), people: teamOf(db, c) })),
       ...back.map((t) => ({ c: db.cohorts.find((c) => c.id === t.cohort_id)!, stages: ownTrainings(t).sort((a, b) => a.start.localeCompare(b.start)), people: [t] })),
     ];
+    const dayName = (st: { name: string }, d: string, i: number) => `${st.name} D${i + 1} (${d.slice(5).replace('-', '/')})`;
     for (const { c, stages, people } of groups) {
       for (const t of people) {
         const row: Record<string, string> = { Batch: c.name, Trainee: t.full_name, Status: traineeStatus(t), 'Left / Endorsed At': t.exit_stage || '' };
         const why: Record<string, string> = {};
         stages.forEach((st) => st.days.forEach((d, i) => {
-          const k = `${st.name} D${i + 1} (${d.slice(5).replace('-', '/')})`;
+          const k = dayName(st, d, i);
           if (!inStay(t, d)) return; // in another batch by then
           const r = db.attendance_records.find((a) => a.trainee_id === t.id && a.date === d), mark = r ? markOf(db, r) : leavingMark(t, d);
           if (!mark) return;
-          if (!cols.includes(k)) cols.push(k);
+          marked.add(k);
           // the cell holds only the day's status (a color-coded dropdown); the times and the reason go in its note
           row[k] = mark.value;
           const times = [r?.time_in ? `In ${fmtClock(r.time_in)}` : '', r?.time_out ? `Out ${fmtClock(r.time_out)}` : ''].filter(Boolean).join(' · ');
@@ -87,6 +86,7 @@ export default function Attendance() {
       }
     }
     if (!lines.length) return s.toast('Nothing to export', 'error');
+    const cols = [...new Set(groups.flatMap(({ stages }) => stages.flatMap((st) => st.days.map((d, i) => dayName(st, d, i)))))].filter((k) => marked.has(k));
     const order = [...fixed, ...cols];
     const notes: Note[] = [];
     const grid = [order, ...lines.map(({ row, why }, i) => order.map((k, j) => { if (why[k]) notes.push({ row: i + 1, col: j, text: why[k] }); return row[k] || ''; }))];
@@ -105,7 +105,7 @@ export default function Attendance() {
           <h1>Attendance Sheet</h1>
         </div>
         <div className="row wrap">
-          <button className="btn" onClick={() => s.syncNow({ direction: 'inbound', entity: 'Attendance' })} disabled={s.syncing}><DownloadCloud size={14} /> Import Check-ins</button>
+          <button className="btn" onClick={() => s.readSheet()} disabled={s.syncing} title="Reads the Discord sheet now; it is read every 15 minutes by itself"><DownloadCloud size={14} /> Import Check-ins</button>
           <button className="btn" onClick={() => setHours(true)}><Clock size={14} /> Expected Hours</button>
           <button className="btn" onClick={() => setOffDaysOpen(true)}><CalendarOff size={14} /> Holidays & Off Days</button>
           <button className="btn" onClick={exportSheet} title="Downloads an .xlsx file: open it in Google Sheets (File → Import) — each reason shows as a note on its cell"><Download size={14} /> Export to Sheets</button>
@@ -113,8 +113,7 @@ export default function Attendance() {
         </div>
       </div>
 
-      <AutoSyncBar onManual={() => setImporting(true)} />
-      {importing && <DiscordImport onClose={() => setImporting(false)} />}
+      <AutoSyncBar />
       <TodayWatch isTrainingDay={(c, d) => !!stageOn(c, d)} shiftOf={shiftOn} />
       <div id="needs-status"><NeedsStatusPanel /></div>
       <OvertimePanel />
@@ -286,6 +285,8 @@ export function ScheduleEditor({ c, onClose }: { c: Row; onClose: () => void }) 
     Object.keys(next).forEach((x) => (next[x] === '' || next[x] === undefined) && delete next[x]);
     return { ...o, [k]: next };
   });
+  const hoursOf = (k: StageKey) => ({ ...standardHours(k), ...ov[k] });
+  const wrong = ROUTE.find((r) => { const h = hoursOf(r.key); return !(toMinutes(h.to) > toMinutes(h.from)); })?.name;
   const save = async () => {
     const clean = Object.fromEntries(Object.entries(ov).filter(([, v]) => v && Object.keys(v).length));
     await s.update('cohorts', c.id, { start_date: start, schedule: Object.keys(clean).length ? JSON.stringify(clean) : null }, { toast: 'Training days saved' });
@@ -296,7 +297,7 @@ export function ScheduleEditor({ c, onClose }: { c: Row; onClose: () => void }) 
       <button className="btn" onClick={() => setOv({})}>Reset to Standard</button>
       <span className="grow" />
       <button className="btn" onClick={onClose}>Cancel</button>
-      <button className="btn btn-primary" onClick={save}>Save Training Days</button>
+      <button className="btn btn-primary" onClick={save} disabled={!!wrong}>Save Training Days</button>
     </>}>
       <div className="modal-body">
       <p className="small muted" style={{ marginBottom: 12 }}>Each training starts the working day after the one before it, or on the day most of the batch starts its course on the Portal. A start date set here stays, and ends the training before it. The expected hours decide who is late and what is overtime. Changes here are for this batch only; for every batch, use Expected Hours.</p>
@@ -326,6 +327,7 @@ export function ScheduleEditor({ c, onClose }: { c: Row; onClose: () => void }) 
         </tbody>
       </table>
       </div>
+      {wrong && <p className="small" style={{ color: 'var(--bad)' }}>{wrong}: the end must be after the start.</p>}
       </div>
     </Modal>
   );

@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Bar, BarChart, CartesianGrid, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { ChevronRight, Download, FileSpreadsheet, Pencil, Plus, Printer } from 'lucide-react';
-import { http, useStore } from '../store';
+import { ChevronRight, Download, Pencil, Plus, Printer } from 'lucide-react';
+import { useStore } from '../store';
 import { Badge, Empty, Kpi, Tabs } from '../components/ui';
+import { CheckBar } from '../components/ModuleHealth';
 import { ChartTip, DownloadAllCharts, DownloadChart, SERIES } from '../components/charts';
 import { trainerName } from '../lib/metrics';
 import { downloadCsv, todayStr } from '../lib/util';
@@ -31,13 +32,12 @@ export default function YearEnd() {
   const [thisYear, thisMonth] = todayStr().split('-').map(Number);
   const [year, setYear] = useState(() => {
     const has = (y: number) => (db.outcome_stats || []).some((r) => Number(r.year) === y) || (db.report_items || []).some((r) => Number(r.year) === y) || db.cohorts.some((c) => c.start_date?.startsWith(String(y)));
-    const latest = Math.max(0, ...(db.outcome_stats || []).map((r) => Number(r.year)), ...(db.report_items || []).map((r) => Number(r.year)));
+    const latest = Math.max(0, ...(db.outcome_stats || []).map((r) => Number(r.year)), ...(db.report_items || []).map((r) => Number(r.year)), ...db.cohorts.map((c) => Number((c.start_date || '0').slice(0, 4))));
     return has(thisYear) || !latest ? thisYear : latest;
   });
   const [tab, setTab] = useState<Tab>('outcomes');
   const [period, setPeriod] = useState<(typeof PERIODS)[number]>('Gross');
   const [printing, setPrinting] = useState(false);
-  const [busy, setBusy] = useState(false);
   // The selected year's quarterly table starts open, the year before closed; a click flips either.
   const [flipped, setFlipped] = useState<number[]>([]);
   const toggleQ = (y: number) => setFlipped((o) => (o.includes(y) ? o.filter((x) => x !== y) : [...o, y]));
@@ -67,24 +67,11 @@ export default function YearEnd() {
 
   const show = (t: Tab) => printing || tab === t;
   const sections = () => yearEndSections(db, year, (id) => trainerName(db, id));
-  const toSheets = async () => {
-    const st = db.settings;
-    if (!st.sheets_script_url || !st.sheets_report_key_masked) { s.toast('Set up Google Sheets reports first (Portal Sync & Settings).', 'error'); return s.navigate('/portal'); }
-    const win = window.open('about:blank', '_blank');
-    setBusy(true);
-    try {
-      const out = await http<{ url: string }>('POST', '/api/reports/sheets', { report: { title: `Year-End Report ${year}`, subtitle: `Planning, Strategy and Forecast · ${year} vs ${prevYear}`, sections: sections() } });
-      if (win) win.location.href = out.url; else window.open(out.url, '_blank');
-      s.toast(`Year-End Report ${year} is in the trainers' Google Sheet`);
-      s.refresh();
-    } catch (e: any) { win?.close(); s.toast(e.message, 'error'); }
-    setBusy(false);
-  };
   const toCsv = () => {
     let n = 0;
     sections().forEach((sec) => {
-      const rows = sec.rows.map((row) => Object.fromEntries(sec.columns.map((c, i) => [c.title, row[i] ?? ''])));
-      if (downloadCsv(`trainerpulse-${sec.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.csv`, rows)) n++;
+      const rows = sec.rows.map((row) => Object.fromEntries(sec.columns.map((c, i) => [c, row[i] ?? ''])));
+      if (downloadCsv(`trainerpulse-${sec.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.csv`, rows, sec.columns)) n++;
     });
     s.toast(n ? `Downloaded ${n} CSV file${n === 1 ? '' : 's'}` : 'Nothing to export for this year', n ? 'ok' : 'error');
   };
@@ -150,12 +137,12 @@ export default function YearEnd() {
           <select className="input" style={{ width: 110 }} value={year} onChange={(e) => setYear(Number(e.target.value))} aria-label="Report year">
             {years.map((y) => <option key={y} value={y}>{y}</option>)}
           </select>
-          <DownloadAllCharts />
+          {(tab === 'outcomes' || tab === 'ratings') && <DownloadAllCharts />}
           <button className="btn" onClick={toCsv}><Download size={14} /> Export CSV</button>
           <button className="btn" onClick={() => setPrinting(true)}><Printer size={14} /> Print Report</button>
-          {s.db.settings.sheets_script_url && <button className="btn btn-primary" onClick={toSheets} disabled={busy}><FileSpreadsheet size={14} /> {busy ? 'Sending…' : 'Send to Sheets'}</button>}
         </div>
       </div>
+      <CheckBar of={['Reports Crawler']} />
 
       <div className="kpi-strip mb">
         <Kpi label={`Endorsed to Training · ${year}`} value={now.gross.endorsed} hint={`${prev.gross.endorsed} in ${prevYear}`} />

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  BarChart3, CalendarCheck, CalendarRange, CalendarDays, CheckCircle2, ChevronDown, ClipboardCheck, ClipboardList, Flag, Home as HomeIcon, Link2, Menu, MessageSquareText, Moon, Plus, RefreshCw, Search, Settings2, Sun, TriangleAlert, UserPlus, Users, FileText, Lock } from 'lucide-react';
+  BarChart3, CalendarCheck, CalendarRange, CalendarDays, CheckCircle2, ChevronDown, ClipboardCheck, ClipboardList, Home as HomeIcon, Link2, Menu, Moon, Plus, RefreshCw, Search, Settings2, Sun, TriangleAlert, UserPlus, Users, FileText, Lock } from 'lucide-react';
 import { StoreProvider, useStore, type Toast } from './store';
 import { FormHost } from './components/forms';
 import { isLead, OvertimePrompt } from './components/Overtime';
@@ -13,7 +13,7 @@ import Home from './pages/Home';
 import TraineesHub from './pages/TraineesHub';
 import Attendance from './pages/Attendance';
 import TraineeDrawer from './pages/TraineeDrawer';
-import Coaching, { PlanModal } from './pages/Coaching';
+import { PlanModal } from './pages/Coaching';
 import Operations from './pages/Operations';
 import TrainingSchedule from './pages/TrainingSchedule';
 import Workspace from './pages/Workspace';
@@ -38,6 +38,8 @@ const NAV2 = [
   ['/portal', 'Portal Sync & Settings', Settings2],
 ] as const;
 
+const PAGES = ['home', 'trainees', 'attendance', 'operations', 'schedule', 'roadmap', 'workspace', 'survey', 'analytics', 'year-end', 'links', 'portal'];
+
 export default function App() {
   return (
     <StoreProvider
@@ -61,7 +63,8 @@ function Shell() {
   const [menu, setMenu] = useState(false);
   const onWorkspace = s.route.startsWith('/workspace/');
   const [wsOpen, setWsOpen] = useState(onWorkspace);
-  const page = s.route.split('/')[1] || 'home';
+  const asked = s.route.split('/')[1];
+  const page = PAGES.includes(asked) ? asked : 'home'; // an old or mistyped address opens Home, not an empty page
   useEffect(() => setMenu(false), [s.route]);
   const openFlags = s.db.trainee_flags.filter((f) => f.status !== 'Resolved').length;
   const missing = missingStamps(s.db).length;
@@ -69,7 +72,7 @@ function Shell() {
   const newSurveys = page === 'survey' ? 0 : s.newSurveys; // on the page itself they are in sight
 
   const item = ([path, label, Icon]: readonly [string, string, any], count?: number, what?: string) => (
-    <button key={path} className={`nav-item ${s.route.startsWith(path) || (path === '/schedule' && s.route.startsWith('/roadmap')) ? 'active' : ''}`} onClick={() => s.navigate(path)}>
+    <button key={path} className={`nav-item ${path === `/${page === 'roadmap' ? 'schedule' : page}` ? 'active' : ''}`} onClick={() => s.navigate(path)}>
       <Icon size={16} /> {label} {count ? <span className="count" title={what}>{count}</span> : null}
     </button>
   );
@@ -133,10 +136,8 @@ function Shell() {
         <main className="content">
           {page === 'home' && <Home />}
           {page === 'trainees' && <TraineesHub tab={s.route === '/trainees/coaching' ? 'coaching' : s.route === '/trainees/flags' ? 'flags' : s.route === '/trainees/profiles' ? 'profiles' : 'tracker'} />}
-          {page === 'coaching' && <TraineesHub tab="coaching" />}
-          {page === 'flags' && <TraineesHub tab="flags" />}
           {page === 'attendance' && <Attendance />}
-          {page === 'operations' && (s.route === '/operations/schedule' ? <TrainingSchedule view="Trainer Calendar" /> : <Operations />)}
+          {page === 'operations' && <Operations />}
           {(page === 'schedule' || page === 'roadmap') && <TrainingSchedule key="ts" view={page === 'roadmap' ? 'Roadmap' : 'Trainer Calendar'} />}
           {page === 'workspace' && <Workspace trainerId={Number(s.route.split('/')[2])} />}
           {page === 'survey' && <SurveySummary />}
@@ -171,7 +172,7 @@ function TopBar({ onMenu }: { onMenu: () => void }) {
     const ys = new Set<number>([thisYear()]);
     db.cohorts.forEach((c) => c.start_date && ys.add(Number(c.start_date.slice(0, 4))));
     return [...ys].sort((a, b) => b - a);
-  }, [db.cohorts]);
+  }, [db.cohorts, thisYear()]);
 
   return (
     <header className="topbar">
@@ -198,7 +199,7 @@ function TopBar({ onMenu }: { onMenu: () => void }) {
       </span>
       <GlobalSearch />
       <span style={{ marginLeft: 'auto' }} />
-      <span className="sync-pill" title={`Portal API mode: ${db.settings.portal_api_mode}`}>
+      <span className="sync-pill">
         <span className={`dot ${connected && !lost ? 'ok' : 'off'}`} />
         <a onClick={() => s.navigate('/portal')} style={{ color: 'inherit', cursor: 'pointer' }}>
           {lost ? `No Connection · Data from ${relTime(new Date(contact.at).toISOString())}` : `${connected ? 'Portal Connected' : 'Portal Disconnected'} · Last synced ${relTime(lastSync)}`}

@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { BookOpen, ExternalLink, FileCheck2, Megaphone, Pencil, Pin, Plus, Search, UploadCloud } from 'lucide-react';
+import { BookOpen, ExternalLink, FileCheck2, Megaphone, Pencil, Pin, Plus, Search } from 'lucide-react';
 import { http, useStore } from '../store';
-import { Avatar, Badge, Card, Empty } from '../components/ui';
+import { Avatar, Card, Empty } from '../components/ui';
+import { CheckBar } from '../components/ModuleHealth';
 import { activeTrainers, byId } from '../lib/metrics';
 import { relTime } from '../lib/util';
 
@@ -40,6 +41,7 @@ export default function Links() {
           <button className="btn btn-primary" onClick={() => s.openForm('resource')}><Plus size={14} /> New Resource</button>
         </div>
       </div>
+      <CheckBar of={['Links Crawler']} />
 
       <div className="col" style={{ gap: 16 }}>
         {SECTIONS.map(([cat, label, Icon]) => {
@@ -58,7 +60,6 @@ export default function Links() {
                       <div className="row wrap">
                         {r.is_pinned ? <Pin size={13} style={{ color: 'var(--accent)' }} fill="currentColor" /> : null}
                         <a href={r.url} target="_blank" rel="noreferrer"><b>{r.title}</b> <ExternalLink size={11} /></a>
-                        {r.publish_to_portal ? <Badge t="purple"><UploadCloud size={11} /> On trainee portal</Badge> : null}
                         <span className="small faint">updated {stamp(r.updated_at)}</span>
                       </div>
                       {r.description && <div className="small muted">{r.description}</div>}

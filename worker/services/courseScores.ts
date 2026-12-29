@@ -5,11 +5,12 @@
  * Only TrainerPulse's own trainees' records are read. Nothing is ever written to the KV.
  * A score a trainer entered (hand_score, for Litigation and anything the Portal has no score for) is never touched here.
  */
+import { ends } from '../../src/lib/names.ts';
 import { isRefresher } from '../../src/lib/refreshers.ts';
 import { lit, type Row, type Store } from '../db.ts';
 
 export const COURSES = [
-  { id: 'ft', name: 'Foundational', prefix: 'ft:', days: 8, unit: 'lessons' },
+  { id: 'ft', name: 'Foundational', prefix: 'ft:', days: 8 },
   { id: 'md', name: 'Medsum & Demand', prefix: 'md:', days: 5 },
   { id: 'cs', name: 'Settlement & Liens', prefix: 'cs:', days: 5 },
   { id: 'cm', name: 'Case Management', prefix: 'cm:', days: 5, dayIds: [11, 12, 13, 14, 15] },
@@ -20,9 +21,6 @@ export const COURSES = [
 
 const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const avg = (xs: unknown[]) => { const v = xs.filter(num); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null; };
-const words = (s: string) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]+/g, ' ').trim().split(' ').filter(Boolean);
-/** A name's first and last word: what the Portal's records and TrainerPulse's trainees are matched by. */
-export const ends = (s: string) => { const w = words(s); return w.length ? `${w[0]} ${w[w.length - 1]}` : ''; };
 
 /** A course record's scores, as the Portal's program-progress summarizes it. */
 export function scoreOf(rec: any, c: (typeof COURSES)[number]) {
@@ -45,7 +43,7 @@ export type Seen = Map<string, { first: string; last: string; done: boolean }>;
  * `look`: ask each course which records there are. That is limited to 1,000 questions a day (see lshPortal.ts), so between
  * two looks the records found the last time are read again, and nothing is asked.
  */
-export async function syncCourseScores(store: Store, kv: KVNamespace, tz = 'America/New_York', look = true): Promise<{ saved: number; reads: number; seen: Seen; problem: string }> {
+export async function syncCourseScores(store: Store, kv: KVNamespace, tz = 'America/New_York', look = true): Promise<{ saved: number; seen: Seen; problem: string }> {
   const seen: Seen = new Map();
   let known: Record<string, string[]> = {}, asked = false, problem = '';
   try { known = JSON.parse((await store.getSettings()).course_keys || '{}') || {}; } catch { /* looked for again */ }
@@ -56,18 +54,18 @@ export async function syncCourseScores(store: Store, kv: KVNamespace, tz = 'Amer
   const byEnds = new Map<string, Row[]>();
   for (const t of mine) { const k = ends(t.full_name); byEnds.set(k, [...(byEnds.get(k) || []), t]); }
   const batchOf = new Map(cohorts.map((c) => [c.id, String(c.external_portal_id || c.name || '').toLowerCase()]));
-  let reads = 0;
+  let asks = 0;
   const rows: string[] = [];
   const find = async (prefix: string): Promise<string[]> => {
     const keys: string[] = [];
     let cursor: string | undefined;
     do {
-      reads++;
+      asks++;
       const page = await kv.list({ prefix, cursor, limit: 1000 });
       page.keys.forEach((k) => keys.push(k.name));
       cursor = page.list_complete ? undefined : (page as any).cursor;
-    } while (cursor && reads < 60);
-    // "oriel-gilo-canoy--B112526": the name part, matched by first and last name to a TrainerPulse trainee.
+    } while (cursor && asks < 60);
+    // "maria-reyes-santos--B010126": the name part, matched by first and last name to a TrainerPulse trainee.
     return keys.filter((k) => byEnds.has(ends(k.slice(prefix.length).split('--')[0].replace(/-/g, ' ')))).slice(0, 120);
   };
   for (const c of COURSES) {
@@ -77,11 +75,10 @@ export async function syncCourseScores(store: Store, kv: KVNamespace, tz = 'Amer
       catch (e: any) { problem = String(e?.message || e).slice(0, 120); if (!Array.isArray(known[c.id])) continue; }
     }
     const wanted = known[c.id];
-    reads += wanted.length;
     const recs = await Promise.all(wanted.map((k) => kv.get(k, 'json').catch(() => null) as Promise<any>));
     const best = new Map<number, { s: ReturnType<typeof scoreOf>; sameBatch: boolean; rec: any }>();
     for (const rec of recs) {
-      if (!rec || typeof rec !== 'object' || rec.archived || rec.rejected) continue;
+      if (!rec || typeof rec !== 'object' || rec.archived || rec.rejected) continue; // the scores saved before the Portal put it away stay
       const name = String(rec.name || [rec.firstName, rec.lastName].filter(Boolean).join(' '));
       const cands = byEnds.get(ends(name)) || [];
       const batch = String(rec.batch || '').toLowerCase();
@@ -107,5 +104,5 @@ export async function syncCourseScores(store: Store, kv: KVNamespace, tz = 'Amer
   }
   if (stmts.length) await store.batch(stmts);
   if (asked) await store.setSetting('course_keys', JSON.stringify(known));
-  return { saved: rows.length, reads, seen, problem };
+  return { saved: rows.length, seen, problem };
 }

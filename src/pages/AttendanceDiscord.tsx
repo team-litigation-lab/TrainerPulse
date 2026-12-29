@@ -1,13 +1,13 @@
-import { useMemo, useState } from 'react';
-import { BellRing, Upload } from 'lucide-react';
+import { useState } from 'react';
+import { BellRing } from 'lucide-react';
 import { http, useStore } from '../store';
 import { LateNotice, StatusPicker } from '../components/DayStatus';
 import { CheckBar } from '../components/ModuleHealth';
 import { Badge, Modal } from '../components/ui';
 import { cohortName, missingStamps, trainerName, type Row } from '../lib/metrics';
 import { useContact } from '../lib/fresh';
-import { fmtDate, nowIn, relTime } from '../lib/util';
-import { extractStamps, type SheetRow } from '../lib/attendance';
+import { fmtDate, nowIn, relTime, toMinutes } from '../lib/util';
+import { noShowAt } from '../lib/attendance';
 import { savedMark } from '../lib/dayMarks';
 import { awayOn, joinedOn } from '../lib/moves';
 
@@ -62,170 +62,9 @@ export function NeedsStatusPanel({ limit }: { limit?: number }) {
   );
 }
 
-// ---- Import from the Discord sheet ---------------------------------------------------------------
-/** Splits pasted cells (tab-separated, as copied from Google Sheets) or a CSV file into rows. */
-function parseTable(text: string): string[][] {
-  const tab = text.split(/\r?\n/, 1)[0].includes('\t');
-  if (tab) return text.split(/\r?\n/).filter((l) => l.trim()).map((l) => l.split('\t'));
-  const rows: string[][] = [];
-  let row: string[] = [], cell = '', q = false;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (q) {
-      if (ch === '"' && text[i + 1] === '"') { cell += '"'; i++; }
-      else if (ch === '"') q = false;
-      else cell += ch;
-    } else if (ch === '"') q = true;
-    else if (ch === ',') { row.push(cell); cell = ''; }
-    else if (ch === '\n' || ch === '\r') {
-      if (ch === '\r' && text[i + 1] === '\n') i++;
-      row.push(cell); cell = '';
-      if (row.some((c) => c.trim())) rows.push(row);
-      row = [];
-    } else cell += ch;
-  }
-  row.push(cell);
-  if (row.some((c) => c.trim())) rows.push(row);
-  return rows;
-}
-const GUESS: Record<string, RegExp> = {
-  name: /^(trainee ?)?(full ?)?name$|display ?name|user ?name|member|author|discord ?name|nickname|^user$/i,
-  timestamp: /time ?stamp|date ?time|^date$|^time$|logged ?at|posted|sent/i,
-  text: /message|content|^text$|activity|action|remarks|^status$|log ?type|in ?\/ ?out/i,
-  role: /^role$|position|designation|^type$|department|^team$/i,
-};
-
-export function DiscordImport({ onClose }: { onClose: () => void }) {
-  const s = useStore();
-  const { db } = s;
-  const [raw, setRaw] = useState('');
-  const [map, setMap] = useState<Record<string, number | ''>>({});
-  const [busy, setBusy] = useState(false);
-  const table = useMemo(() => (raw.trim() ? parseTable(raw) : []), [raw]);
-  const head = table[0] || [];
-  const col = (k: string): number | '' => (k in map ? map[k] : (() => { const i = head.findIndex((h) => GUESS[k].test(String(h).trim())); return i < 0 ? '' : i; })());
-  const rows: SheetRow[] = useMemo(() => {
-    const n = col('name'), t = col('timestamp'), x = col('text'), r = col('role');
-    if (n === '' || t === '') return [];
-    return table.slice(1).map((c) => ({ name: c[n] ?? '', timestamp: c[t] ?? '', ...(x !== '' ? { text: c[x] ?? '' } : {}), ...(r !== '' ? { role: c[r] ?? '' } : {}) }));
-  }, [table, map]); // eslint-disable-line react-hooks/exhaustive-deps
-  const preview = useMemo(() => (rows.length ? extractStamps(rows, db.trainees as any, db.settings.attendance_tz || 'America/New_York') : null), [rows, db.trainees, db.settings.attendance_tz]);
-
-  const readFile = (f?: File) => f && f.text().then((t) => { setRaw(t); setMap({}); });
-  const save = async () => {
-    setBusy(true);
-    try {
-      const r = await http<Row>('POST', '/api/attendance/discord', { rows });
-      await s.refresh();
-      s.toast(`Saved ${r.saved} trainee time stamp day${r.saved === 1 ? '' : 's'} from the Discord sheet${r.skipped_names ? ` · ${r.skipped_names} non-trainee name(s) skipped` : ''}`);
-      onClose();
-    } catch (e: any) { s.toast(e.message, 'error'); }
-    setBusy(false);
-  };
-  const pick = (k: string, label: string, optional?: boolean) => (
-    <label className="field">
-      <span>{label}{optional ? ' (optional)' : ''}</span>
-      <select className="input" value={col(k)} onChange={(e) => setMap({ ...map, [k]: e.target.value === '' ? '' : Number(e.target.value) })}>
-        <option value="">{optional ? '— None —' : '— Choose a column —'}</option>
-        {head.map((h, i) => <option key={i} value={i}>{h || `Column ${i + 1}`}</option>)}
-      </select>
-    </label>
-  );
-
-  return (
-    <Modal title="Import time stamps from the Discord attendance sheet" onClose={onClose} wide
-      footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn btn-primary" disabled={busy || !preview?.days.length} onClick={save}>{busy ? 'Saving…' : `Save ${preview?.days.length || 0} trainee day${preview?.days.length === 1 ? '' : 's'}`}</button></>}>
-      <div className="modal-body" style={{ maxHeight: '70vh', overflow: 'auto' }}>
-      <p className="small muted" style={{ marginTop: 0 }}>
-        Open the Discord sheet, select the rows (with the header row) and copy, then paste here — or use File → Download → CSV and upload it.
-        Only <b>trainees</b> are kept: a name must match a trainee in TrainerPulse (or their Discord Name). Each trainee's exact first time stamp of the day becomes Time In; a log-out message (or the day's last time stamp) becomes Time Out.
-      </p>
-      <div className="row wrap mb">
-        <label className="btn"><Upload size={14} /> Upload CSV<input type="file" accept=".csv,text/csv,.tsv,text/plain" hidden onChange={(e) => readFile(e.target.files?.[0])} /></label>
-        {raw && <button className="btn btn-sm" onClick={() => { setRaw(''); setMap({}); }}>Clear All</button>}
-      </div>
-      <textarea className="input" rows={6} placeholder="Paste the copied cells here…" value={raw} onChange={(e) => { setRaw(e.target.value); setMap({}); }} style={{ fontFamily: 'monospace', fontSize: 12 }} />
-      {head.length > 0 && (
-        <div className="form-grid mt">
-          {pick('name', 'Name column')}
-          {pick('timestamp', 'Time stamp column')}
-          {pick('text', 'Message column', true)}
-          {pick('role', 'Role column', true)}
-        </div>
-      )}
-      {preview && (
-        <div className="mt">
-          <div className="row wrap">
-            <Badge t="good">{preview.days.length} trainee day{preview.days.length === 1 ? '' : 's'}</Badge>
-            <Badge t="info">{preview.used} trainee row{preview.used === 1 ? '' : 's'}</Badge>
-            {preview.skipped.length > 0 && <Badge t="warn">{preview.skipped.length} non-trainee name{preview.skipped.length === 1 ? '' : 's'} skipped</Badge>}
-            {preview.notTrainees > 0 && <Badge>{preview.notTrainees} row(s) with a non-trainee role</Badge>}
-            {preview.unreadable > 0 && <Badge t="bad">{preview.unreadable} unreadable time stamp(s)</Badge>}
-          </div>
-          {preview.skipped.length > 0 && (
-            <p className="small muted">
-              Skipped (not matched to a trainee): {preview.skipped.slice(0, 12).map((x) => x.name).join(', ')}{preview.skipped.length > 12 ? ', …' : ''}.
-              If one of these is a trainee, add it as their <b>Discord Name</b> on the trainee's record.
-            </p>
-          )}
-          {preview.days.length > 0 && (
-            <div className="table-wrap" style={{ maxHeight: 220 }}>
-              <table className="table">
-                <thead><tr><th>Date</th><th>Trainee</th><th>Time In</th><th>Time Out</th></tr></thead>
-                <tbody>
-                  {[...preview.days].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 60).map((d) => (
-                    <tr key={`${d.trainee_id}|${d.date}`}><td>{d.date}</td><td>{db.trainees.find((t) => t.id === d.trainee_id)?.full_name}</td><td>{d.time_in || '—'}</td><td>{d.time_out || '—'}</td></tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      )}
-      </div>
-    </Modal>
-  );
-}
-
-// ---- Settings: the Discord sheet's 15-minute sync -------------------------------------------------
-export function DiscordSheetCard() {
-  const s = useStore();
-  const st = s.db.settings;
-  const [form, setForm] = useState({ attendance_tz: st.attendance_tz || 'America/New_York', late_after: st.late_after || '', no_stamp_after: st.no_stamp_after || '10:00' });
-  const [setup, setSetup] = useState(false);
-  const [err, setErr] = useState('');
-  const save = async () => {
-    try { new Intl.DateTimeFormat('en-US', { timeZone: form.attendance_tz }); } catch { return setErr('Time zone must be an IANA name, e.g. America/New_York or Asia/Manila.'); }
-    for (const k of ['late_after', 'no_stamp_after'] as const) if (form[k] && !/^([01]\d|2[0-3]):[0-5]\d$/.test(form[k])) return setErr('Times are HH:MM, 24-hour (e.g. 08:00).');
-    setErr('');
-    await s.saveSettings(form, 'Discord sheet settings saved');
-  };
-
-  return (
-    <div className="card mb">
-      <div className="card-head"><h2>Discord attendance sheet</h2>{st.google_sa_email && st.discord_last_sync ? <Badge t="good">Auto-sync on</Badge> : st.discord_last_import ? <Badge t="warn">Manual imports only</Badge> : <Badge t="warn">Not connected yet</Badge>}</div>
-      <div className="card-body">
-        <div className="row wrap mb">
-          <button className="btn btn-primary" onClick={() => setSetup(true)}>{st.google_sa_email ? 'Discord Sheet Connection' : 'Connect Discord Sheet'}</button>
-          {st.discord_last_sync && <span className="small muted">Last auto-sync {new Date(st.discord_last_sync).toLocaleString()}</span>}
-          {st.google_sa_email && <span className="small muted">Reads as {st.google_sa_email}</span>}
-        </div>
-        <div className="form-grid">
-          <label className="field"><span>Sheet time zone</span><input className="input" value={form.attendance_tz} onChange={(e) => setForm({ ...form, attendance_tz: e.target.value })} /></label>
-          <label className="field"><span>Late after (HH:MM, blank = never)</span><input className="input" value={form.late_after} placeholder="08:00" onChange={(e) => setForm({ ...form, late_after: e.target.value })} /></label>
-          <label className="field"><span>Flag "no time stamp" after (HH:MM)</span><input className="input" value={form.no_stamp_after} placeholder="10:00" onChange={(e) => setForm({ ...form, no_stamp_after: e.target.value })} /></label>
-        </div>
-        {err && <div className="small" style={{ color: 'var(--bad)', marginTop: 8 }}>{err}</div>}
-        <button className="btn btn-primary mt" onClick={save}>Save Changes</button>
-      </div>
-      {setup && <AutoSyncSetup onClose={() => setSetup(false)} />}
-    </div>
-  );
-}
-
 // ---- Auto-sync from the Discord sheet ------------------------------------------------------------
 /** Attendance page: is the Discord sheet syncing on its own, and what needs a trainer today. */
-export function AutoSyncBar({ onManual }: { onManual: () => void }) {
+export function AutoSyncBar() {
   const s = useStore();
   const { db } = s;
   const st = db.settings;
@@ -240,7 +79,7 @@ export function AutoSyncBar({ onManual }: { onManual: () => void }) {
   const state = !last ? 'off' : age(last) > 40 ? 'stale' : 'live';
   const reading = state === 'stale' && contact.catchingUp && !st.discord_error && !setup;
   const needs = missingStamps(db).length;
-  // Set up once: while everything works, nothing shows here (the connection lives in Portal Sync & Settings); it appears only when something fails.
+  // Set up once: while everything works, nothing shows here; it appears only when something fails.
   // One missed read of the log-outs is made up 15 minutes later, so they count as stopped after an hour without one.
   const noOuts = state === 'live' && !!st.discord_log_error && !(age(st.discord_log_last) < 60);
   if (state === 'live' && !noOuts) return <CheckBar of={['Records Crawler', 'App Crawler', 'Refreshers Crawler']} />; // what the Discord Sheet Crawler finds is what this bar says
@@ -328,7 +167,7 @@ export function AutoSyncSetup({ onClose }: { onClose: () => void }) {
           <li>
             <b>Point it at the time stamps tab</b>
             <span>{st.timesheet_gid ? <><Badge t="good">Saved</Badge> {st.timesheet_tab ? `“${st.timesheet_tab}” tab. ` : 'Tab saved. '}Paste a new link only to change it. </> : null}
-              Open the Discord sheet, click the tab with the <b>Time In / Time Out</b> time stamps, copy the address bar link and paste it here. TrainerPulse reads only that tab.</span>
+              Open the Discord sheet, click the tab with the <b>Time In / Time Out</b> time stamps, copy the address bar link and paste it here. TrainerPulse reads that tab and the Discord log.</span>
             <div className="row mt" style={{ flexWrap: 'nowrap' }}>
               <input className="input" placeholder="https://docs.google.com/spreadsheets/d/…/edit#gid=…" value={tabLink} onChange={(e) => setTabLink(e.target.value)} />
               <button className="btn btn-primary btn-sm" onClick={saveTab} disabled={!tabLink.trim()}>Save Tab</button>
@@ -336,7 +175,7 @@ export function AutoSyncSetup({ onClose }: { onClose: () => void }) {
           </li>
           <li>
             <b>Check it</b>
-            <span>After this, TrainerPulse reads the time stamps tab every 15 minutes on its own.</span>
+            <span>After this, TrainerPulse reads the sheet every 15 minutes on its own.</span>
             <div className="row wrap mt">
               <button className="btn btn-primary btn-sm" onClick={pull} disabled={busy || !email}>{busy ? 'Reading…' : 'Check Now'}</button>
               <button className="btn btn-sm" disabled={busy || !email} title="Reads the Discord log tab again from each batch's first day" onClick={async () => { await s.saveSettings({ history_done: '' }, 'Loading history…'); await pull(); }}>Load History Again</button>
@@ -361,10 +200,9 @@ export function AutoSyncSetup({ onClose }: { onClose: () => void }) {
 }
 
 // ---- Today's watch: who came in late and who did not come in -------------------------------------
-const toMin = (hm: string) => { const m = /^(\d{1,2}):(\d{2})/.exec(hm || ''); return m ? Number(m[1]) * 60 + Number(m[2]) : NaN; };
-const hm12 = (hm: string) => { const m = toMin(hm); if (Number.isNaN(m)) return hm; const h = Math.floor(m / 60), mm = String(m % 60).padStart(2, '0'); return `${h % 12 || 12}:${mm} ${h < 12 ? 'AM' : 'PM'}`; };
+const hm12 = (hm: string) => { const m = toMinutes(hm); if (Number.isNaN(m)) return hm; const h = Math.floor(m / 60), mm = String(m % 60).padStart(2, '0'); return `${h % 12 || 12}:${mm} ${h < 12 ? 'AM' : 'PM'}`; };
 
-/** Attendance page: late arrivals and no-shows for today, measured against the late and no-show cut-offs. */
+/** Attendance page: late arrivals and no-shows for today, measured against each batch's hours and the time for a no-show (noShowAt). */
 export function TodayWatch({ isTrainingDay, shiftOf }: { isTrainingDay: (cohort: Row | undefined, date: string) => boolean; shiftOf: (cohort: Row | undefined, date: string) => { from: string; to: string; stage: string } | null }) {
   const s = useStore();
   const { db } = s;
@@ -374,13 +212,13 @@ export function TodayWatch({ isTrainingDay, shiftOf }: { isTrainingDay: (cohort:
   try { now = nowIn(tz); } catch { now = nowIn('America/New_York'); }
   const grace = Number(st.late_grace) || 0;
   const lateAfter = /^\d{2}:\d{2}$/.test(st.late_after || '') ? st.late_after : '';
-  const cutoff = /^\d{2}:\d{2}$/.test(st.no_stamp_after || '') ? st.no_stamp_after : '10:00';
-  const past = now.hm >= cutoff;
 
   const cohorts = new Map(db.cohorts.map((c) => [c.id, c]));
   const people = db.trainees
     .filter((t) => t.deployment_status === 'In Training' && (s.filters.cohortId === 'all' || t.cohort_id === s.filters.cohortId))
     .filter((t) => isTrainingDay(cohorts.get(t.cohort_id), now.date) && !awayOn(t, now.date));
+  const hoursOf = new Map(db.cohorts.map((c) => [c.id, shiftOf(c, now.date)])), by = (t: Row) => noShowAt(st, hoursOf.get(t.cohort_id)?.from);
+  const cutoff = people.map(by).sort()[0] || '', past = now.hm >= cutoff;
   const rec = (t: Row) => db.attendance_records.find((a) => a.trainee_id === t.id && a.date === now.date) || null;
   /** Moved here from another batch, with no log-in here yet: which day they start is not known, so nothing is assumed. */
   const starting = (t: Row) => !!joinedOn(t) && !db.attendance_records.some((a) => a.trainee_id === t.id && a.time_in && a.date >= joinedOn(t));
@@ -389,10 +227,10 @@ export function TodayWatch({ isTrainingDay, shiftOf }: { isTrainingDay: (cohort:
   let onTime = 0;
   for (const t of people) {
     const r = rec(t);
-    if (!r || (r.status === 'Absent' && !r.org_status && !r.time_in)) { if (past && (r || !starting(t))) noShow.push({ t, r }); else notYet.push(t); continue; }
+    if (!r || (r.status === 'Absent' && !r.org_status && !r.time_in)) { if (now.hm >= by(t) && (r || !starting(t))) noShow.push({ t, r }); else notYet.push(t); continue; }
     if (r.status === 'Absent' || r.status === 'Excused') { absent.push({ t, r }); continue; } // NCNS, sick leave, OOO, an outage
-    const start = r.time_in ? shiftOf(cohorts.get(t.cohort_id), now.date)?.from || lateAfter : '';
-    const mins = start ? toMin(r.time_in) - toMin(start) - (start === lateAfter ? 0 : grace) : 0;
+    const from = hoursOf.get(t.cohort_id)?.from, start = from || lateAfter;
+    const mins = r.time_in && start ? toMinutes(r.time_in) - toMinutes(start) - (from ? grace : 0) : 0;
     if (r.status === 'Late' || (mins > 0 && r.source !== 'manual')) late.push({ t, r, mins: Math.max(mins, 0) });
     else onTime++;
   }
@@ -421,7 +259,7 @@ export function TodayWatch({ isTrainingDay, shiftOf }: { isTrainingDay: (cohort:
               {r.source === 'auto' && <StatusPicker trainee={t} date={now.date} record={r} compact />}
             </div>
           ))}
-          {!noShow.length && !absent.length && <div className="small muted">{past ? 'Everyone came in.' : 'Nobody yet.'}</div>}
+          {!noShow.length && !absent.length && <div className="small muted">{past && !notYet.length ? 'Everyone came in.' : 'Nobody yet.'}</div>}
         </div>
         <div className="watch-col warn">
           <div className="wc-head"><span className="wc-n">{late.length}</span> Late</div>
@@ -437,9 +275,9 @@ export function TodayWatch({ isTrainingDay, shiftOf }: { isTrainingDay: (cohort:
         <div className="watch-col">
           <div className="wc-head"><span className="wc-n">{notYet.length}</span> Not In Yet</div>
           {notYet.map((t) => (
-            <div key={t.id} className="wc-row"><span className="grow"><b className="link" onClick={() => s.openTrainee(t.id)}>{t.full_name}</b><div className="small muted">{cohortName(db, t.cohort_id)}{past ? ' · no log-in in this batch yet' : ''}</div></span></div>
+            <div key={t.id} className="wc-row"><span className="grow"><b className="link" onClick={() => s.openTrainee(t.id)}>{t.full_name}</b><div className="small muted">{cohortName(db, t.cohort_id)}{now.hm >= by(t) ? ' · no log-in in this batch yet' : ''}</div></span></div>
           ))}
-          {!notYet.length && <div className="small muted">{past ? 'Cut-off passed: anyone missing is under Did Not Come In.' : 'Everyone is in.'}</div>}
+          {!notYet.length && <div className="small muted">{past ? 'Anyone missing is under Did Not Come In.' : 'Everyone is in.'}</div>}
           <div className="wc-ok"><b>{onTime}</b> on time</div>
         </div>
       </div>

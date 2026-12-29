@@ -4,10 +4,11 @@ import { http, useStore } from '../store';
 import { Modal } from './ui';
 import { cohortName, type DB, type Row } from '../lib/metrics';
 import { hourRulesOf, overridesOf, ROUTE, stageOn, type StageKey } from '../lib/program';
+import { batchOn } from '../lib/moves';
 import { isRefresher } from '../lib/refreshers';
-import { decidedBy, decisionOf, earlyBy, expectedOn, extensionOf, fmtSpan, hhmm, leadName, otAllowance, overtimeOf, pendingOvertime, stretches, toMinutes, type Overtime } from '../lib/overtime';
+import { decidedBy, decisionOf, earlyBy, expectedOn, extensionOf, fmtSpan, hhmm, leadName, otAllowance, overtimeOf, pendingOvertime, stretches, type Overtime } from '../lib/overtime';
 import { fmtClock } from '../lib/attendance';
-import { fmtDate, todayStr } from '../lib/util';
+import { fmtDate, todayStr, toMinutes } from '../lib/util';
 
 export const isLead = (db: DB) => !!(db as any).is_lead;
 const day = (d: string) => fmtDate(d, { weekday: 'short', month: 'short', day: 'numeric' });
@@ -49,7 +50,7 @@ function OvertimeList({ items, busy, decide }: { items: Overtime[] } & Decide) {
     <div className="ot-list">
       {items.map((x) => (
         <div key={`${x.trainee.id}|${x.date}`} className="ot-row">
-          <div><b>{x.trainee.full_name}</b><div className="small muted">{cohortName(db, x.trainee.cohort_id)} · {x.stage}</div></div>
+          <div><b>{x.trainee.full_name}</b><div className="small muted">{cohortName(db, batchOn(x.trainee, x.date))} · {x.stage}</div></div>
           <div>
             {day(x.date)} · logged out <b className="ot-out">{fmtClock(x.out)}</b>
             <div className="small muted">{fmtSpan(x.over)} overtime · expected until {fmtClock(x.end)}{x.ext?.approved_until ? `, approved until ${fmtClock(x.ext.approved_until)}` : ''}</div>
@@ -75,7 +76,7 @@ export function OvertimePanel() {
   const [all, setAll] = useState(false);
   const act = useDecide();
   const pending = useMemo(() => pendingOvertime(db), [db]);
-  const items = pending.filter((x) => s.filters.cohortId === 'all' || x.trainee.cohort_id === s.filters.cohortId);
+  const items = pending.filter((x) => s.filters.cohortId === 'all' || batchOn(x.trainee, x.date) === s.filters.cohortId);
   if (!items.length) return null;
   return (
     <div className="card pad mb ot-panel">

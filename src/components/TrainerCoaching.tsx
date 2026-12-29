@@ -3,14 +3,13 @@ import { CheckCheck, ClipboardCheck, Eye, Lock, MessageSquareHeart, Plus, Scale,
 import { useStore } from '../store';
 import { Badge, Seg } from './ui';
 import { FOCUS_METRICS } from './forms';
-import { activeTrainers, isOverdueLog, teamTasks, trainerName, traineeName, type DB, type Row } from '../lib/metrics';
+import { activeTrainers, isOverdueLog, leads, teamTasks, trainerName, traineeName, type DB, type Row } from '../lib/metrics';
 import { addDays, fmtDate, todayStr } from '../lib/util';
 
 const PERIODS = ['30 Days', '90 Days', 'This Year'] as const;
 type Period = (typeof PERIODS)[number];
 
-const isLeadRole = (t: Row) => /lead/i.test(t.role || '');
-const coachable = (db: DB) => activeTrainers(db).filter((t) => !isLeadRole(t));
+const coachable = (db: DB) => activeTrainers(db).filter((t) => !leads(t));
 
 function ShareBadge({ n }: { n: Row }) {
   if (n.visibility === 'Team') return <Badge t="info"><Users size={12} /> Team</Badge>;
@@ -185,7 +184,7 @@ export function SharedCoaching({ trainerId }: { trainerId: number }) {
     .filter((n) => n.visibility === 'Team' || (n.visibility === 'Trainer' && n.trainer_id === trainerId))
     .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
   if (!notes.length) return null;
-  const lead = activeTrainers(db).find(isLeadRole)?.name || 'the Lead';
+  const lead = activeTrainers(db).find(leads)?.name || 'the Lead';
   const unread = notes.filter((n) => n.visibility === 'Trainer' && !n.acknowledged_at).length;
   return (
     <div className="card mb">

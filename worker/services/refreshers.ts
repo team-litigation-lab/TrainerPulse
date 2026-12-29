@@ -76,9 +76,13 @@ export async function withRefresher(store: Store, before: Row | null, { refreshe
   return { ...rest, refresher: planText({ ...plan, until: exit_date && exit_date >= (plan.since || '') ? exit_date : today }) };
 }
 
-/** Each read of the Discord sheet goes back a week; for a training that began earlier it is read once from the start. */
-async function readBack(store: Store, start: string | undefined, today: string): Promise<void> {
-  if (start && start < addDays(today, -6) && (await store.getSettings()).history_done === '1') await store.setSetting('history_done', 'again');
+/**
+ * Each read of the Discord sheet goes back a week. When a day before that has to be read (again), the next one goes back
+ * to the first day of all. `anew`: the times it finds take the place of the saved ones, which are of another time zone.
+ */
+export async function readBack(store: Store, day: string | undefined, today: string, anew = false): Promise<void> {
+  const done = (await store.getSettings()).history_done;
+  if (anew ? done : done === '1' && day && day < addDays(today, -6)) await store.setSetting('history_done', anew ? 'anew' : 'again');
 }
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/, TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -91,6 +95,7 @@ export async function setTrainings(store: Store, id: number, sent: Row, today: s
     const was = plan.taken[x.id], { start = '', days, from, to } = (sent?.[x.id] || {}) as Row;
     if (!start) { if (was) plan.taken[x.id] = { start: '', by: 'hand' }; continue; }
     if (!DATE.test(start) || [from, to].some((v) => v && !TIME.test(v)) || (days && !(Number(days) >= 1 && Number(days) <= 60))) throw new HttpError(400, `Check the dates and hours of ${x.name}.`);
+    if (from && to && to <= from) throw new HttpError(400, `${x.name}: the end must be after the start.`);
     // Another first day keeps what the Portal showed since; for a course they had finished before it, that says nothing.
     const { last, done, again, check } = (was?.start && !(was.last && was.last < start) ? was : { again: finished.has(x.id) || undefined }) as Taken;
     plan.taken[x.id] = { start, by: was?.start === start ? was.by : 'hand', days: Number(days) || undefined, from: from || undefined, to: to || undefined, last, done, again, check };

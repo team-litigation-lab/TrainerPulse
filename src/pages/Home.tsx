@@ -1,5 +1,5 @@
 import { Activity, AlertTriangle, CalendarClock, Check, ChevronRight, ClipboardCheck, ExternalLink, Megaphone, MessageSquarePlus, Pencil, Pin, Plus, Sparkles, Sunrise, Target, UserCheck, Users, Zap } from 'lucide-react';
-import { isWorkday, shiftOn, stageOn, setRules } from '../lib/program';
+import { isWorkday, shiftOn, stageOn } from '../lib/program';
 import { awayOn } from '../lib/moves';
 import { isRefresher } from '../lib/refreshers';
 import { useStore } from '../store';
@@ -19,7 +19,6 @@ export default function Home() {
   const today = todayStr();
   const tomorrow = tomorrowStr();
   const lead = matt(db);
-  setRules(db);
 
   const notes = (col: string) =>
     db.daily_pulse_updates
@@ -207,7 +206,7 @@ export default function Home() {
         <Column col="whats_tomorrow" cls="tomorrow" title="Tomorrow" icon={<Sunrise size={18} />} sub={`Preview & prep · ${fmtDow(tomorrow)}`} date={tomorrow}>
           <div>
             <div className="auto-head">Coming Up {fmtDate(tomorrow)}</div>
-            {tomorrowEvents.filter(({ e }) => e.title !== 'Morning Huddle').map(({ e, who }) => (
+            {tomorrowEvents.map(({ e, who }) => (
               <Auto key={e.id} icon={<span className="dot" style={{ background: catOf(e.category).color }} />}><b>{fmtTime(e.start_datetime)}</b> {e.title} <span className="faint">· {who.join(', ')}</span></Auto>
             ))}
             {tasksTomorrow.map((t) => <Auto key={`t${t.id}`} icon={<Target size={14} />} onClick={() => s.openForm('task', t)}><b>Task due:</b> {t.title} <span className="faint">· {trainerName(db, t.assigned_to_id)}</span></Auto>)}

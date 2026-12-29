@@ -21,7 +21,7 @@ export default function TrainingSchedule({ view }: { view: (typeof VIEWS)[number
       <div className="mt"><Seg options={VIEWS} value={view} onChange={go} /></div>
     </div>
   );
-  if (view === 'Roadmap') return <Roadmap head={head} focus={focus} />;
+  if (view === 'Roadmap') return <Roadmap head={head} focus={focus} onFocused={() => setFocus(null)} />;
   return (
     <>
       <div className="page-head">

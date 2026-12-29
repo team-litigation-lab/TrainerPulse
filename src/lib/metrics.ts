@@ -1,6 +1,6 @@
-import { whoIsExpected } from './attendance';
+import { noShowAt, whoIsExpected } from './attendance';
 import { joinedOn } from './moves';
-import { setRules } from './program';
+import { setRules, shiftOn } from './program';
 import { addDays, avg, nowIn, thisYear, todayStr } from './util';
 
 export type Row = Record<string, any>;
@@ -15,12 +15,23 @@ export const SCHEDULE_CATS = [
 ];
 export const catOf = (name: string) => SCHEDULE_CATS.find((c) => c.name === name) || SCHEDULE_CATS[1];
 
+// The statuses each list has. What is saved with another one shows in none of them.
+export const TASK_STATUSES = ['To Do', 'In Progress', 'Blocked', 'Done'];
+export const PLAN_STATUSES = ['Draft', 'Active', 'Completed', 'On Hold', 'Escalated'];
+/** Coaching logs and red flags. */
+export const LOG_STATUSES = ['Open', 'In Progress', 'Resolved'];
+
+/** An event that the next look at Google Calendar writes anew: it is changed there, not here. What was over before yesterday is no longer read. */
+export const fromGoogle = (e: Row) => e.source === 'gcal' && String(e.end_datetime).slice(0, 10) >= addDays(todayStr(), -1);
+
 export const byId = (rows: Row[], id: any) => rows.find((r) => r.id === Number(id));
 export const trainerName = (db: DB, id: any) => byId(db.trainers, id)?.name ?? '—';
 export const traineeName = (db: DB, id: any) => byId(db.trainees, id)?.full_name ?? 'Anonymous';
 export const cohortName = (db: DB, id: any) => byId(db.cohorts, id)?.name ?? '—';
 export const activeTrainers = (db: DB) => db.trainers.filter((t) => t.is_active);
 export const matt = (db: DB) => db.trainers.find((t) => /manager|lead/i.test(t.role || '')) || db.trainers[0];
+/** Whether someone has the Lead's rights (approving overtime, the trainer coaching notes); the server goes by the same rule. */
+export const leads = (t?: Row | null): boolean => !!t && Number(t.is_active ?? 1) !== 0 && /lead/i.test(String(t.role || ''));
 export const threshold = (db: DB) => Number(db.settings.passing_threshold) || 80;
 
 export function rangeBounds(f: Filters): { from: string; to: string } {
@@ -104,12 +115,11 @@ export function currentStatus(db: DB, trainerId: number): { label: string; cls: 
   const c = catOf(cur.category);
   return { label: c.short, cls: c.cls, event: cur };
 }
-export const nextWorkdayHint = (d: string) => addDays(d, 1);
 
 // ---- Discord time stamps -----------------------------------------------------------------------
 /**
  * Training days of the last two weeks with no Discord time stamp and no status, for those who should have one
- * (whoIsExpected, the same rule as the server's). Today counts once it is past "No time stamp by" in the sheet's time zone.
+ * (whoIsExpected, the same rule as the server's). Today counts once it is past the time for it (noShowAt).
  * Each is counted NCNS automatically (source 'auto'), on days the sheet has time stamps at all; a trainer changes one that
  * had another reason.
  */
@@ -118,11 +128,11 @@ export function missingStamps(db: DB): { trainee: Row; date: string; record: Row
   if (!st.discord_since) return [];
   let now: { date: string; hm: string };
   try { now = nowIn(st.attendance_tz || 'America/New_York'); } catch { now = nowIn('America/New_York'); }
-  const cutoff = /^\d{2}:\d{2}$/.test(st.no_stamp_after || '') ? st.no_stamp_after : '10:00';
-  const from = [st.discord_since, addDaysIso(now.date, -13)].sort()[1];
+  const from = [st.discord_since, addDays(now.date, -13)].sort()[1];
   const days: string[] = [];
-  for (let d = from; d <= now.date; d = addDaysIso(d, 1)) if (d < now.date || now.hm >= cutoff) days.push(d);
-  const recs = new Map<string, Row>(), first = new Map<number, string>(), fed = new Set<string>(), joined = new Map(db.trainees.map((t) => [t.id, joinedOn(t)]));
+  for (let d = from; d <= now.date; d = addDays(d, 1)) days.push(d);
+  const recs = new Map<string, Row>(), first = new Map<number, string>(), fed = new Set<string>(), began = new Map(db.cohorts.map((c) => [c.id, String(c.start_date || '')]));
+  const joined = new Map(db.trainees.map((t) => [t.id, [joinedOn(t), began.get(t.cohort_id) || ''].sort()[1]]));
   for (const a of db.attendance_records) {
     recs.set(`${a.trainee_id}|${a.date}`, a);
     if (!a.time_in) continue;
@@ -130,11 +140,12 @@ export function missingStamps(db: DB): { trainee: Row; date: string; record: Row
     if (a.source === 'discord') fed.add(a.date);
   }
   setRules(db);
-  const expected = whoIsExpected(db.trainees, db.cohorts, first, now.date);
+  const expected = whoIsExpected(db.trainees, db.cohorts, first, now.date), by = new Map(db.cohorts.map((c) => [c.id, noShowAt(st, shiftOn(c, now.date)?.from)]));
   const out: { trainee: Row; date: string; record: Row | null }[] = [];
   for (const t of db.trainees) {
     if (t.deployment_status !== 'In Training') continue;
     for (const d of days) {
+      if (d === now.date && now.hm < (by.get(t.cohort_id) || '')) continue;
       const r = recs.get(`${t.id}|${d}`) || null;
       if (r ? r.time_in || r.status !== 'Absent' || (r.org_status && r.source !== 'auto') : !fed.has(d) || !expected(t, d)) continue;
       out.push({ trainee: t, date: d, record: r });
@@ -142,7 +153,6 @@ export function missingStamps(db: DB): { trainee: Row; date: string; record: Row
   }
   return out.sort((a, b) => b.date.localeCompare(a.date) || a.trainee.full_name.localeCompare(b.trainee.full_name));
 }
-const addDaysIso = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 
 /** Personal workspaces are private: 'own' = a trainer signed in with their own password, 'none' = team password, 'all' = local dev. */
 /** "All Trainers" as the person a task is for: the server makes one task for each of them. */

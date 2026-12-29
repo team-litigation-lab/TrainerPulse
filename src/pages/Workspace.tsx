@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import {
   AlarmClock, CalendarClock, CalendarDays, Check, CheckSquare, ChevronDown, ChevronRight, ClipboardList, Flame, ListTodo, MessageSquarePlus,
   Lock, LogOut, Pencil, Plus, Redo2, RotateCcw, Search, Target, Trash2, UserRound,
@@ -10,7 +10,7 @@ import { SharedCoaching, TrainerCoachingDesk } from '../components/TrainerCoachi
 import { Badge, Empty, Modal, Seg } from '../components/ui';
 import { byId, canOpenWorkspace, catOf, cohortName, eventsOn, matt, trainerName, workspaceAccess, type Row } from '../lib/metrics';
 import { addDays, fmtDate, fmtDow, fmtTime, initials, relTime, todayStr } from '../lib/util';
-import { setRules, stageLabel } from '../lib/program';
+import { stageLabel } from '../lib/program';
 
 const greeting = () => { const h = new Date().getHours(); return h < 12 ? 'Good Morning' : h < 18 ? 'Good Afternoon' : 'Good Evening'; };
 
@@ -61,10 +61,11 @@ function WorkspaceLocked() {
 export default function Workspace({ trainerId }: { trainerId: number }) {
   const s = useStore();
   const { db } = s;
-  setRules(db);
   const t = byId(db.trainers, trainerId);
-  const [date, setDate] = useState(todayStr());
+  const [picked, setDate] = useState(''); // another day than today
+  const date = picked || todayStr();
   const [goal, setGoal] = useState('');
+  const adding = useRef(false);
   const [all, setAll] = useState(false);
   const today = todayStr();
   if (!canOpenWorkspace(db, trainerId)) return <WorkspaceLocked />;
@@ -89,9 +90,11 @@ export default function Workspace({ trainerId }: { trainerId: number }) {
 
   const addGoal = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (adding.current) return;
     if (!goal.trim()) return s.toast('Type a goal first', 'error');
-    await s.create('personal_goals', { trainer_id: t.id, date, goal_text: goal.trim() }, { silent: true });
-    setGoal('');
+    adding.current = true;
+    if (await s.create('personal_goals', { trainer_id: t.id, date, goal_text: goal.trim() }, { silent: true })) setGoal('');
+    adding.current = false;
   };
   const resetDay = async () => {
     if (!goals.length) return s.toast('No goals to clear for this day', 'error');
@@ -167,7 +170,7 @@ export default function Workspace({ trainerId }: { trainerId: number }) {
         </Panel>
 
         <Panel title="Day-To-Day Goals" icon={<CheckSquare size={18} />} actions={<>
-          <input type="date" className="input sm" value={date} onChange={(e) => setDate(e.target.value || today)} aria-label="Goals date" />
+          <input type="date" className="input sm" value={date} onChange={(e) => setDate(e.target.value === today ? '' : e.target.value)} aria-label="Goals date" />
           <button className="btn btn-sm" onClick={resetDay} title="Clear this day's checklist"><RotateCcw size={13} /> Clear</button>
         </>}>
           <form className="goal-add" onSubmit={addGoal}>

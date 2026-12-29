@@ -1,6 +1,6 @@
 import type { DB, Row } from './metrics';
 import { TO_NEXT, TRANSFERRED } from './moves';
-import { addDays, parseDate, todayStr } from './util';
+import { addDays, parseDate, todayStr, toMinutes } from './util';
 
 /**
  * The LSH training route, in order. Day counts are the defaults; each batch can override them.
@@ -74,7 +74,7 @@ export function hourRulesOf(db: DB): HourRules {
   try { return JSON.parse((db.settings as Row)?.expected_hours || '{}') || {}; } catch { return {}; }
 }
 let HOURS: HourRules = {};
-/** Set from the store before any schedule is worked out, so every one skips the same days and uses the same hours. */
+/** Set from what is saved before any schedule is worked out (in the app by the store, on the server by each job), so every one skips the same days and uses the same hours. */
 export const setRules = (db: DB) => { OFF = offDaysOf(db); HOURS = hourRulesOf(db); };
 /** A training's expected hours before any change of the batch's own. */
 export const standardHours = (key: StageKey) => { const r = ROUTE.find((x) => x.key === key)!; return { from: HOURS[key]?.from || r.from, to: HOURS[key]?.to || r.to }; };
@@ -139,10 +139,9 @@ export function shiftOn(c: Row | undefined, date: string): { from: string; to: s
   const at = stageOn(c, date);
   return at ? { from: at.stage.from, to: at.stage.to, stage: at.stage.name } : null;
 }
-const mins = (hm: string) => { const m = /^(\d{1,2}):(\d{2})/.exec(hm || ''); return m ? Number(m[1]) * 60 + Number(m[2]) : NaN; };
 /** Minutes late against a shift start plus grace (0 when on time or no start). */
 export function minutesLate(timeIn: string, from: string, grace = 0): number {
-  const d = mins(timeIn) - mins(from) - grace;
+  const d = toMinutes(timeIn) - toMinutes(from) - grace;
   return Number.isNaN(d) || d <= 0 ? 0 : d;
 }
 
@@ -155,9 +154,12 @@ export const stageLabel = (c: Row | undefined, date = todayStr()) => {
 export const TRAINEE_STATUSES = ['In Training', 'Refresher', 'Endorsed to Client', 'Endorsed to VLF', TO_NEXT, 'EOP', 'RL', 'NCNS', 'No Response to Job Offer'] as const;
 export type TraineeStatus = (typeof TRAINEE_STATUSES)[number];
 
+/** The deployment status that goes with a kind of leaving. */
+export const leftAs = (kind?: string | null): string => (!kind ? '' : /^Endorsed/.test(kind) ? 'Deployed' : kind === TO_NEXT ? TRANSFERRED : 'Dropped/Attrited');
+
 export function traineeStatus(t: Row): string {
   if (t.deployment_status === 'In Training' || t.deployment_status === 'Refresher') return t.deployment_status;
-  if (t.exit_type) return t.exit_type;
+  if (leftAs(t.exit_type) === t.deployment_status) return t.exit_type; // one that is left from another status says nothing
   if (t.outcome === 'Endorsed to VLF') return 'Endorsed to VLF';
   if (t.deployment_status === 'Deployed') return 'Endorsed to Client';
   if (t.outcome === 'End of Project') return 'EOP';
