@@ -3,7 +3,7 @@ import { CalendarCog, ClipboardCheck } from 'lucide-react';
 import { useStore } from '../store';
 import { fmtClock } from '../lib/attendance';
 import { markOf } from '../lib/overtime';
-import { ROUTE } from '../lib/program';
+import { dayText, scheduleOf } from '../lib/program';
 import { batchTone, type TrainingDay } from '../lib/trainingDays';
 import { fmtDate, fmtFull, todayStr } from '../lib/util';
 import { ScheduleEditor } from '../pages/Attendance';
@@ -14,10 +14,12 @@ export const cameOf = (d: TrainingDay) => (d.date > todayStr() || !d.team.length
 
 /** What decided the day a training starts. */
 function why({ stage, c }: TrainingDay): string {
-  const before = ROUTE[ROUTE.findIndex((r) => r.key === stage.key) - 1];
+  const stages = scheduleOf(c).filter((x) => x.days.length), before = stages[stages.findIndex((x) => x.key === stage.key) - 1];
+  if (stage.key === 'orientation' && stage.by !== 'hand') return 'A new batch\'s first day is Orientation. Its first training counts from the next training day.';
   if (stage.key === 'litigation') return 'Litigation is taught from the deck and is not on the Portal yet, so it follows Foundational. A time stamp on these days means the trainee is in Litigation.';
   if (stage.by === 'hand') return 'This training\'s start date was set by hand in Training Days.';
   if (stage.by === 'portal') return `From the Portal: most of the batch started this course on ${fmtFull(stage.start)}.`;
+  if (before?.key === 'orientation') return 'It starts on the next training day after Orientation.';
   return before ? `Planned: it starts when ${before.name} ends. If most of the batch starts the course on the Portal on another day, it moves to that day by itself.` : `It starts on the batch's start date, ${fmtFull(c.start_date)}.`;
 }
 
@@ -36,7 +38,7 @@ export function TrainingDayModal({ d, onClose }: { d: TrainingDay; onClose: () =
     </>}>
       <div className="modal-body">
         <p className="day-head">
-          <span className={`dot of-batch ${batchTone(d.c)}`} /> <b>Day {d.day} of {d.stage.days.length}</b> · {fmtDate(d.date, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}<br />
+          <span className={`dot of-batch ${batchTone(s.db, d.c)}`} /> <b>{dayText(d.day, d.stage.days.length)}</b> · {fmtDate(d.date, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}<br />
           {fmtClock(d.stage.from)} – {fmtClock(d.stage.to)}{cameOf(d) && <> · <b>{cameOf(d)}</b></>}
         </p>
         {!d.team.length ? <p className="muted">No trainees in this batch yet.</p> : (

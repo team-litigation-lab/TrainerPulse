@@ -1,5 +1,5 @@
 import { Activity, AlertTriangle, CalendarClock, Check, ChevronRight, ClipboardCheck, ExternalLink, Megaphone, MessageSquarePlus, Pencil, Pin, Plus, Sparkles, Sunrise, Target, UserCheck, Users, Zap } from 'lucide-react';
-import { isWorkday, shiftOn, stageOn } from '../lib/program';
+import { dayText, isWorkday, shiftOn, stageOn } from '../lib/program';
 import { awayOn } from '../lib/moves';
 import { isRefresher } from '../lib/refreshers';
 import { useStore } from '../store';
@@ -144,7 +144,7 @@ export default function Home() {
                   <span className="hb-count"><Users size={14} /> {kids.length}</span>
                 </div>
                 <div className="hb-stage">{at ? at.stage.name : 'No training today'}</div>
-                <div className="small muted">{at ? `Day ${at.day} of ${at.stage.days.length}` : isWorkday(today) ? 'None in its Training Days' : 'Weekend, holiday or off day'}{sh?.from ? ` · ${fmt12(sh.from)}–${fmt12(sh.to)}` : ''}</div>
+                <div className="small muted">{at ? dayText(at.day, at.stage.days.length) : isWorkday(today) ? 'None in its Training Days' : 'Weekend, holiday or off day'}{sh?.from ? ` · ${fmt12(sh.from)}–${fmt12(sh.to)}` : ''}</div>
                 <div className="hb-meter"><i style={{ width: `${pct}%` }} /></div>
                 <div className="hb-pills">
                   <span className="hb-pill good">{inN} in</span>

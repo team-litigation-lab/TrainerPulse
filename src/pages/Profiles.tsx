@@ -52,7 +52,7 @@ export default function Profiles() {
       {!batches.length ? <Empty>No trainees in training.</Empty> : batches.map((c) => {
         const mine = people.filter((t) => t.cohort_id === c.id).sort((a, b) => a.full_name.localeCompare(b.full_name));
         return (
-          <section key={c.id} className={`pf-group ${batchTone(c)}`}>
+          <section key={c.id} className={`pf-group ${batchTone(db, c)}`}>
             <h2 className="pf-batch">
               <button aria-expanded={isOpen(`b${c.id}`)} title={isOpen(`b${c.id}`) ? 'Fold this batch' : 'Open this batch'} onClick={() => setFolds((f) => ({ ...f, [`b${c.id}`]: !isOpen(`b${c.id}`) }))}><ChevronRight size={24} className="fold-chev" />{c.name}</button>
               {stageLabel(c) && <small>{stageLabel(c)}</small>}
