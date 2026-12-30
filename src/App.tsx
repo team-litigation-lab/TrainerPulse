@@ -3,6 +3,7 @@ import {
   BarChart3, CalendarCheck, CalendarRange, CalendarDays, CheckCircle2, ChevronDown, ClipboardCheck, ClipboardList, Home as HomeIcon, Link2, Menu, Moon, Plus, RefreshCw, Search, Settings2, Sun, TriangleAlert, UserPlus, Users, FileText, Lock } from 'lucide-react';
 import { StoreProvider, useStore, type Toast } from './store';
 import { FormHost } from './components/forms';
+import { Brand } from './components/ui';
 import { isLead, OvertimePrompt } from './components/Overtime';
 import { pendingOvertime } from './lib/overtime';
 import { SignOutButton, signOut } from './pages/Auth';
@@ -80,10 +81,7 @@ function Shell() {
   return (
     <div className="app">
       <aside className={`sidebar ${menu ? 'open' : ''}`}>
-        <div className="brand">
-          <span className="brand-plate"><img src="/lsh-mark.png" alt="LSH" /></span>
-          <span className="brand-title"><span className="bt-top">Legal Support Help</span><span className="bt-main">TrainerPulse</span></span>
-        </div>
+        <Brand />
         {/* on a phone, whatever is chosen closes the menu: also the page that is open already */}
         <nav className="nav" onClick={(e) => { const b = (e.target as Element).closest('button'); if (b && !b.hasAttribute('aria-expanded')) setMenu(false); }}>
           {NAV.map((n) => item(n, n[0] === '/trainees' ? openFlags : n[0] === '/attendance' ? missing + overtime : 0))}

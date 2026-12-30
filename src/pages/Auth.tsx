@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { KeyRound, LogOut, MonitorSmartphone, Pencil } from 'lucide-react';
 import { http, useStore } from '../store';
-import { Badge, Modal } from '../components/ui';
+import { Badge, Brand, Modal } from '../components/ui';
 import { relTime } from '../lib/util';
 import type { Row } from '../lib/metrics';
 
@@ -61,11 +61,8 @@ export function TeamPassword({ onDone }: { onDone: () => void }) {
   );
   return (
     <div className="gate-page">
+      <Brand />
       <form className="card gate-card" onSubmit={submit}>
-        <div className="row" style={{ gap: 14, marginBottom: 20 }}>
-          <span className="brand-plate gate"><img src="/lsh-mark.png" alt="LSH" /></span>
-          <span className="brand-title dark"><span className="bt-top">Legal Support Help</span><span className="bt-main">TrainerPulse</span></span>
-        </div>
         {mode === 'signin' && <>{nameField}{pw('Your Password', password, setPassword, 'current-password')}</>}
         {mode === 'register' && <>
           <div className="muted" style={{ marginBottom: 12 }}>First time? Set your own password. You only do this once.</div>
