@@ -1,8 +1,13 @@
-import { defineConfig } from 'vite';
+import { readFileSync } from 'node:fs';
+import { defineConfig, transformWithEsbuild } from 'vite';
 import react from '@vitejs/plugin-react';
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [
+    react(),
+    // What a start page does when its script or style file is not there yet, right after an update.
+    { name: 'again', transformIndexHtml: async () => [{ tag: 'script', children: (await transformWithEsbuild(readFileSync('src/again.js', 'utf8'), 'again.js', { minify: true })).code.trim(), injectTo: 'head' }] },
+  ],
   server: { port: 5173, proxy: { '/api': 'http://localhost:8787' } },
   build: {
     outDir: 'dist', chunkSizeWarningLimit: 1200,
