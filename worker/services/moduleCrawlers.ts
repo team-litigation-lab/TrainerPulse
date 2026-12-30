@@ -3,7 +3,7 @@
  * show, with the pages' own rules. A page says so only when something it is about is broken; Portal Sync & Settings lists
  * all of it.
  *  1. Tasks Crawler — Home, Dept. Tasks and Personal Workspaces: every open task and coming block on the calendar is
- *     somebody's who works here, and a connected Google Calendar is still read.
+ *     somebody's who works here, a connected Google Calendar is still read, and every trainer has their photo.
  *  2. Coaching Crawler — Coaching Logs, action plans and Red Flags: what is still open has a trainer who follows it up,
  *     and is about someone who has not left. A plan from the builder opens with all its days, and they get their results.
  *  3. Survey Crawler — the trainees' survey opens and offers every batch in training; every survey that came in counts in
@@ -24,6 +24,7 @@ import { ytdOf } from '../../src/lib/ytd.ts';
 import { TABLES, todayIn, trainingZone, type Env, type Row, type Store } from '../db.ts';
 import { run, turn, type CrawlResult } from './profileCrawlers.ts';
 import { DAY_LIMIT, surveyForm, surveyResults } from './survey.ts';
+import { cardOf, teamPhotos } from './trainerPhoto.ts';
 import { say } from './trainingCrawlers.ts';
 
 /** What a trainer keeps to themselves, and what has crawlers of its own. */
@@ -68,6 +69,9 @@ export const tasksCrawler = (data: Promise<Data>) => run('Tasks Crawler', async 
   tick(); spotlight(db, 'all');
   tick(); missingStamps(db);
   for (const id of here) { tick(); eventsOn(db, today, id); currentStatus(db, id); }
+  // The photos in the workspaces. A start page that does not open at all is the Links Crawler's to say.
+  tick(); const team = await teamPhotos().catch(() => null);
+  if (team) say(f, 'warn', 'No photo in "Meet the training team" on LSH Nexus, so their workspace shows initials', activeTrainers(db).filter((t) => { tick(); return !cardOf(team, t.name); }).map((t) => t.name));
   say(f, 'fail', 'A task whose status or due date cannot be right (edit it and choose one)', lost);
   say(f, 'warn', 'An open task of nobody who works here (give it to someone)', nobody);
   say(f, 'warn', 'Coming up, but on nobody\'s calendar: its trainer no longer works here, or it ends before it starts', unseen);

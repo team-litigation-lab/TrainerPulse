@@ -76,5 +76,7 @@ export const popTop = (at: { top: number; bottom: number }, h: number): number =
 /** "08:30" or "08:30:00" → 510 minutes; NaN when there is no time. */
 export const toMinutes = (t?: string | null) => { const m = /^(\d{1,2}):(\d{2})/.exec(String(t || '')); return m ? Number(m[1]) * 60 + Number(m[2]) : NaN; };
 
-/** Trainee Monitoring on LSH Nexus: every trainee's progress and feedback, by batch. No trainee has an address of their own there. */
-export const MONITORING = 'https://cm-training-activity.pages.dev/progress.html';
+/** LSH Nexus, the main portal. */
+export const NEXUS = 'https://cm-training-activity.pages.dev';
+/** Trainee Monitoring there: every trainee's progress and feedback, by batch. No trainee has an address of their own on it. */
+export const MONITORING = `${NEXUS}/progress.html`;

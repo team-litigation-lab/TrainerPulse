@@ -23,6 +23,7 @@ import { withHistory } from './services/moves.ts';
 import { followRefreshers, readBack, setTrainings } from './services/refreshers.ts';
 import { assignPlan, planDocument, setDay } from './services/plans.ts';
 import { bringBack, markResolved } from './services/attention.ts';
+import { trainerPhoto } from './services/trainerPhoto.ts';
 import { calendarStatus, checkIcsUrl, dropFrom, syncAllCalendars, syncCalendar } from './services/calendar.ts';
 import { countNew, deleteSurvey, keepFormAnswers, saveSurvey, saw, surveyAnswers, surveyForm, surveyResults } from './services/survey.ts';
 import { changeLeadPin, changeTeamPassword, cookieOf, enter, listDevices, revoke, sessionOf, setCookie, signInTrainers, trainerRegister, trainerSignIn, resetTrainerPassword, changeMyPassword, sessionTrainer, setTrainingRate, verifyLeadPin } from './auth.ts';
@@ -269,6 +270,8 @@ async function api(req: Request, env: Env, store: Store, path: string, ctx: Exec
     } }
   { const pm = /^\/api\/profiles\/(\d+)$/.exec(path);
     if (pm && m === 'GET') { try { const [p] = await Promise.all([traineeProfile(store, Number(pm[1])), syncScreenshots(store)]); return json(p); } catch (e: any) { throw new HttpError(400, e.message); } } }
+  { const tp = /^\/api\/trainers\/(\d+)\/photo$/.exec(path);
+    if (tp && m === 'GET') return await trainerPhoto(store, Number(tp[1])); }
   if (path === '/api/discord/lookup' && m === 'POST') {
     const b = await body(req);
     try { return json(await lookupSheet(store, String(b.name || ''), String(b.date || ''), b.all === true)); } catch (e: any) { throw new HttpError(400, e.message); }

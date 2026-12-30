@@ -46,6 +46,17 @@ const Agenda = ({ items, className = '' }: { items: AgendaItem[]; className?: st
   </ol>
 );
 
+/** The trainer's photo from LSH Nexus over their initials, which show while it loads and when there is none. */
+function Face({ t }: { t: Row }) {
+  const [photo, setPhoto] = useState(true);
+  return (
+    <span className="ws-avatar ws-face" title={photo ? 'The photo from "Meet the training team" on LSH Nexus. A new one there shows here within a day.' : undefined}>
+      {initials(t.name)}
+      {photo && <img src={`/api/trainers/${t.id}/photo?${encodeURIComponent(t.name)}`} alt="" onError={() => setPhoto(false)} />}
+    </span>
+  );
+}
+
 function WorkspaceLocked() {
   const s = useStore();
   const own = workspaceAccess(s.db) === 'own';
@@ -128,9 +139,9 @@ export default function Workspace({ trainerId }: { trainerId: number }) {
 
   return (
     <>
-      <div className="ws-hero" style={{ ['--me' as any]: t.color_code || '#e8b54a' }}>
+      <div className="ws-hero ws-own" style={{ ['--me' as any]: t.color_code || '#e8b54a' }}>
         <div className="ws-hero-top">
-          <span className="ws-avatar">{initials(t.name)}</span>
+          <Face key={`${t.id} ${t.name}`} t={t} />
           <div className="grow">
             <div className="ws-eyebrow">Personal Workspace · {fmtDate(today, { weekday: 'long', month: 'long', day: 'numeric' })}</div>
             <h1>{greeting()}, {t.name}</h1>
