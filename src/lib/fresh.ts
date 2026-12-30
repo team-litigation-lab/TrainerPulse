@@ -53,11 +53,15 @@ export function keepSame(old: DB | null, next: DB): DB {
 // ---- Moving on to a new version -------------------------------------------------------------------
 type Place = { filters?: Filters; y?: number };
 const runningApp = () => document.querySelector('script[src*="/assets/index-"]')?.getAttribute('src') || ''; // none in local development
-/** Loads the new version, at most once each; the filters and the scroll position are kept for it. False when it stays. */
+/**
+ * Loads the new version; the filters and the scroll position are kept for it. At most three times each: right after an
+ * update it can get the older one once more, from a server that does not have the new one yet. False when it stays.
+ */
 function moveOn(app: string, filters: Filters): boolean {
   try {
-    if (sessionStorage.getItem('tp_moved') === app) return false;
-    sessionStorage.setItem('tp_moved', app);
+    const [to, n] = (sessionStorage.getItem('tp_moved') || '').split(' '), times = to === app ? Number(n) || 1 : 0;
+    if (times > 2) return false;
+    sessionStorage.setItem('tp_moved', `${app} ${times + 1}`);
     sessionStorage.setItem('tp_place', JSON.stringify({ filters, y: document.querySelector('.content')?.scrollTop } satisfies Place));
   } catch { return false; } // storage is blocked: without a note of it, it could reload again and again
   window.location.reload();
