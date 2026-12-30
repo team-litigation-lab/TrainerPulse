@@ -113,6 +113,8 @@ export function batchCode(typed: string): string {
 }
 /** What tells batches apart: the number TrainerPulse has for one, or its code when it is from before TrainerPulse. */
 export const batchOf = (b: { cohort_id: number | null; batch: string }) => (b.cohort_id ? String(b.cohort_id) : batchCode(b.batch));
+/** The surveys a trainer has not seen yet: the last one, when it came in, and how many there are of each batch (no name: a batch that is not known). */
+export type SurveyNews = { last: number; at: string; batches: { id: number | null; name: string; n: number }[] };
 /** Several of them counted as one. */
 export function together(batches: BatchCounts[]): { answers: number; counts: Counts } {
   const counts: Counts = {};

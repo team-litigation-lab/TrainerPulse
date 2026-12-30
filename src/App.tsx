@@ -5,6 +5,7 @@ import { StoreProvider, useStore, type Toast } from './store';
 import { FormHost } from './components/forms';
 import { Brand } from './components/ui';
 import { isLead, OvertimePrompt } from './components/Overtime';
+import { SurveyNotice } from './components/SurveyNotice';
 import { pendingOvertime } from './lib/overtime';
 import { SignOutButton, signOut } from './pages/Auth';
 import { activeTrainers, canOpenWorkspace, missingStamps, workspaceAccess, traineeName, type Row } from './lib/metrics';
@@ -45,12 +46,15 @@ export default function App() {
   return (
     <StoreProvider
       toasts={(list: Toast[]) => (
-        <div className="toasts" role="status" aria-live="polite">
-          {list.map((t) => (
-            <div key={t.id} className={`toast ${t.kind === 'error' ? 'error' : ''}`}>
-              {t.kind === 'error' ? <TriangleAlert size={15} /> : <CheckCircle2 size={15} />} {t.msg}
-            </div>
-          ))}
+        <div className="corner">
+          <div className="toasts" role="status" aria-live="polite">
+            {list.map((t) => (
+              <div key={t.id} className={`toast ${t.kind === 'error' ? 'error' : ''}`}>
+                {t.kind === 'error' ? <TriangleAlert size={15} /> : <CheckCircle2 size={15} />} {t.msg}
+              </div>
+            ))}
+          </div>
+          <SurveyNotice />
         </div>
       )}
     >

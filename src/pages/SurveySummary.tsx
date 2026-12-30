@@ -3,9 +3,10 @@ import { BookOpen, CalendarDays, ChevronRight, Copy, Download, Lock, MonitorChec
 import { http, useStore } from '../store';
 import { Card, Empty, Kpi, Modal } from '../components/ui';
 import { CheckBar } from '../components/ModuleHealth';
+import { fromBatches } from '../components/SurveyNotice';
 import { leftAt } from '../lib/program';
 import type { DB, Row } from '../lib/metrics';
-import { averageOf, batchOf, FEEDBACK, keyOf, MATERIALS, NEXUS, partsIn, saysNothing, SCALE, together, TRAINER, WHOLE_TEAM, type Answers, type BatchCounts, type Choice, type Counts, type Part } from '../lib/survey';
+import { averageOf, batchOf, FEEDBACK, keyOf, MATERIALS, NEXUS, partsIn, saysNothing, SCALE, together, TRAINER, WHOLE_TEAM, type Answers, type BatchCounts, type Choice, type Counts, type Part, type SurveyNews } from '../lib/survey';
 import { downloadCsv, fmtDate, fmtFull } from '../lib/util';
 
 const LINK = `${location.origin}/survey`;
@@ -57,7 +58,12 @@ export default function SurveySummary() {
   useEffect(() => {
     let here = true;
     http<{ batches: BatchCounts[]; last: number; fresh: number }>('GET', '/api/survey/results').then(
-      (r) => { if (here) { setBatches(r.batches); setFailed(''); s.sawSurveys(r.last, r.fresh); } },
+      (r) => {
+        if (!here) return;
+        const news = (db as any).survey_news as SurveyNews | undefined;
+        if (batches && r.fresh && news?.batches.length) s.toast(`${r.fresh === 1 ? 'New survey' : `${r.fresh} new surveys`}: ${fromBatches(news)}`); // it came in while the page was open
+        setBatches(r.batches); setFailed(''); s.sawSurveys(r.last, r.fresh);
+      },
       (e) => { if (here) setFailed(e.message); });
     return () => { here = false; };
   }, [db]);

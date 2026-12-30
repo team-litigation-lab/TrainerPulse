@@ -25,7 +25,7 @@ import { assignPlan, planDocument, setDay } from './services/plans.ts';
 import { bringBack, markResolved } from './services/attention.ts';
 import { trainerPhoto } from './services/trainerPhoto.ts';
 import { calendarStatus, checkIcsUrl, dropFrom, syncAllCalendars, syncCalendar } from './services/calendar.ts';
-import { countNew, deleteSurvey, keepFormAnswers, saveSurvey, saw, surveyAnswers, surveyForm, surveyResults } from './services/survey.ts';
+import { deleteSurvey, keepFormAnswers, newOnes, newsOf, saveSurvey, saw, surveyAnswers, surveyForm, surveyResults } from './services/survey.ts';
 import { changeLeadPin, changeTeamPassword, cookieOf, enter, listDevices, revoke, sessionOf, setCookie, signInTrainers, trainerRegister, trainerSignIn, resetTrainerPassword, changeMyPassword, sessionTrainer, setTrainingRate, verifyLeadPin } from './auth.ts';
 
 const json = (data: unknown, status = 200, headers: Record<string, string> = {}) =>
@@ -47,11 +47,13 @@ const EDITABLE = new Set(['attendance_tz', 'currency_symbol', 'discord_sheet_id'
 async function bootstrap(store: Store, trainer: number | null) {
   // The sync log gains a few hundred lines a day: the page needs only the newest ones.
   const rows = (t: string) => (t === 'portal_sync_logs' ? 'SELECT * FROM (SELECT * FROM portal_sync_logs ORDER BY id DESC LIMIT 500) ORDER BY id' : `SELECT * FROM ${t} ORDER BY id`);
-  const res = await store.db.batch([...TABLES.map((t) => store.db.prepare(rows(t))), store.db.prepare('SELECT key, value FROM system_settings'), countNew(store, trainer)]);
+  const res = await store.db.batch([...TABLES.map((t) => store.db.prepare(rows(t))), store.db.prepare('SELECT key, value FROM system_settings'), newOnes(store, trainer)]);
   const data: Row = {};
   TABLES.forEach((t, i) => (data[t] = res[i].results));
   data.settings = publicSettings(Object.fromEntries((res[TABLES.length].results as Row[]).map((r) => [r.key, r.value ?? ''])));
-  data.new_surveys = (res[TABLES.length + 1].results as Row[])[0].n;
+  const { n, news } = newsOf(res[TABLES.length + 1].results as Row[]);
+  data.new_surveys = n;
+  data.survey_news = news;
   return data;
 }
 const body = async (req: Request): Promise<Row> => {
