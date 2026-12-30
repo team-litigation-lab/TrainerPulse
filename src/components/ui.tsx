@@ -11,6 +11,14 @@ const TONES: Record<string, string> = {
 };
 export const tone = (v: any) => TONES[String(v)] || '';
 
+/** The standard Legal Support Help logo over this tool's name on a gold-lettered plate, as on LSH CaseWorX. Drawn for a navy background. */
+export const Brand = () => (
+  <div className="brand">
+    <img src="/lsh-logo-dark.png" width={646} height={397} alt="Legal Support Help" />
+    <span className="brand-name"><b>LSH TrainerPulse</b><sup aria-hidden="true">™</sup></span>
+  </div>
+);
+
 export function Badge({ children, t, outline, title }: { children: ReactNode; t?: string; outline?: boolean; title?: string }) {
   return <span title={title} className={`badge ${outline ? 'outline' : (t ?? tone(children))}`}>{children}</span>;
 }

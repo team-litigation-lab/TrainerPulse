@@ -18,7 +18,6 @@ button { font: inherit; color: inherit; cursor: pointer; }
 /* ---------- layout ---------- */
 .app { display: grid; grid-template-columns: 280px 1fr; height: 100%; }
 .sidebar { background: var(--surface); border-right: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; }
-.brand { display: flex; align-items: center; gap: 10px; padding: 16px 16px 14px; font-weight: 700; font-size: 20.5px; letter-spacing: -0.02em; }
 .nav { flex: 1; overflow-y: auto; padding: 4px 8px 12px; }
 .nav-item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 10px; border: 0; background: none; border-radius: 7px; color: var(--text-2); text-align: left; font-weight: 600; }
 .nav-item:hover { background: var(--surface-2); color: var(--text); }
@@ -259,18 +258,16 @@ table.table { width: 100%; border-collapse: collapse; font-size: 16.5px; }
 }
 body { font-family: 'IBM Plex Sans', Arial, Helvetica, sans-serif; }
 
-/* sidebar: the navy ramp with the logo on a white plate */
+/* sidebar: the navy ramp */
 .sidebar { background: linear-gradient(180deg, #081226 0%, #0f2148 45%, #132a5c 100%); border-right: 0; color: #e6ebf5; }
-.brand { padding: 16px 14px; gap: 12px; border-bottom: 1px solid rgba(255,255,255,.08); position: relative; }
-.brand::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: linear-gradient(90deg, transparent 0%, #f97316 22%, #38bdf8 62%, transparent 100%); }
-.brand-plate { background: #fff; border-radius: 9px; padding: 3px; display: grid; place-items: center; flex: none; box-shadow: 0 6px 18px -10px rgba(0,0,0,.6); }
-.brand-plate img { height: 44px; width: 44px; display: block; border-radius: 6px; }
-.brand-plate.gate img { height: 52px; width: 52px; }
-.brand-title { display: flex; flex-direction: column; line-height: 1.1; min-width: 0; }
-.brand-title .bt-top { font-size: 12.5px; letter-spacing: .06em; white-space: nowrap; text-transform: uppercase; color: #c9d3e8; font-weight: 600; }
-.brand-title .bt-main { font-size: 22px; font-weight: 800; letter-spacing: .02em; background: var(--gold); -webkit-background-clip: text; background-clip: text; color: transparent; }
-.brand-title.dark .bt-top { color: var(--text-3); }
-.brand-title.dark .bt-main { background: none; color: var(--brand-strong); }
+/* Head of the menu and of the sign-in page: the standard LSH logo over the tool's name, lettered in white to gold on a
+   navy plate with a thin gold edge. The same on LSH CaseWorX and on the tool banners of LSH Nexus. */
+.brand { display: flex; flex-direction: column; align-items: center; gap: 13px; padding: 20px 14px; position: relative; }
+.brand img { display: block; width: 176px; height: auto; }
+.brand-name { display: inline-flex; align-items: flex-start; padding: 9px 15px 8px; border: 1px solid rgba(253, 186, 116, .35); border-radius: 12px; background: linear-gradient(135deg, #081226 0%, #13285a 60%, #1d3f86 100%); box-shadow: 0 8px 18px -10px rgba(0, 0, 0, .8), inset 0 1px 0 rgba(255, 255, 255, .08); line-height: 1.15; white-space: nowrap; }
+.brand-name b { font-size: 16px; font-weight: 800; letter-spacing: .09em; text-transform: uppercase; color: transparent; background: linear-gradient(180deg, #fff 0%, #fde7b0 45%, #f5c451 75%, #e0a43a 100%); -webkit-background-clip: text; background-clip: text; filter: drop-shadow(0 0 8px rgba(245, 196, 81, .3)) drop-shadow(0 2px 2px rgba(0, 0, 0, .45)); }
+.brand-name sup { margin-left: 2px; font-size: 11px; font-weight: 800; line-height: 1; color: #f5c451; }
+.sidebar .brand::after { content: ''; position: absolute; left: 18px; right: 18px; bottom: 0; height: 1px; background: linear-gradient(90deg, rgba(255, 255, 255, 0), rgba(249, 115, 22, .7) 50%, rgba(255, 255, 255, 0)); }
 .sidebar .nav-item { color: #d5ddee; }
 .sidebar .nav-item:hover { background: rgba(255,255,255,.08); color: #fff; }
 .sidebar .nav-item.active { background: var(--gold); color: #0f2148; font-weight: 700; box-shadow: 0 6px 18px -10px rgba(245,196,81,.8); }
@@ -297,7 +294,7 @@ body { font-family: 'IBM Plex Sans', Arial, Helvetica, sans-serif; }
 .card-head h2 { color: var(--ink); }
 
 /* team password screen: navy page, white card (like the LSH admin login) */
-.gate-page { min-height: 100%; display: grid; place-items: center; padding: 24px; background: radial-gradient(circle at 70% 30%, #1d3f86 0%, #0f2148 40%, #081226 100%); }
+.gate-page { min-height: 100%; display: grid; place-items: center; align-content: center; padding: 24px; background: radial-gradient(circle at 70% 30%, #1d3f86 0%, #0f2148 40%, #081226 100%); }
 .gate-card { width: 100%; max-width: 420px; padding: 30px; border-radius: 18px; border: 0; box-shadow: 0 30px 60px -20px rgba(0,0,0,.6); position: relative; overflow: hidden; }
 .gate-card::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 4px; background: linear-gradient(90deg, #0f2148, #1d3f86, #f97316); }
 
@@ -311,7 +308,7 @@ body { font-family: 'IBM Plex Sans', Arial, Helvetica, sans-serif; }
    (IBM Plex Sans) with tabular figures; 8-pt spacing; hairlines over heavy borders.
    ===================================================================================== */
 :root {
-  --navy-900: #0a1530; --navy-800: #0f2148;
+  --navy-900: #0a1530;
   --gold-500: #e8b54a;
   --r-md: 12px; --r-lg: 16px;
   --e-1: 0 1px 2px rgba(11, 23, 51, .05);
@@ -325,14 +322,8 @@ h2 { color: var(--ink); }
 .app { grid-template-columns: 284px 1fr; background: var(--canvas); }
 .sidebar {
   margin: 12px 0 12px 12px; height: calc(100vh - 24px); position: sticky; top: 12px; border-radius: 20px; overflow: hidden;
-  background: radial-gradient(120% 60% at 0% 0%, #1b3a7a 0%, transparent 60%), linear-gradient(180deg, var(--navy-900), var(--navy-800));
   box-shadow: 0 24px 48px -28px rgba(10, 21, 48, .65);
 }
-.brand { padding: 20px 18px 18px; }
-.brand::after { left: 18px; right: 18px; height: 1px; background: linear-gradient(90deg, rgba(255,255,255,.18), rgba(249,115,22,.7) 50%, rgba(255,255,255,0)); }
-.brand-plate { border-radius: 12px; padding: 3px; box-shadow: 0 0 0 1px rgba(255,255,255,.25); }
-.brand-plate img { width: 40px; height: 40px; }
-.brand-title .bt-main { font-size: 21px; letter-spacing: -0.01em; }
 .nav { padding: 12px 12px; gap: 2px; }
 .sidebar .nav-item { position: relative; padding: 9px 12px; border-radius: 10px; color: #c3cde3; font-weight: 600; }
 .sidebar .nav-item svg { opacity: .8; }
@@ -541,6 +532,11 @@ table.table { font-size: 17.5px; }
 .input, select.input, textarea.input { font-weight: 600; }
 .sidebar .nav-item { font-size: 17px; font-weight: 700; }
 .sidebar .nav-item.active { font-weight: 800; }
+@media (max-height: 880px) { /* a laptop: a smaller logo and closer rows, so that the whole menu stays in sight */
+  .brand { gap: 9px; padding: 14px 14px 13px; }
+  .brand img { width: 124px; }
+  .sidebar .nav-item { padding-block: 6px; }
+}
 .kpi .label { font-size: 16.5px; font-weight: 700; }
 .kpi .value { font-size: 34px; font-weight: 800; }
 .kpi .hint { font-size: 16px; font-weight: 600; }
