@@ -33,13 +33,16 @@ const ddlStatements = () => DDL.split(';').map((x) => x.trim()).filter(Boolean);
 
 /** Older databases: add any column the DDL now has but the table lacks (new tables are created above). */
 async function addMissingColumns(store: Store): Promise<void> {
-  for (const m of DDL.matchAll(/CREATE TABLE IF NOT EXISTS (\w+) \(([\s\S]*?)\n\);/g)) {
-    const have = new Set(((await store.db.prepare(`PRAGMA table_info(${m[1]})`).all()).results as Row[]).map((c) => c.name));
-    for (const line of m[2].split('\n').map((l) => l.trim())) {
-      const col = /^([a-z_]+) (INTEGER|TEXT|REAL)/.exec(line);
-      if (col && !have.has(col[1])) await store.db.prepare(`ALTER TABLE ${m[1]} ADD COLUMN ${col[1]} ${col[2]}`).run();
-    }
+  const tables = [...DDL.matchAll(/CREATE TABLE IF NOT EXISTS (\w+) \(([\s\S]*?)\n\);/g)], add: D1PreparedStatement[] = [];
+  // One question for all of them: the free plan allows 50 in one run. Only these: D1 refuses to say anything about its own tables.
+  const found = await store.db.prepare(`SELECT m.name AS t, p.name AS c FROM sqlite_master m JOIN pragma_table_info(m.name) p WHERE m.type = 'table' AND m.name IN (${tables.map((m) => lit(m[1])).join(',')})`).all<Row>();
+  const have = new Set(found.results.map((x) => `${x.t}.${x.c}`));
+  for (const m of tables) for (const line of m[2].split('\n')) {
+    const col = /^\s*([a-z_0-9]+) (INTEGER|TEXT|REAL)/.exec(line);
+    if (col && !have.has(`${m[1]}.${col[1]}`)) add.push(store.db.prepare(`ALTER TABLE ${m[1]} ADD COLUMN ${col[1]} ${col[2]}`));
   }
+  // Two visitors may arrive in the same moment: the second one finds the columns already there, all of them.
+  await store.batch(add).catch((e) => { if (!/duplicate column/i.test(String(e?.message || e))) throw e; });
 }
 
 /** Creates the schema if needed and loads the sample data when the database is empty. */
@@ -85,7 +88,7 @@ export async function seed(store: Store, tz?: string, sample = false): Promise<v
 
 /** Wipes every table and loads fresh sample data (local development only). */
 export async function resetAll(store: Store, tz?: string): Promise<void> {
-  await store.db.batch([...TABLES, 'survey_responses', 'system_settings', 'team_sessions', 'login_attempts'].reverse().map((t) => store.db.prepare(`DELETE FROM ${t}`)));
+  await store.db.batch([...TABLES, 'action_plan_documents', 'survey_responses', 'system_settings', 'team_sessions', 'login_attempts'].reverse().map((t) => store.db.prepare(`DELETE FROM ${t}`)));
   await store.db.prepare('DELETE FROM sqlite_sequence').run().catch(() => {});
   await seed(store, tz, true);
   await store.setSetting('schema_version', SCHEMA_VERSION);

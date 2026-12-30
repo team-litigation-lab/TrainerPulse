@@ -5,13 +5,14 @@
  *  1. Tasks Crawler — Home, Dept. Tasks and Personal Workspaces: every open task and coming block on the calendar is
  *     somebody's who works here, and a connected Google Calendar is still read.
  *  2. Coaching Crawler — Coaching Logs, action plans and Red Flags: what is still open has a trainer who follows it up,
- *     and is about someone who has not left.
+ *     and is about someone who has not left. A plan from the builder opens with all its days, and they get their results.
  *  3. Survey Crawler — the trainees' survey opens and offers every batch in training; every survey that came in counts in
  *     the summary, and today's limit is far.
  *  4. Reports Crawler — every report and the yearly figures can be worked out, add up, and have what they need.
  *  5. Links Crawler — LSH Nexus and the links in Common Links open.
  */
 import { activeTrainers, byId, currentStatus, eventsOn, LOG_STATUSES, missingStamps, PLAN_STATUSES, spotlight, TASK_STATUSES, traineeName, trainerName, type DB } from '../../src/lib/metrics.ts';
+import { drillDays, openDays } from '../../src/lib/planShape.ts';
 import { batchPeople, isRefresher, teamOf } from '../../src/lib/refreshers.ts';
 import { REPORTS, type Section } from '../../src/lib/reports.ts';
 import { payDays, rateOf } from '../../src/lib/salary.ts';
@@ -26,7 +27,7 @@ import { say } from './trainingCrawlers.ts';
 
 /** What a trainer keeps to themselves, and what has crawlers of its own. */
 const NOT_READ = ['personal_goals', 'personal_reminders', 'trainer_coaching', 'portal_sync_logs', 'trainee_profiles', 'trainee_screenshots'];
-type Data = { db: DB; calendars: Row[]; surveys: Row; today: string };
+type Data = { db: DB; calendars: Row[]; surveys: Row; documents: Row[]; today: string };
 
 /** Everything they need, in one question to the database. */
 async function read(store: Store): Promise<Data> {
@@ -35,9 +36,10 @@ async function read(store: Store): Promise<Data> {
     ...names.map((t) => store.db.prepare(`SELECT * FROM ${t} ORDER BY id`)),
     store.db.prepare('SELECT trainer_id, last_sync, last_error FROM trainer_calendars'),
     store.db.prepare('SELECT COUNT(*) AS n, COUNT(*) FILTER (WHERE id > 0 AND submitted_at > ?) AS today FROM survey_responses').bind(new Date(Date.now() - 24 * 3600_000).toISOString()),
+    store.db.prepare("SELECT plan_id, json_array_length(content, '$.days') AS days FROM action_plan_documents"),
   ]);
   const db = { ...Object.fromEntries(names.map((t, i) => [t, res[i].results])), settings } as DB;
-  return { db, calendars: res[names.length].results, surveys: res[names.length + 1].results[0], today: todayIn(trainingZone(settings)) };
+  return { db, calendars: res[names.length].results, surveys: res[names.length + 1].results[0], documents: res[names.length + 2].results, today: todayIn(trainingZone(settings)) };
 }
 const isDay = (x: unknown) => !Number.isNaN(Date.parse(String(x).slice(0, 10)));
 
@@ -72,8 +74,8 @@ export const tasksCrawler = (data: Promise<Data>) => run('Tasks Crawler', async 
 });
 
 export const coachingCrawler = (data: Promise<Data>) => run('Coaching Crawler', async (f, tick) => {
-  const { db } = await data, here = new Set(activeTrainers(db).map((t) => t.id));
-  const lost: string[] = [], nobody: string[] = [], left: string[] = [];
+  const { db, documents, today } = await data, here = new Set(activeTrainers(db).map((t) => t.id));
+  const lost: string[] = [], nobody: string[] = [], left: string[] = [], torn: string[] = [], waiting: string[] = [];
   const look = (rows: Row[], statuses: string[], open: (status: string) => boolean, trainer: string, what: (r: Row) => string) => {
     for (const r of rows) {
       const it = `${what(r)}, ${traineeName(db, r.trainee_id)}`;
@@ -91,7 +93,17 @@ export const coachingCrawler = (data: Promise<Data>) => run('Coaching Crawler', 
     if (m.is_completed || !['Active', 'Escalated'].includes(plan?.status)) continue;
     tick(); if (m.assigned_to !== 'trainee' && !here.has(Number(m.assigned_to))) nobody.push(`a step of the action plan "${plan!.title}", ${traineeName(db, plan!.trainee_id)}`);
   }
+  for (const p of db.trainee_action_plans) {
+    const days = drillDays(p), it = `${traineeName(db, p.trainee_id)}'s "${p.title}"`;
+    if (!days.length) continue;
+    tick(); if (documents.find((d) => d.plan_id === p.id)?.days !== days.length) torn.push(it);
+    if (!['Active', 'Escalated'].includes(p.status)) continue;
+    const open = openDays(p, addDays(today, -4)).length; // a weekend in between, and two training days to look at it
+    tick(); if (open) waiting.push(`${it} (${open} day${open === 1 ? '' : 's'})`);
+  }
   say(f, 'fail', 'With a status that none of the lists has (open it and choose one)', lost);
+  say(f, 'fail', 'An action plan that does not open with all its days (build it again)', torn);
+  say(f, 'warn', 'An action plan with days that have no result yet (open it and mark them)', waiting);
   say(f, 'warn', 'Still open, but its trainer no longer works here (choose another one)', nobody);
   say(f, 'warn', 'Still open for someone who has left (resolve or complete it)', left);
 });

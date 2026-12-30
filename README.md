@@ -32,7 +32,7 @@ Open http://localhost:5173 (the Worker runs on 8787 with a local D1 database in 
 | **Trainee Tracker** | Master table by cohort, each batch a dropdown (closed at first; a device remembers what was opened): Learning Curve, a score out of 5 for every training and their average, action plan and status. Scores come from the courses on the Portal; Litigation, which is not on the Portal yet, and any other training without a Portal score are entered here (4.2, or points such as 186/224). Without a score, a time stamp on a training's days shows the trainee is in it (*Day 1 of 8*). VAs on a refresher are in a group of their own below the batches. Also the attendance matrix, Portal ID links and the slide-over profile drawer (trends, action plans, coaching & feedback, flags) |
 | **Trainee Profiles** | One section per batch, newest first, with the training it is on today; the *Batch* dropdown shows one batch alone (it is the same choice as in the top bar). Each batch has a pale heading with an edge in its color, the same color as on the Tracker and the Trainer Calendar. In it, one card per trainee in training; click a batch or a name to fold or open it (*Expand All* / *Collapse All* at the top; each device remembers). Filled from the linked profile sheet (DOPE bird type, VARK style, experience, red flags) with coaching tips, plus the pictures in the trainee's Drive *Requirements* folder (DOPE, VARK, PC Specs, HS Running, MS License). Share both as a **Viewer** with the robot account; they are read every 15 minutes. Link one batch folder; the folders of other batches, and trainee folders kept elsewhere, only need to be shared with the robot and to have the batch ID in their name. IDs and other papers in the folder are never listed or shown |
 | **Attendance** | Attendance sheet by cohort (two weeks or a month): exact Time In / Out from the Discord sheet, a mark for every kind of day (Late with or without Notice, Early Out, NCNS, Sick Leave, OOO, outages, …; see *What a day can be*), a list of the days with no Discord time stamp, a **Refreshers** section for VAs who are back for a training, *Import Check-ins* (reads the Discord sheet at once), export to a spreadsheet |
-| **Coaching Logs** | Filterable check-in logs with *Convert to Action Plan*, and personalized action plans with steps, templates and a print summary |
+| **Coaching Logs** | Filterable check-in logs with *Convert to Action Plan*, and personalized action plans: from the *Action Plan Builder* (see below), from a template or written by hand |
 | **Red Flags** | Log and track trainee-side issues — Tech Issue, Tools & Access, Compliance, Other — with severity, owner, impact, status and resolution notes |
 | **Dept. Tasks** | The team's task board (Kanban with drag-and-drop, or table): what the Lead gives out, to one trainer or to all of them at once (one task each), and what a trainer adds here. Trainers' own workspace tasks aren't on it. |
 | **Training Schedule** | The Trainer Calendar (Day / Week / Month): every batch's training days fill themselves in, with the day of the training, its hours and who logged in; click one for its log-ins. Trainers' own blocks beside them: click to add, drag to move. Also the Training Roadmap |
@@ -89,11 +89,21 @@ A late day is only *Late* until a trainer says whether there was notice, with th
 | Discord Sheet, Records, App | the sheet can be read and has its columns; two weeks of attendance have no missing days, odd times or days ahead; the app serves every screen |
 | Refreshers, Calendar, Tracker | nobody back for a training is assumed absent; each batch's training days fit today and the Portal; every trainee's scores are there, and nobody is left waiting for their next batch |
 | Sheet, Profile, App (Trainee Profiles) | the profile sheet's tabs and headings; each saved profile; pictures and photos, a few trainees an hour in turn |
-| Tasks, Coaching | no task, coaching log, action plan or red flag has a status that no list shows, and what is open belongs to a trainer who works here and a trainee who has not left; Google Calendars are still read |
+| Tasks, Coaching | no task, coaching log, action plan or red flag has a status that no list shows, and what is open belongs to a trainer who works here and a trainee who has not left; a plan from the builder opens with all its days; Google Calendars are still read |
 | Survey, Reports | trainees can open the survey and find their batch in it, and every answer counts in the summary; every report and the yearly figures can be worked out and add up |
 | Links | LSH Nexus and the links in Common Links open, five an hour in turn; one that did not is looked at every hour until it does |
 
 A page says so only when a crawler finds something broken in it (*A Check Found A Problem*, with *Check Again*); what is only worth knowing stays in those lists. One run of the 15-minute job may make 50 requests and ask the database 50 times on the free plan, so what several parts need is read once (`Store.people()`), and look-ups that grow with the number of trainees take turns. The code is in [`attendanceCrawlers.ts`](worker/services/attendanceCrawlers.ts), [`trainingCrawlers.ts`](worker/services/trainingCrawlers.ts), [`profileCrawlers.ts`](worker/services/profileCrawlers.ts) and [`moduleCrawlers.ts`](worker/services/moduleCrawlers.ts).
+
+## Action Plan Builder
+
+*New Action Plan* opens it. The trainer picks the trainee, one or more challenges, focus metrics, severity, practice area and, if they like, their own number of days; the whole plan stands beside it and follows every choice. *Assign* saves it as the trainee's action plan.
+
+- **Length:** the trainer's own number always counts (1 to 90). With *Muscle Memory Building* it is 21 days in three phases of seven. Otherwise the severity decides: 5 to 7, 10 to 14 or 21 to 30 days, more for more challenges. *Training Days* leaves out weekends and days off, *Every Day* counts them.
+- **One challenge** makes a deep dive, **several** make one ticket a day with a checkpoint for each. Every drill has its protocol, its steps, marks that can be counted, and the proof to send. With it come a LEAP script (Listen, Empathize, Agree, Partner) for the coaching talk, and a follow-through schedule with dates.
+- **It is worked out on the page**, by rules and from a library, not by an AI: nothing about a trainee leaves TrainerPulse, and it costs nothing. The challenges, their protocols, words to leave out and drills are in [`src/lib/planLibrary.ts`](src/lib/planLibrary.ts), the cases of each practice area in [`src/lib/planScenarios.ts`](src/lib/planScenarios.ts): change them there. Plans that are assigned already keep their text.
+- **Afterwards** each day gets a result in the plan's window: *Pass*, *Redo* or *Missed*, and a second click takes it back. The steps that stand for days follow these results; today's drill is on the trainer's agenda in *My Workspace*.
+- **To hand it out:** a Word file, or print and save as PDF, each as a trainee copy (no script, no answers) and a trainer copy; or one day at a time with *Copy for Discord*.
 
 ## Trainee survey
 
@@ -132,11 +142,14 @@ worker/
   services/googleSheet.ts  Reads the Discord sheet
   services/*Crawlers.ts The hourly checks
   services/survey.ts    The trainees' survey: checks and keeps the answers, counts the ratings
+  services/plans.ts     Plans from the builder: assigned as a whole, opened, a result for each day
 src/
   store.tsx             Single client store — every widget reads the same state
   lib/fresh.ts          Keeps an open page current: asks for changes, loads them, moves on to a new version
   lib/                  The rules, shared with the Worker: attendance, training days, overtime, salary, scores, reports
+  lib/plan*.ts          The Action Plan Builder's rules, drill library, cases and texts
   components/forms.tsx  Schema-driven create/edit forms with validation
+  components/Plan*.tsx  The builder's window, and a plan on the screen, on paper and as a Word file
   theme.css             Every color, light and dark; styles.css uses the names. Dark is for the screen only: prints and saved charts are light
   pages/                One file per module
   survey/               The survey page that trainees open (/survey), built from survey.html

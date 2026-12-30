@@ -21,6 +21,7 @@ import { COURSES, syncCourseScores, type Seen } from './services/courseScores.ts
 import { followTracks } from './services/tracks.ts';
 import { withHistory } from './services/moves.ts';
 import { followRefreshers, readBack, setTrainings } from './services/refreshers.ts';
+import { assignPlan, planDocument, setDay } from './services/plans.ts';
 import { calendarStatus, checkIcsUrl, dropFrom, syncAllCalendars, syncCalendar } from './services/calendar.ts';
 import { countNew, deleteSurvey, keepFormAnswers, saveSurvey, saw, surveyAnswers, surveyForm, surveyResults } from './services/survey.ts';
 import { changeLeadPin, changeTeamPassword, cookieOf, enter, listDevices, revoke, sessionOf, setCookie, signInTrainers, trainerRegister, trainerSignIn, resetTrainerPassword, changeMyPassword, sessionTrainer, setTrainingRate, verifyLeadPin } from './auth.ts';
@@ -281,6 +282,11 @@ async function api(req: Request, env: Env, store: Store, path: string, ctx: Exec
   if (path === '/api/portal/sync' && m === 'POST' && hasLshPortal(env)) {
     return json({ log: (await lshSyncLogged(store, env, true)).log, data: await boot() });
   }
+  // Plans from the builder: assigned as a whole, opened in full, and a result for each day.
+  if (path === '/api/plans/assign' && m === 'POST') return json(await assignPlan(store, await body(req)), 201);
+  { const pl = /^\/api\/plans\/(\d+)\/(document|day)$/.exec(path);
+    if (pl && pl[2] === 'document' && m === 'GET') return new Response(await planDocument(store, Number(pl[1])), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+    if (pl && pl[2] === 'day' && m === 'PATCH') return json(await setDay(store, Number(pl[1]), await body(req))); }
   if (path === '/api/dev/reset' && m === 'POST' && authOff(env)) {
     await resetAll(store, env.APP_TZ);
     return json({ ok: true });
@@ -341,6 +347,7 @@ async function api(req: Request, env: Env, store: Store, path: string, ctx: Exec
     if (m === 'GET' && id === null) return json(await store.all(table));
     const sent = async (): Promise<Row> => {
       const b = await body(req);
+      if (table === 'trainee_action_plans') delete b.drill_days; // its days get their results one by one, in a route of their own
       if (table === 'cohorts') delete b.tracks; // what the Portal showed about a batch is the sync's to write: a form left open does not put an older one back
       if (table !== 'cohorts' && table !== 'trainees') return b;
       const row = id === null ? null : await store.get(table, id), now = await today();
