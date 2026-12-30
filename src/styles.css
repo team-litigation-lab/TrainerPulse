@@ -1265,6 +1265,7 @@ fieldset.form-grid { min-width: 0; margin: 0; padding: 0; border: 0; }
 }
 @media (max-width: 600px) {
   .attn-card dl > div, .attn-do { grid-template-columns: minmax(0, 1fr); }
+  .attn-card > .row { flex-wrap: wrap; } .attn-card > .row > .row { display: contents; } .attn-card h3 { order: 1; flex: 1 1 100%; } /* the title below its badge and button, over the whole width */
   .attn-do .btn { justify-content: center; }
   .attn-done { grid-template-columns: auto minmax(0, 1fr); } .attn-done .btn { grid-column: 2; justify-self: start; }
 }
