@@ -9,7 +9,7 @@ export interface Env {
 }
 export type Row = Record<string, any>;
 
-export const SCHEMA_VERSION = '23';
+export const SCHEMA_VERSION = '24';
 export const DDL = `
 CREATE TABLE IF NOT EXISTS trainers (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -344,6 +344,18 @@ CREATE TABLE IF NOT EXISTS attendance_reasons (
   reason TEXT NOT NULL,
   UNIQUE (trainee_id, date)
 );
+CREATE TABLE IF NOT EXISTS attention_resolved (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  trainee_id INTEGER NOT NULL REFERENCES trainees(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  ref_id INTEGER NOT NULL DEFAULT 0,
+  causes TEXT,
+  note TEXT,
+  undo TEXT,
+  resolved_by INTEGER REFERENCES trainers(id) ON DELETE SET NULL,
+  resolved_at TEXT NOT NULL,
+  UNIQUE (trainee_id, kind, ref_id)
+);
 CREATE TABLE IF NOT EXISTS survey_responses (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   sent_id TEXT NOT NULL UNIQUE,
@@ -392,7 +404,7 @@ export const TABLES = [
   'trainee_action_plans', 'action_plan_milestones', 'competency_scores', 'feedback_logs',
   'tasks', 'schedule_events', 'personal_goals', 'personal_reminders', 'resources',
   'resource_acknowledgments', 'portal_sync_logs', 'trainee_flags', 'roadmap_entries',
-  'outcome_stats', 'report_items', 'excellence_ratings', 'trainer_coaching', 'attendance_reasons', 'course_scores', 'trainee_profiles', 'trainee_screenshots', 'shift_extensions',
+  'outcome_stats', 'report_items', 'excellence_ratings', 'trainer_coaching', 'attendance_reasons', 'course_scores', 'trainee_profiles', 'trainee_screenshots', 'shift_extensions', 'attention_resolved',
 ] as const;
 
 // Column whitelist, read from the DDL itself so there is one source of truth.

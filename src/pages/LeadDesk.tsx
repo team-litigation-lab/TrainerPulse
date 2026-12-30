@@ -3,8 +3,9 @@ import { SalaryCard } from '../components/Salary';
 import { useStore } from '../store';
 import { Badge } from '../components/ui';
 import {
-  byId, cohortName, isOverdueLog, missingStamps, planNeedsReview, spotlight, teamTasks, traineeName, trainerName,
+  byId, cohortName, isOverdueLog, missingStamps, teamTasks, traineeName, trainerName,
 } from '../lib/metrics';
+import { inShort, planNeedsReview, spotlight } from '../lib/attention';
 import { addDays, fmtDate, thisYear, todayStr } from '../lib/util';
 
 type Item = { level: 0 | 1 | 2; area: string; item: string; detail: string; owner: string; date: string; open: () => void };
@@ -29,7 +30,7 @@ export function LeadDesk() {
   }
   for (const x of spotlight(db, 'all')) {
     if (!x.reasons.some((r) => r.tone === 'bad')) continue;
-    items.push({ level: 0, area: 'At-Risk Trainee', item: x.trainee.full_name, detail: x.reasons.map((r) => r.text).join(' · '), owner: trainerName(db, byId(db.cohorts, x.trainee.cohort_id)?.lead_trainer_id), date: '', open: () => s.openTrainee(x.trainee.id) });
+    items.push({ level: 0, area: 'At-Risk Trainee', item: x.trainee.full_name, detail: inShort(x.reasons).map((r) => r.text).join(' · '), owner: trainerName(db, byId(db.cohorts, x.trainee.cohort_id)?.lead_trainer_id), date: '', open: () => s.openTrainee(x.trainee.id) });
   }
   for (const l of db.coaching_logs.filter(isOverdueLog)) {
     items.push({ level: 1, area: 'Coaching', item: `Overdue follow-up: ${traineeName(db, l.trainee_id)}`, detail: l.focus_metric || '', owner: trainerName(db, l.trainer_id), date: l.follow_up_date, open: () => s.navigate('/trainees/coaching') });

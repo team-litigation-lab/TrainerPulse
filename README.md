@@ -28,8 +28,8 @@ Open http://localhost:5173 (the Worker runs on 8787 with a local D1 database in 
 
 | Sidebar item | What it does |
 | --- | --- |
-| **Home** | Daily Pulse Board (What's New / What's Up / What's for Tomorrow, with auto-pulled items), attendance snapshot, At-Risk / Spotlight VAs, urgent directives |
-| **Trainee Tracker** | Master table by cohort, each batch a dropdown (closed at first; a device remembers what was opened): Learning Curve, a score out of 5 for every training and their average, action plan and status. Scores come from the courses on the Portal; Litigation, which is not on the Portal yet, and any other training without a Portal score are entered here (4.2, or points such as 186/224). Without a score, a time stamp on a training's days shows the trainee is in it (*Day 1 of 8*). VAs on a refresher are in a group of their own below the batches. Also the attendance matrix, Portal ID links and the slide-over profile drawer (trends, action plans, coaching & feedback, flags) |
+| **Home** | Daily Pulse Board (What's New / What's Up / What's for Tomorrow, with auto-pulled items), attendance snapshot, who needs attention (with the same *Needs Attention* window as the Trainee Tracker), urgent directives |
+| **Trainee Tracker** | Master table by cohort, each batch a dropdown (closed at first; a device remembers what was opened): Learning Curve, a score out of 5 for every training and their average, action plan and status. Scores come from the courses on the Portal; Litigation, which is not on the Portal yet, and any other training without a Portal score are entered here (4.2, or points such as 186/224). Without a score, a time stamp on a training's days shows the trainee is in it (*Day 1 of 8*). *1 needs attention* on a batch opens a window that says who and why, with **Mark Resolved** (see *Needs attention*). VAs on a refresher are in a group of their own below the batches. Also the attendance matrix, Portal ID links and the slide-over profile drawer (trends, action plans, coaching & feedback, flags) |
 | **Trainee Profiles** | One section per batch, newest first, with the training it is on today; the *Batch* dropdown shows one batch alone (it is the same choice as in the top bar). Each batch has a pale heading with an edge in its color, the same color as on the Tracker and the Trainer Calendar. In it, one card per trainee in training; click a batch or a name to fold or open it (*Expand All* / *Collapse All* at the top; each device remembers). Filled from the linked profile sheet (DOPE bird type, VARK style, experience, red flags) with coaching tips, plus the pictures in the trainee's Drive *Requirements* folder (DOPE, VARK, PC Specs, HS Running, MS License). Share both as a **Viewer** with the robot account; they are read every 15 minutes. Link one batch folder; the folders of other batches, and trainee folders kept elsewhere, only need to be shared with the robot and to have the batch ID in their name. IDs and other papers in the folder are never listed or shown |
 | **Attendance** | Attendance sheet by cohort (two weeks or a month): exact Time In / Out from the Discord sheet, a mark for every kind of day (Late with or without Notice, Early Out, NCNS, Sick Leave, OOO, outages, …; see *What a day can be*), a list of the days with no Discord time stamp, a **Refreshers** section for VAs who are back for a training, *Import Check-ins* (reads the Discord sheet at once), export to a spreadsheet |
 | **Coaching Logs** | Filterable check-in logs with *Convert to Action Plan*, and personalized action plans: from the *Action Plan Builder* (see below), from a template or written by hand |
@@ -95,6 +95,21 @@ A late day is only *Late* until a trainer says whether there was notice, with th
 
 A page says so only when a crawler finds something broken in it (*A Check Found A Problem*, with *Check Again*); what is only worth knowing stays in those lists. One run of the 15-minute job may make 50 requests and ask the database 50 times on the free plan, so what several parts need is read once (`Store.people()`), and look-ups that grow with the number of trainees take turns. The code is in [`attendanceCrawlers.ts`](worker/services/attendanceCrawlers.ts), [`trainingCrawlers.ts`](worker/services/trainingCrawlers.ts), [`profileCrawlers.ts`](worker/services/profileCrawlers.ts) and [`moduleCrawlers.ts`](worker/services/moduleCrawlers.ts).
 
+## Needs attention
+
+*1 needs attention* on a batch, and *Need Attention* on Home, open one window: who, why, everything known about it, and **Mark Resolved** with an optional note on what solved it. *Bring Back*, below in the same window for 14 days, takes a click back. The rules are in [`src/lib/attention.ts`](src/lib/attention.ts), what a click changes is in [`worker/services/attention.ts`](worker/services/attention.ts):
+
+| Reason | *Mark Resolved* |
+| --- | --- |
+| An open red flag, High or Critical | sets the flag to Resolved; the note goes to its resolution notes |
+| A coaching follow-up past its date | sets the coaching log to Resolved |
+| A coaching log marked for a team calibration | takes that mark off |
+| The status *At Risk* | sets it back to *On Track* |
+| An escalated action plan | sets it back to Active |
+| An active plan with a step or its target past due, two or more absences in a row, an Assessment or QA score below the passing score | changes nothing there: the reason is hidden until something is added to it, such as another late step, the next absence or a new score that is too low |
+
+Only trainees in training count. Who marked what, when and with which note is kept in `attention_resolved`; the notes show with the coaching log and in the trainee's record under *Coaching & Feedback*.
+
 ## Action Plan Builder
 
 *New Action Plan* opens it. The trainer picks the trainee, one or more challenges, focus metrics, severity, practice area and, if they like, their own number of days; the whole plan stands beside it and follows every choice. *Assign* saves it as the trainee's action plan.
@@ -143,6 +158,7 @@ worker/
   services/*Crawlers.ts The hourly checks
   services/survey.ts    The trainees' survey: checks and keeps the answers, counts the ratings
   services/plans.ts     Plans from the builder: assigned as a whole, opened, a result for each day
+  services/attention.ts What needs attention: marked resolved, brought back
 src/
   store.tsx             Single client store — every widget reads the same state
   lib/fresh.ts          Keeps an open page current: asks for changes, loads them, moves on to a new version
