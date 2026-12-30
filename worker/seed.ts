@@ -41,7 +41,8 @@ async function addMissingColumns(store: Store): Promise<void> {
     const col = /^\s*([a-z_0-9]+) (INTEGER|TEXT|REAL)/.exec(line);
     if (col && !have.has(`${m[1]}.${col[1]}`)) add.push(store.db.prepare(`ALTER TABLE ${m[1]} ADD COLUMN ${col[1]} ${col[2]}`));
   }
-  await store.batch(add);
+  // Two visitors may arrive in the same moment: the second one finds the columns already there, all of them.
+  await store.batch(add).catch((e) => { if (!/duplicate column/i.test(String(e?.message || e))) throw e; });
 }
 
 /** Creates the schema if needed and loads the sample data when the database is empty. */
