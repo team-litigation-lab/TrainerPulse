@@ -17,7 +17,7 @@ export default function TraineesHub({ tab }: { tab: 'tracker' | 'coaching' | 'fl
   const openFlags = s.db.trainee_flags.filter((f) => f.status !== 'Resolved').length;
   return (
     <>
-      <div className="hub-tabs" role="tablist">
+      <div className="hub-tabs no-print" role="tablist">
         {TABS.map(([key, label, path]) => (
           <button key={key} role="tab" aria-selected={tab === key} className={`hub-tab ${tab === key ? 'active' : ''}`} onClick={() => s.navigate(path)}>
             {label}{key === 'flags' && openFlags ? <span className="count">{openFlags}</span> : null}
