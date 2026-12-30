@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import { useStore } from '../store';
 import { activeTrainers, ALL_TRAINERS, byId, canOpenWorkspace, fromGoogle, leads, LOG_STATUSES, PLAN_STATUSES, TASK_STATUSES, type DB, type Row } from '../lib/metrics';
@@ -33,6 +33,8 @@ const trainers = (db: DB): Opt[] => activeTrainers(db).map((t) => ({ value: t.id
 const trainees = (db: DB): Opt[] => db.trainees.map((t) => ({ value: t.id, label: `${t.full_name} · ${db.cohorts.find((c) => c.id === t.cohort_id)?.name.split(' - ')[0] ?? ''}` }));
 const cohorts = (db: DB): Opt[] => db.cohorts.map((c) => ({ value: c.id, label: c.name }));
 const none = (label: string): Opt => ({ value: '', label });
+/** A plan from the builder is written for its trainee, day by day: neither can change afterwards. */
+const byHand = (r: Row) => !r.drill_days;
 /** Whether this is somebody else's profile (a new trainer has none yet). */
 const others = (r: Row, s: Ctx) => !!r.id && Number(r.id) !== Number((s.db as any).signed_in_as);
 
@@ -97,13 +99,13 @@ export const FORMS: Record<string, FormDef> = {
     fields: [
       { name: '_template', label: 'Quick-start template', type: 'select', virtual: true, createOnly: true, full: true, options: () => [none('Blank plan'), ...Object.keys(PLAN_TEMPLATES)], help: 'Templates pre-fill the header and add starter milestones.' },
       { name: 'title', label: 'Plan Title', required: true, full: true, placeholder: 'e.g. Mock Call Confidence & Pacing Plan' },
-      { name: 'trainee_id', label: 'Trainee', type: 'select', required: true, options: trainees },
+      { name: 'trainee_id', label: 'Trainee', type: 'select', required: true, options: trainees, show: byHand },
       { name: 'owner_trainer_id', label: 'Lead Trainer / Owner', type: 'select', required: true, options: trainers },
       { name: 'plan_type', label: 'Plan Type', type: 'select', required: true, options: () => PLAN_TYPES },
       { name: 'status', label: 'Status', type: 'select', required: true, options: () => PLAN_STATUSES },
       { name: 'target_metric', label: 'Target Metric / Goal', required: true, full: true, placeholder: 'e.g. Raise QA Score from 72% to 88%+' },
-      { name: 'start_date', label: 'Start Date', type: 'date', required: true },
-      { name: 'target_date', label: 'Target Completion Date', type: 'date', required: true },
+      { name: 'start_date', label: 'Start Date', type: 'date', required: true, show: byHand },
+      { name: 'target_date', label: 'Target Completion Date', type: 'date', required: true, show: byHand },
       { name: 'summary_notes', label: 'Summary Notes', type: 'textarea', full: true },
     ],
     defaults: (s) => ({ owner_trainer_id: s.me, plan_type: 'Skill Improvement', status: 'Active', start_date: todayStr(), target_date: addDays(todayStr(), 14), _template: '' }),
@@ -129,11 +131,11 @@ export const FORMS: Record<string, FormDef> = {
       { name: 'assigned_to', label: 'Assigned To', type: 'select', required: true, options: (db) => [{ value: 'trainee', label: 'Trainee' }, ...activeTrainers(db).map((t) => ({ value: String(t.id), label: `Trainer: ${t.name}` }))] },
       { name: 'due_date', label: 'Due Date', type: 'date', required: true },
       { name: 'check_in_note', label: 'Trainer Check-in Note', type: 'textarea', full: true },
-      { name: 'is_completed', label: 'Done', type: 'checkbox' },
+      { name: 'is_completed', label: 'Done', type: 'checkbox', show: (r) => !r.days }, // the others follow the results of their days
     ],
     defaults: () => ({ assigned_to: 'trainee', due_date: addDays(todayStr(), 3) }),
     submit: async (row, s, initial) => {
-      const data = { ...row, completed_at: row.is_completed ? initial.completed_at || new Date().toISOString() : null };
+      const data = initial.days ? row : { ...row, completed_at: row.is_completed ? initial.completed_at || new Date().toISOString() : null };
       return initial.id ? s.update('action_plan_milestones', initial.id, data) : s.create('action_plan_milestones', data);
     },
   },
@@ -364,9 +366,21 @@ export const FORMS: Record<string, FormDef> = {
   },
 };
 
+/** The builder and its drill library load when it is opened. After an update the file an older page asks for is gone. */
+const PlanBuilder = lazy(() => import('./PlanBuilder').catch(() => ({ default: Outdated })));
+function Outdated() {
+  const s = useStore();
+  return (
+    <Modal title="Reload The Page" onClose={s.closeForm} footer={<><button className="btn" onClick={s.closeForm}>Cancel</button><button className="btn btn-primary" onClick={() => location.reload()}>Reload</button></>}>
+      <div className="modal-body">The builder could not be loaded. TrainerPulse was updated since this page was opened, or the connection was lost.</div>
+    </Modal>
+  );
+}
+
 export function FormHost() {
   const s = useStore();
   if (!s.form) return null;
+  if (s.form.kind === 'build') return <Suspense fallback={<div className="overlay" />}><PlanBuilder initial={s.form.initial || {}} /></Suspense>;
   return <EntityForm key={`${s.form.kind}-${s.form.initial?.id ?? 'new'}`} kind={s.form.kind} initial={s.form.initial || {}} />;
 }
 

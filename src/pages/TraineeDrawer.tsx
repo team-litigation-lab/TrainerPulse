@@ -134,7 +134,7 @@ export default function TraineeDrawer({ id }: { id: number }) {
 
       {tab === 'Action Plans' && (
         <div className="col">
-          <div className="row" style={{ justifyContent: 'flex-end' }}><button className="btn btn-primary btn-sm" onClick={() => s.openForm('plan', { trainee_id: id })}><Plus size={13} /> New Action Plan</button></div>
+          <div className="row" style={{ justifyContent: 'flex-end' }}><button className="btn btn-primary btn-sm" onClick={() => s.openForm('build', { trainee_id: id })}><Plus size={13} /> New Action Plan</button></div>
           {!plans.length && <Empty>No action plans for this trainee yet.</Empty>}
           {plans.map((p) => (
             <div key={p.id} className="card">

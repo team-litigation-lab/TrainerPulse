@@ -30,6 +30,10 @@ type Store = {
   create: (table: string, row: Row, opts?: { silent?: boolean; toast?: string }) => Promise<Row | null>;
   update: (table: string, id: number, patch: Row, opts?: { silent?: boolean; toast?: string }) => Promise<Row | null>;
   remove: (table: string, id: number, opts?: { toast?: string; confirm?: string }) => Promise<boolean>;
+  /** For a route of its own. Null when it failed, and why is said on the page. */
+  send: <T = any>(method: string, url: string, body?: unknown) => Promise<T | null>;
+  /** Puts rows that such a route gave back into the page's data. */
+  put: (rows: Record<string, Row[]>) => void;
   /** Loads everything again. False when that failed, or when a later load took over. */
   refresh: () => Promise<boolean>;
   toast: (msg: string, kind?: 'ok' | 'error') => void;
@@ -202,6 +206,8 @@ export function StoreProvider({ children, toasts }: { children: ReactNode; toast
           return true;
         } catch (e) { fail(e); return false; }
       },
+      send: async (method, url, body) => { try { return await http(method, url, body); } catch (e) { return fail(e); } },
+      put: (rows) => { for (const [table, list] of Object.entries(rows)) patchTable(table, (old) => [...old.map((r) => list.find((x) => x.id === r.id) || r), ...list.filter((x) => !old.some((r) => r.id === x.id))]); },
       refresh,
       toast,
       filters,

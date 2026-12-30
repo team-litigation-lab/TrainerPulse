@@ -1,5 +1,6 @@
 import { noShowAt, whoIsExpected } from './attendance';
 import { joinedOn } from './moves';
+import { drillDays } from './planShape';
 import { setRules, shiftOn } from './program';
 import { addDays, avg, nowIn, thisYear, todayStr } from './util';
 
@@ -61,13 +62,22 @@ export function consecutiveAbsences(db: DB, traineeId: number): number {
 
 // ---- action plans & coaching --------------------------------------------------
 export const milestonesOf = (db: DB, planId: number) => db.action_plan_milestones.filter((m) => m.action_plan_id === planId).sort((a, b) => (a.due_date || '').localeCompare(b.due_date || '') || a.id - b.id);
-export function planProgress(db: DB, planId: number): number {
-  const ms = milestonesOf(db, planId);
-  return ms.length ? Math.round((ms.filter((m) => m.is_completed).length / ms.length) * 100) : 0;
+/** How far a plan is: from the builder by the days that have a result, written by hand by the steps that are done. */
+export function planDone(db: DB, p: Row | undefined): { done: number; total: number; of: 'days' | 'steps' } {
+  const days = drillDays(p);
+  if (days.length) return { done: days.filter((x) => x.r).length, total: days.length, of: 'days' };
+  const ms = milestonesOf(db, p?.id);
+  return { done: ms.filter((m) => m.is_completed).length, total: ms.length, of: 'steps' };
 }
+export function planProgress(db: DB, planId: number): number {
+  const { done, total } = planDone(db, byId(db.trainee_action_plans, planId));
+  return total ? Math.round((done / total) * 100) : 0;
+}
+/** Its target date is over. A plan from the builder goes on after its last drill, until the last check that is still to come. */
+export const pastTarget = (db: DB, p: Row) => !!p.target_date && p.target_date < todayStr() && !(p.drill_days && milestonesOf(db, p.id).some((m) => !m.is_completed && (m.due_date || '') >= todayStr()));
 export const openPlans = (db: DB, traineeId: number) => db.trainee_action_plans.filter((p) => p.trainee_id === traineeId && ['Active', 'Escalated', 'On Hold'].includes(p.status));
 export const planNeedsReview = (db: DB, p: Row) =>
-  p.status === 'Escalated' || (p.status === 'Active' && (milestonesOf(db, p.id).some((m) => !m.is_completed && m.due_date && m.due_date < todayStr()) || (p.target_date && p.target_date < todayStr())));
+  p.status === 'Escalated' || (p.status === 'Active' && (milestonesOf(db, p.id).some((m) => !m.is_completed && m.due_date && m.due_date < todayStr()) || pastTarget(db, p)));
 export const isOverdueLog = (l: Row) => l.status !== 'Resolved' && !!l.follow_up_date && l.follow_up_date < todayStr();
 export const assigneeLabel = (db: DB, m: Row) => (m.assigned_to === 'trainee' ? 'Trainee' : trainerName(db, m.assigned_to));
 

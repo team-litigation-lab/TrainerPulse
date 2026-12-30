@@ -9,7 +9,7 @@ export interface Env {
 }
 export type Row = Record<string, any>;
 
-export const SCHEMA_VERSION = '22';
+export const SCHEMA_VERSION = '23';
 export const DDL = `
 CREATE TABLE IF NOT EXISTS trainers (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -104,6 +104,12 @@ CREATE TABLE IF NOT EXISTS trainee_action_plans (
   target_date TEXT,
   status TEXT DEFAULT 'Draft',
   summary_notes TEXT,
+  drill_days TEXT,
+  created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS action_plan_documents (
+  plan_id INTEGER PRIMARY KEY REFERENCES trainee_action_plans(id) ON DELETE CASCADE,
+  content TEXT NOT NULL,
   created_at TEXT DEFAULT (datetime('now'))
 );
 CREATE TABLE IF NOT EXISTS action_plan_milestones (
@@ -114,7 +120,8 @@ CREATE TABLE IF NOT EXISTS action_plan_milestones (
   due_date TEXT,
   is_completed INTEGER DEFAULT 0,
   check_in_note TEXT,
-  completed_at TEXT
+  completed_at TEXT,
+  days TEXT
 );
 CREATE TABLE IF NOT EXISTS competency_scores (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -379,7 +386,7 @@ CREATE TABLE IF NOT EXISTS login_attempts (
 );
 `;
 
-/** Tables exposed through the generic CRUD API (system_settings, sessions and the trainees' survey are handled separately). */
+/** Tables exposed through the generic CRUD API (system_settings, sessions, the trainees' survey and the plans' documents are handled separately). */
 export const TABLES = [
   'trainers', 'daily_pulse_updates', 'cohorts', 'trainees', 'attendance_records', 'coaching_logs',
   'trainee_action_plans', 'action_plan_milestones', 'competency_scores', 'feedback_logs',

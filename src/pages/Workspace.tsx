@@ -8,7 +8,8 @@ import { signOut } from './Auth';
 import { LeadDesk } from './LeadDesk';
 import { SharedCoaching, TrainerCoachingDesk } from '../components/TrainerCoaching';
 import { Badge, Empty, Modal, Seg } from '../components/ui';
-import { byId, canOpenWorkspace, catOf, cohortName, eventsOn, matt, trainerName, workspaceAccess, type Row } from '../lib/metrics';
+import { byId, canOpenWorkspace, catOf, cohortName, eventsOn, matt, planDone, trainerName, workspaceAccess, type Row } from '../lib/metrics';
+import { openDays } from '../lib/planShape';
 import { addDays, fmtDate, fmtDow, fmtTime, initials, relTime, todayStr } from '../lib/util';
 import { stageLabel } from '../lib/program';
 
@@ -78,13 +79,15 @@ export default function Workspace({ trainerId }: { trainerId: number }) {
   const tasks = [...open].sort((a, b) => Number(isUrgent(b)) - Number(isUrgent(a)) || (a.due_date || '9').localeCompare(b.due_date || '9'));
   const followUps = db.coaching_logs.filter((l) => l.trainer_id === t.id && l.status !== 'Resolved' && l.follow_up_date);
   const myPlans = db.trainee_action_plans.filter((p) => p.owner_trainer_id === t.id && ['Active', 'Escalated'].includes(p.status));
-  const steps = db.action_plan_milestones.filter((m) => !m.is_completed && m.due_date && myPlans.some((p) => p.id === m.action_plan_id));
+  const steps = db.action_plan_milestones.filter((m) => !m.is_completed && !m.days && m.due_date && myPlans.some((p) => p.id === m.action_plan_id));
+  // A plan from the builder has a drill a day: one line for it, as long as a day up to today has no result.
+  const drills = myPlans.map((p) => ({ p, days: openDays(p, today) })).filter((x) => x.days.length);
   const goals = db.personal_goals.filter((g) => g.trainer_id === t.id && g.date === date);
   const reminders = db.personal_reminders.filter((r) => r.trainer_id === t.id).sort((a, b) => a.is_done - b.is_done || (a.remind_at || '9').localeCompare(b.remind_at || '9'));
   const schedule = eventsOn(db, today, t.id);
 
-  const dueToday = [...open.filter((x) => x.due_date === today), ...followUps.filter((l) => l.follow_up_date === today), ...steps.filter((m) => m.due_date === today)].length;
-  const overdue = [...open.filter((x) => x.due_date && x.due_date < today), ...followUps.filter((l) => l.follow_up_date < today), ...steps.filter((m) => m.due_date < today)].length;
+  const dueToday = [...open.filter((x) => x.due_date === today), ...followUps.filter((l) => l.follow_up_date === today), ...steps.filter((m) => m.due_date === today), ...drills.filter((x) => x.days.some((y) => y.d === today))].length;
+  const overdue = [...open.filter((x) => x.due_date && x.due_date < today), ...followUps.filter((l) => l.follow_up_date < today), ...steps.filter((m) => m.due_date < today), ...drills.filter((x) => x.days[0].d < today)].length;
   const fuWeek = followUps.filter((l) => l.follow_up_date <= week).length + steps.filter((m) => m.due_date <= week).length;
   const goalsDone = goals.filter((g) => g.is_completed).length;
 
@@ -112,6 +115,7 @@ export default function Workspace({ trainerId }: { trainerId: number }) {
     ...schedule.map((e) => event(e, fmtTime(e.start_datetime))),
     ...followUps.filter((l) => l.follow_up_date <= today).map((l) => ({ key: `l${l.id}`, when: l.follow_up_date < today ? 'Overdue' : 'Today', late: l.follow_up_date < today, kind: 'Follow-Up', title: byId(db.trainees, l.trainee_id)?.full_name || 'Trainee', sub: l.focus_metric, onClick: () => s.openForm('log', l) })),
     ...steps.filter((m) => m.due_date <= today).map((m) => { const p = byId(db.trainee_action_plans, m.action_plan_id); return { key: `m${m.id}`, when: m.due_date < today ? 'Overdue' : 'Today', late: m.due_date < today, kind: 'Plan Step', title: m.step_description, sub: byId(db.trainees, p?.trainee_id)?.full_name, onClick: () => s.openPlan(m.action_plan_id) }; }),
+    ...drills.map(({ p, days }) => { const x = days[days.length - 1], before = days.filter((y) => y.d < today).length, now = x.d === today; return { key: `d${p.id}`, when: now ? 'Today' : 'Overdue', late: before > 0, kind: 'Daily Drill', title: `Day ${x.n}: ${x.t}`, sub: `${byId(db.trainees, p.trainee_id)?.full_name}${now && before ? ` · ${before} earlier day${before > 1 ? 's' : ''} without a result` : before > 1 ? ` · ${before} days without a result` : ''}`, onClick: () => s.openPlan(p.id) }; }),
     ...open.filter((x) => x.due_date && x.due_date <= today).map((x) => task(x, x.due_date < today ? 'Overdue' : 'Today')),
   ];
   // Coming up: the tasks and events added for a later day. Without them, something just added here seems to be lost.
@@ -134,7 +138,7 @@ export default function Workspace({ trainerId }: { trainerId: number }) {
           </div>
           <div className="ws-actions">
             <button className="btn ws-ghost" onClick={() => s.openForm('log', { trainer_id: t.id })}><MessageSquarePlus size={16} /> Log Coaching</button>
-            <button className="btn ws-ghost" onClick={() => s.openForm('plan', { owner_trainer_id: t.id })}><Target size={16} /> New Action Plan</button>
+            <button className="btn ws-ghost" onClick={() => s.openForm('build', { owner_trainer_id: t.id })}><Target size={16} /> New Action Plan</button>
             <button className="btn ws-ghost" onClick={() => s.openForm('reminder', { trainer_id: t.id })}><AlarmClock size={16} /> Reminder</button>
             <button className="btn ws-ghost icon-only" title="Edit profile" onClick={() => s.openForm('trainer', t)}><Pencil size={16} /></button>
             <button className="btn ws-gold" onClick={() => s.openForm('task', { assigned_to_id: t.id })}><Plus size={16} /> Assign Task</button>
@@ -292,7 +296,7 @@ function Stat({ n, label, tone = '' }: { n: number; label: string; tone?: string
 
 type Track = {
   t: Row; logs: Row[]; plans: Row[]; steps: Row[];
-  lastLog?: Row; nextFu?: Row; plan?: Row; nextStep?: Row; done: number; total: number; attention: number;
+  lastLog?: Row; nextFu?: Row; plan?: Row; nextStep?: Row; done: number; total: number; of: string; attention: number;
 };
 
 function TraineeTracks({ trainerId }: { trainerId: number }) {
@@ -316,15 +320,15 @@ function TraineeTracks({ trainerId }: { trainerId: number }) {
       const live = plans.filter((p) => ['Active', 'Escalated'].includes(p.status));
       const plan = live[0] || plans[0];
       const steps = db.action_plan_milestones.filter((m) => plans.some((p) => p.id === m.action_plan_id));
-      const planSteps = steps.filter((m) => m.action_plan_id === plan?.id);
       const openFu = logs.filter((l) => l.status !== 'Resolved' && l.follow_up_date).sort((a, b) => a.follow_up_date.localeCompare(b.follow_up_date));
-      const nextStep = steps.filter((m) => !m.is_completed && live.some((p) => p.id === m.action_plan_id)).sort((a, b) => (a.due_date || '9').localeCompare(b.due_date || '9'))[0];
+      const nextStep = steps.filter((m) => !m.is_completed && !m.days && live.some((p) => p.id === m.action_plan_id)).sort((a, b) => (a.due_date || '9').localeCompare(b.due_date || '9'))[0];
       const soon = addDays(today, 2);
       const attention =
         openFu.filter((l) => l.follow_up_date <= soon).length +
-        steps.filter((m) => !m.is_completed && m.due_date && m.due_date <= soon && live.some((p) => p.id === m.action_plan_id)).length +
+        steps.filter((m) => !m.is_completed && !m.days && m.due_date && m.due_date <= soon && live.some((p) => p.id === m.action_plan_id)).length +
+        live.filter((p) => openDays(p, today).length).length +
         (['At Risk', 'Needs Coaching'].includes(t.overall_status) && !live.length ? 1 : 0);
-      return { t, logs, plans, steps, lastLog: logs[0], nextFu: openFu[0], plan, nextStep, done: planSteps.filter((m) => m.is_completed).length, total: planSteps.length, attention };
+      return { t, logs, plans, steps, lastLog: logs[0], nextFu: openFu[0], plan, nextStep, ...planDone(db, plan), attention };
     });
 
   const shown = tracks
@@ -345,7 +349,7 @@ function TraineeTracks({ trainerId }: { trainerId: number }) {
         <span className="small muted">Follow-ups · coaching · action plans</span>
         <span className="grow" />
         <button className="btn btn-sm" onClick={() => s.openForm('log', { trainer_id: trainerId })}><Plus size={13} /> Coaching</button>
-        <button className="btn btn-sm" onClick={() => s.openForm('plan', { owner_trainer_id: trainerId })}><Plus size={13} /> Plan</button>
+        <button className="btn btn-sm" onClick={() => s.openForm('build', { owner_trainer_id: trainerId })}><Plus size={13} /> Plan</button>
         <label className="ws-search"><Search size={15} /><input placeholder="Find a trainee or batch" value={q} onChange={(e) => setQ(e.target.value)} /></label>
         <Seg options={['Needs Attention', 'My Trainees', 'All Trainees'] as const} value={view} onChange={setView} />
       </header>
@@ -389,7 +393,7 @@ function TraineeTracks({ trainerId }: { trainerId: number }) {
                       <div style={{ minWidth: 140 }}>
                         <div className="row" style={{ gap: 6, flexWrap: 'nowrap' }}><b className="clip">{x.plan.title}</b><Badge>{x.plan.status}</Badge></div>
                         <div className="progress"><i style={{ width: `${x.total ? (x.done / x.total) * 100 : 0}%` }} /></div>
-                        <div className="small muted">{x.done} of {x.total} steps done</div>
+                        <div className="small muted">{x.done} of {x.total} {x.of} done</div>
                       </div>
                     ) : <span className="faint">No plan</span>}
                   </td>
@@ -404,7 +408,7 @@ function TraineeTracks({ trainerId }: { trainerId: number }) {
                   <td onClick={(e) => e.stopPropagation()} className="nowrap tr-acts">
                     <button className="btn btn-sm" title="Log a coaching session" onClick={() => s.openForm('log', { trainee_id: x.t.id, trainer_id: trainerId })}><MessageSquarePlus size={15} /></button>
                     {!x.plan || !['Active', 'Escalated'].includes(x.plan.status)
-                      ? <button className="btn btn-sm" title="Start an action plan" onClick={() => s.openForm('plan', { trainee_id: x.t.id, owner_trainer_id: trainerId })}><Target size={15} /></button>
+                      ? <button className="btn btn-sm" title="Start an action plan" onClick={() => s.openForm('build', { trainee_id: x.t.id, owner_trainer_id: trainerId })}><Target size={15} /></button>
                       : null}
                   </td>
                 </tr>,
