@@ -22,6 +22,7 @@ import { followTracks } from './services/tracks.ts';
 import { withHistory } from './services/moves.ts';
 import { followRefreshers, readBack, setTrainings } from './services/refreshers.ts';
 import { assignPlan, planDocument, setDay } from './services/plans.ts';
+import { bringBack, markResolved } from './services/attention.ts';
 import { calendarStatus, checkIcsUrl, dropFrom, syncAllCalendars, syncCalendar } from './services/calendar.ts';
 import { countNew, deleteSurvey, keepFormAnswers, saveSurvey, saw, surveyAnswers, surveyForm, surveyResults } from './services/survey.ts';
 import { changeLeadPin, changeTeamPassword, cookieOf, enter, listDevices, revoke, sessionOf, setCookie, signInTrainers, trainerRegister, trainerSignIn, resetTrainerPassword, changeMyPassword, sessionTrainer, setTrainingRate, verifyLeadPin } from './auth.ts';
@@ -287,6 +288,10 @@ async function api(req: Request, env: Env, store: Store, path: string, ctx: Exec
   { const pl = /^\/api\/plans\/(\d+)\/(document|day)$/.exec(path);
     if (pl && pl[2] === 'document' && m === 'GET') return new Response(await planDocument(store, Number(pl[1])), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
     if (pl && pl[2] === 'day' && m === 'PATCH') return json(await setDay(store, Number(pl[1]), await body(req))); }
+  // Why a trainee needs attention: a reason marked resolved, and brought back.
+  if (path === '/api/attention' && m === 'POST') return json(await markResolved(store, await body(req), trainer), 201);
+  { const at = /^\/api\/attention\/(\d+)$/.exec(path);
+    if (at && m === 'DELETE') { await bringBack(store, Number(at[1])); return json({ ok: true }); } }
   if (path === '/api/dev/reset' && m === 'POST' && authOff(env)) {
     await resetAll(store, env.APP_TZ);
     return json({ ok: true });
@@ -298,6 +303,7 @@ async function api(req: Request, env: Env, store: Store, path: string, ctx: Exec
     const table = crud[1], id = crud[2] ? Number(crud[2]) : null;
     if (SYNCED_TABLES.includes(table) && m !== 'GET') throw new HttpError(403, 'TrainerPulse fills this in from Google; change it there.');
     if (table === 'shift_extensions' && m !== 'GET') throw new HttpError(403, 'Only the Lead can approve overtime.');
+    if (table === 'attention_resolved' && m !== 'GET') throw new HttpError(403, 'Mark it resolved, or bring it back, in Needs Attention.');
     if (table === 'course_scores' && m !== 'GET') throw new HttpError(403, 'Scores come from the Portal; enter the others on the Trainee Tracker.');
     // The Lead approves overtime and reads the coaching notes: who that is, only the Lead says, or whoever has the Lead PIN.
     if (table === 'trainers' && m === 'DELETE') throw new HttpError(400, 'A trainer is not deleted: their logs, tasks and hours would lose their name. Untick Active in their profile instead.');

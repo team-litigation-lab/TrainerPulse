@@ -1,11 +1,14 @@
 import { Activity, AlertTriangle, CalendarClock, Check, ChevronRight, ClipboardCheck, ExternalLink, Megaphone, MessageSquarePlus, Pencil, Pin, Plus, Sparkles, Sunrise, Target, UserCheck, Users, Zap } from 'lucide-react';
+import { useState } from 'react';
+import { AttentionWindow, hoursBack } from '../components/Attention';
+import { inShort, resolvedSince, spotlight } from '../lib/attention';
 import { dayText, isWorkday, shiftOn, stageOn } from '../lib/program';
 import { awayOn } from '../lib/moves';
 import { isRefresher } from '../lib/refreshers';
 import { useStore } from '../store';
 import { NeedsStatusPanel } from './AttendanceDiscord';
 import { Avatar, Badge, Empty } from '../components/ui';
-import { activeTrainers, assigneeLabel, canOpenWorkspace, byId, catOf, cohortName, consecutiveAbsences, currentStatus, eventsOn, matt, missingStamps, spotlight, teamTasks, traineeName, trainerName, type Row } from '../lib/metrics';
+import { activeTrainers, assigneeLabel, canOpenWorkspace, byId, catOf, cohortName, currentStatus, eventsOn, matt, missingStamps, teamTasks, traineeName, trainerName, type Row } from '../lib/metrics';
 import { addDays, fmtDate, fmtDow, fmtTime, initials, relTime, todayStr, tomorrowStr } from '../lib/util';
 
 const fmt12 = (hm: string) => { const [h, m] = hm.split(':').map(Number); return `${((h + 11) % 12) + 1}${m ? `:${String(m).padStart(2, '0')}` : ''}${h < 12 ? 'am' : 'pm'}`; };
@@ -16,6 +19,7 @@ function HeroStat({ n, label, tone = '', onClick }: { n: number; label: string; 
 export default function Home() {
   const s = useStore();
   const { db, filters } = s;
+  const [why, setWhy] = useState(false);
   const today = todayStr();
   const tomorrow = tomorrowStr();
   const lead = matt(db);
@@ -47,8 +51,9 @@ export default function Home() {
   const back = db.trainees.filter((t) => isRefresher(t) && (filters.cohortId === 'all' || t.cohort_id === filters.cohortId)).length;
   const todays = db.attendance_records.filter((a) => a.date === today && roster.some((t) => t.id === a.trainee_id));
   const count = (st: string) => todays.filter((a) => a.status === st).length;
-  const streaks = roster.map((t) => ({ t, n: consecutiveAbsences(db, t.id) })).filter((x) => x.n >= 2);
   const spot = spotlight(db, filters.cohortId);
+  const solved = resolvedSince(db, filters.cohortId, hoursBack(14 * 24)).length;
+  const streaks = spot.flatMap(({ trainee: t, reasons }) => reasons.filter((r) => r.kind === 'absences').map((r) => ({ t, text: r.short })));
   const pinnedUpdates = db.resources.filter((r) => r.category === 'Management Update' && r.is_pinned);
 
   const Note = ({ u }: { u: Row }) => (
@@ -97,6 +102,7 @@ export default function Home() {
 
   return (
     <>
+      {why && <AttentionWindow cohortId={filters.cohortId} onClose={() => setWhy(false)} />}
       <div className="ws-hero home-hero">
         <div className="ws-hero-top">
           <span className="ws-avatar home-mark"><Activity size={30} /></span>
@@ -120,7 +126,7 @@ export default function Home() {
           <HeroStat n={count('Late')} label="Late" tone={count('Late') ? 'warn' : ''} onClick={() => s.navigate('/attendance')} />
           <HeroStat n={absentN} label="Did Not Come In" tone={absentN ? 'bad' : ''} onClick={() => s.navigate('/attendance')} />
           <HeroStat n={notIn} label="Not In Yet" onClick={() => s.navigate('/attendance')} />
-          <HeroStat n={spot.length} label="Need Attention" tone={spot.length ? 'bad' : 'good'} onClick={() => s.navigate('/trainees')} />
+          <HeroStat n={spot.length} label="Need Attention" tone={spot.length ? 'bad' : 'good'} onClick={() => setWhy(true)} />
         </div>
       </div>
 
@@ -219,20 +225,22 @@ export default function Home() {
 
       {streaks.length > 0 && (
         <div className="row wrap mb">
-          {streaks.map(({ t, n }) => <a key={t.id} className="badge bad" style={{ cursor: 'pointer' }} onClick={() => s.openTrainee(t.id)}><AlertTriangle size={12} /> {t.full_name}: {n} consecutive absences</a>)}
+          {streaks.map(({ t, text }) => <a key={t.id} className="badge bad" style={{ cursor: 'pointer' }} onClick={() => s.openTrainee(t.id)}><AlertTriangle size={12} /> {t.full_name}: {text}</a>)}
         </div>
       )}
 
       <div className="grid g2">
         <section className="ws-panel">
-          <header><span className="ws-ico bad"><AlertTriangle size={18} /></span><h2 className="grow">Need Attention</h2><span className="ws-count">{spot.length}</span></header>
+          <header><span className="ws-ico bad"><AlertTriangle size={18} /></span><h2 className="grow">Need Attention</h2>
+            {(spot.length > 0 || solved > 0) && <button className="btn btn-sm" onClick={() => setWhy(true)}>{spot.length ? 'Review & Resolve' : 'Resolved Lately'}</button>}
+            <span className="ws-count">{spot.length}</span></header>
           <div className="ws-panel-body">
           {spot.length === 0 && <Empty>No trainees need the spotlight right now.</Empty>}
           {spot.map(({ trainee: t, reasons }) => (
             <div key={t.id} className="list-item" style={{ cursor: 'pointer' }} onClick={() => s.openTrainee(t.id)}>
               <div className="grow">
                 <div className="row"><b>{t.full_name}</b> <span className="small faint">{cohortName(db, t.cohort_id).split(' - ')[0]}</span></div>
-                <div className="row wrap" style={{ marginTop: 4, gap: 5 }}>{reasons.map((r, i) => <Badge key={i} t={r.tone}>{r.text}</Badge>)}</div>
+                <div className="row wrap" style={{ marginTop: 4, gap: 5 }}>{inShort(reasons).map((r) => <Badge key={r.text} t={r.tone}>{r.text}</Badge>)}</div>
               </div>
             </div>
           ))}

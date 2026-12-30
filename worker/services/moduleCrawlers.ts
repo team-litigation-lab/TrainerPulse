@@ -11,7 +11,8 @@
  *  4. Reports Crawler — every report and the yearly figures can be worked out, add up, and have what they need.
  *  5. Links Crawler — LSH Nexus and the links in Common Links open.
  */
-import { activeTrainers, byId, currentStatus, eventsOn, LOG_STATUSES, missingStamps, PLAN_STATUSES, spotlight, TASK_STATUSES, traineeName, trainerName, type DB } from '../../src/lib/metrics.ts';
+import { activeTrainers, byId, currentStatus, eventsOn, LOG_STATUSES, missingStamps, PLAN_STATUSES, TASK_STATUSES, traineeName, trainerName, type DB } from '../../src/lib/metrics.ts';
+import { spotlight } from '../../src/lib/attention.ts';
 import { drillDays, openDays } from '../../src/lib/planShape.ts';
 import { batchPeople, isRefresher, teamOf } from '../../src/lib/refreshers.ts';
 import { REPORTS, type Section } from '../../src/lib/reports.ts';

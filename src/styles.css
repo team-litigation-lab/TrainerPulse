@@ -1229,6 +1229,46 @@ fieldset.form-grid { min-width: 0; margin: 0; padding: 0; border: 0; }
   .modal.form-window textarea.input { min-height: clamp(100px, calc(46vh - 290px), 210px); }
 }
 
+/* ---- Needs Attention (Attention.tsx): its label on a batch, and the window that says why ---- */
+.attn-label { display: inline-flex; align-items: center; gap: 6px; padding: 4px 13px; border: 1px solid transparent; border-radius: 999px; background: var(--bad-solid); color: #fff; font-size: 15.5px; font-weight: 800; white-space: nowrap; }
+.attn-label:hover { filter: brightness(1.12); }
+.attn-label.done { border-color: currentColor; background: var(--good-bg); color: var(--good); }
+.modal.attn-window { max-width: 900px; }
+.attn-window .modal-head h2 { font-size: 23px; }
+.attn-window .modal-body { display: grid; gap: 24px; }
+.attn-window section { display: grid; gap: 12px; min-width: 0; }
+.attn-who { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 9px 12px 9px 20px; border-radius: 10px; background: var(--wash); box-shadow: inset 5px 0 0 var(--bad-solid); }
+.attn-who b { font-size: 20.5px; font-weight: 800; }
+.attn-who .btn { margin-left: auto; }
+.attn-card { display: grid; gap: 10px; padding: 14px 16px 12px; border: 1px solid var(--edge); border-radius: 12px; }
+.attn-card > .row { align-items: flex-start; }
+.attn-card h3 { font-size: 19px; overflow-wrap: anywhere; }
+.attn-about { color: var(--text-2); }
+.attn-card dl { display: grid; gap: 8px; margin: 0; }
+.attn-card dl > div { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 0 12px; }
+.attn-card dt { color: var(--text-2); font-weight: 800; }
+.attn-card dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.attn-do { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 7px 10px; margin-top: 2px; padding-top: 12px; border-top: 1px solid var(--line); }
+.modal .attn-do textarea.input { min-height: 46px; max-height: 190px; padding: 10px 13px; font-size: 17.5px; line-height: 1.4; field-sizing: content; }
+.attn-do .btn { min-height: 46px; }
+.attn-do small { grid-column: 1 / -1; color: var(--text-3); font-size: 15.5px; }
+.attn-none { display: flex; align-items: center; gap: 10px; padding: 13px 16px; border-radius: 10px; background: var(--good-bg); color: var(--good); font-size: 19px; font-weight: 800; }
+.attn-done { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; padding-top: 12px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.attn-done > svg { align-self: start; margin-top: 4px; color: var(--good); }
+.attn-done p { margin: 2px 0; white-space: pre-wrap; }
+.attn-done small { display: block; color: var(--text-3); font-size: 15.5px; }
+@media (min-width: 901px) {
+  .overlay:has(.attn-window) { padding-top: 5vh; padding-bottom: 5vh; }
+  .modal.attn-window { display: flex; flex-direction: column; max-height: 90vh; }
+  .attn-window .modal-head { padding: 14px 24px; }
+  .attn-window .modal-body { padding: 20px 24px 24px; overflow-y: auto; }
+}
+@media (max-width: 600px) {
+  .attn-card dl > div, .attn-do { grid-template-columns: minmax(0, 1fr); }
+  .attn-do .btn { justify-content: center; }
+  .attn-done { grid-template-columns: auto minmax(0, 1fr); } .attn-done .btn { grid-column: 2; justify-self: start; }
+}
+
 /* ---- action plans: the builder, and a plan from it ---- */
 .modal.plan-window { max-width: 1560px; }
 .plan-window .modal-head h2 { font-size: 23px; }

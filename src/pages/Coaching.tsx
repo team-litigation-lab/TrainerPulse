@@ -6,6 +6,7 @@ import { CheckBar } from '../components/ModuleHealth';
 import { FOCUS_METRICS, PLAN_TEMPLATES, PLAN_TYPES } from '../components/forms';
 import { PlanDownloads, PlanView, usePlan } from '../components/PlanDocument';
 import { activeTrainers, assigneeLabel, byId, cohortName, isOverdueLog, LOG_STATUSES, milestonesOf, pastTarget, PLAN_STATUSES, planDone, planProgress, traineeName, trainerName, type Row } from '../lib/metrics';
+import { logNote } from '../lib/attention';
 import { drillDays, RESULTS, type DayResult } from '../lib/planShape';
 import { addDays, fmtDate, fmtFull, todayStr } from '../lib/util';
 
@@ -80,7 +81,7 @@ function Logs() {
                     <td>{trainerName(db, l.trainer_id)}</td>
                     <td><Badge outline>{l.focus_metric}</Badge></td>
                     <td><div className="clamp" title={l.observation}>{l.observation}</div></td>
-                    <td><div className="clamp" title={l.action_plan}>{l.action_plan}</div></td>
+                    <td><div className="clamp" title={l.action_plan}>{l.action_plan}</div>{logNote(db, l) && <div className="small prewrap" style={{ color: 'var(--good)' }}>✓ {logNote(db, l)}</div>}</td>
                     <td className="nowrap">{fmtDate(l.follow_up_date)} {isOverdueLog(l) && <Badge t="bad">Overdue</Badge>}</td>
                     <td>
                       <select className="input sm" value={l.status} onChange={(e) => s.update('coaching_logs', l.id, { status: e.target.value }, { toast: `Log marked ${e.target.value}` })} aria-label="Status">

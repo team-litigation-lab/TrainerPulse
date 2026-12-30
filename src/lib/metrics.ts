@@ -53,12 +53,14 @@ export function attendanceRate(db: DB, traineeId: number, keep: (a: Row) => bool
   if (!recs.length) return null;
   return (recs.filter((a) => a.status === 'Present' || a.status === 'Late').length / recs.length) * 100;
 }
-export function consecutiveAbsences(db: DB, traineeId: number): number {
+/** The absences in a row up to their last day with a mark, the oldest first. */
+export function absentDays(db: DB, traineeId: number): string[] {
   const recs = attendanceFor(db, traineeId);
-  let n = 0;
-  for (let i = recs.length - 1; i >= 0 && recs[i].status === 'Absent'; i--) n++;
-  return n;
+  let i = recs.length;
+  while (i && recs[i - 1].status === 'Absent') i--;
+  return recs.slice(i).map((a) => a.date);
 }
+export const consecutiveAbsences = (db: DB, traineeId: number): number => absentDays(db, traineeId).length;
 
 // ---- action plans & coaching --------------------------------------------------
 export const milestonesOf = (db: DB, planId: number) => db.action_plan_milestones.filter((m) => m.action_plan_id === planId).sort((a, b) => (a.due_date || '').localeCompare(b.due_date || '') || a.id - b.id);
@@ -76,33 +78,8 @@ export function planProgress(db: DB, planId: number): number {
 /** Its target date is over. A plan from the builder goes on after its last drill, until the last check that is still to come. */
 export const pastTarget = (db: DB, p: Row) => !!p.target_date && p.target_date < todayStr() && !(p.drill_days && milestonesOf(db, p.id).some((m) => !m.is_completed && (m.due_date || '') >= todayStr()));
 export const openPlans = (db: DB, traineeId: number) => db.trainee_action_plans.filter((p) => p.trainee_id === traineeId && ['Active', 'Escalated', 'On Hold'].includes(p.status));
-export const planNeedsReview = (db: DB, p: Row) =>
-  p.status === 'Escalated' || (p.status === 'Active' && (milestonesOf(db, p.id).some((m) => !m.is_completed && m.due_date && m.due_date < todayStr()) || pastTarget(db, p)));
 export const isOverdueLog = (l: Row) => l.status !== 'Resolved' && !!l.follow_up_date && l.follow_up_date < todayStr();
 export const assigneeLabel = (db: DB, m: Row) => (m.assigned_to === 'trainee' ? 'Trainee' : trainerName(db, m.assigned_to));
-
-export function spotlight(db: DB, cohortId: number | 'all'): { trainee: Row; reasons: { text: string; tone: string }[] }[] {
-  const th = threshold(db);
-  const out: { trainee: Row; reasons: { text: string; tone: string }[] }[] = [];
-  for (const t of db.trainees) {
-    if (t.deployment_status !== 'In Training') continue;
-    if (cohortId !== 'all' && t.cohort_id !== cohortId) continue;
-    const reasons: { text: string; tone: string }[] = [];
-    if (t.overall_status === 'At Risk') reasons.push({ text: 'At Risk', tone: 'bad' });
-    const low = [['Assessment', t.assessment_score], ['QA', t.qa_score]].filter(([, v]) => v !== null && v !== undefined && v < th);
-    if (low.length) reasons.push({ text: `${low.map(([k, v]) => `${k} ${v}%`).join(' · ')} (below ${th}%)`, tone: 'warn' });
-    const abs = consecutiveAbsences(db, t.id);
-    if (abs >= 2) reasons.push({ text: `${abs} consecutive absences`, tone: 'bad' });
-    for (const p of openPlans(db, t.id)) if (planNeedsReview(db, p)) reasons.push({ text: `Plan needs review: ${p.title}`, tone: 'purple' });
-    const logs = db.coaching_logs.filter((l) => l.trainee_id === t.id && l.status !== 'Resolved');
-    if (logs.some((l) => l.needs_calibration)) reasons.push({ text: 'Needs Team Calibration', tone: 'info' });
-    if (logs.some(isOverdueLog)) reasons.push({ text: 'Overdue Follow-up', tone: 'warn' });
-    const flags = (db.trainee_flags || []).filter((f) => f.trainee_id === t.id && f.status !== 'Resolved' && ['High', 'Critical'].includes(f.severity));
-    if (flags.length) reasons.push({ text: `${flags.length} high-severity red flag${flags.length > 1 ? 's' : ''}`, tone: 'bad' });
-    if (reasons.length) out.push({ trainee: t, reasons });
-  }
-  return out.sort((a, b) => b.reasons.length - a.reasons.length);
-}
 
 // ---- competency ---------------------------------------------------------------
 export function competencyDelta(db: DB, traineeId: number): { pre: number; post: number; delta: number; pctChange: number } | null {

@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, DownloadCloud, Eraser, ExternalLink, Pencil, Plus, UserPlus } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { AddTrainees } from '../components/AddTrainees';
+import { AttentionLabel, AttentionWindow } from '../components/Attention';
 import { LateNotice, StatusPicker, useStatus } from '../components/DayStatus';
 import { CheckBar } from '../components/ModuleHealth';
 import { TraineeProfile } from '../components/TraineeProfile';
@@ -13,7 +14,7 @@ import { batchOn, movesOf } from '../lib/moves';
 import { decisionOf, earlyBy, fmtSpan, markOf, overtimeOf } from '../lib/overtime';
 import { Five, ScoreModal } from '../components/ScoreModal';
 import { Badge, Empty, Modal, Progress, Seg } from '../components/ui';
-import { attendanceRate, cohortName, openPlans, planProgress, spotlight, trainerName, type Row } from '../lib/metrics';
+import { attendanceRate, cohortName, openPlans, planProgress, trainerName, type Row } from '../lib/metrics';
 import { LITIGATION, scheduleOf, stageLabel, traineeStatus } from '../lib/program';
 import { isRefresher, onlyRefreshers, ownTrainings, standingOn, trainedIn, type Own } from '../lib/refreshers';
 import { batchTone } from '../lib/trainingDays';
@@ -229,6 +230,7 @@ export default function Trainees() {
   // Learning Curve: the snapshot saved from the profile sheet (refreshed every sync and whenever a profile opens).
   const profiles = new Map(((db.trainee_profiles || []) as Row[]).map((p) => [p.trainee_id, p]));
   const [profileOf, setProfileOf] = useState<Row | null>(null);
+  const [why, setWhy] = useState<number | null>(null); // the batch whose "needs attention" is open
   const cols = view === 'Performance' ? 7 + trainings.length : days.length + 3;
   // VAs back for a training, below the batches; one whose refresher is over, and who was never in a batch here, only with All.
   const back = db.trainees.filter((t) => (isRefresher(t) || (scope === 'All' && !trainedIn(db, t))) && db.cohorts.some((c) => c.id === t.cohort_id && inView(c))).sort((a, b) => a.full_name.localeCompare(b.full_name));
@@ -307,6 +309,7 @@ export default function Trainees() {
     <>
       {profileOf && <TraineeProfile trainee={profileOf} onClose={() => setProfileOf(null)} />}
       {adding && <AddTrainees onClose={() => setAdding(false)} />}
+      {why !== null && <AttentionWindow cohortId={why} onClose={() => setWhy(null)} />}
       {scoring && <ScoreModal {...scoring} onClose={() => setScoring(null)} />}
       <div className="page-head">
         <div>
@@ -353,14 +356,14 @@ export default function Trainees() {
               {cohorts.length === 0 && <tr><td colSpan={cols}><Empty action={<button className="btn" onClick={() => s.openForm('cohort')}>New Batch</button>}>No cohorts yet.</Empty></td></tr>}
               {cohorts.map((c) => {
                 const list = db.trainees.filter((t) => t.cohort_id === c.id && (scope === 'All' ? !isRefresher(t) && trainedIn(db, t) : t.deployment_status === 'In Training'));
-                const stages = scheduleOf(c), open = isOpen(String(c.id)), worry = open ? 0 : spotlight(db, c.id).length;
+                const stages = scheduleOf(c), open = isOpen(String(c.id));
                 return [
                   band(String(c.id), batchTone(db, c), c.name, <>
                     <Badge>{c.status}</Badge>
                     {c.external_portal_id && c.external_portal_id !== c.name && <Badge outline title="Portal cohort ID">{c.external_portal_id}</Badge>}
                     <span className="small">Lead: {trainerName(db, c.lead_trainer_id)} · {list.length} trainee{list.length === 1 ? '' : 's'}</span>
                     {!open && stageLabel(c) && <span className="batch-now">{stageLabel(c)}</span>}
-                    {worry > 0 && <Badge t="bad">{worry} need{worry === 1 ? 's' : ''} attention</Badge>}
+                    <AttentionLabel cohortId={c.id} onOpen={() => setWhy(c.id)} />
                   </>, <button className="icon-btn" title="Edit cohort" onClick={(e) => { e.stopPropagation(); s.openForm('cohort', c); }}><Pencil size={13} /></button>),
                   open && !list.length && <tr key={`e${c.id}`}><td colSpan={cols} className="faint">No trainees in this view.</td></tr>,
                   ...(open ? list.map((t) => line(t, stages, c.status === 'Completed')) : []),

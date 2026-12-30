@@ -1,13 +1,15 @@
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { ExternalLink, Pencil, Plus, Sparkles } from 'lucide-react';
 import { useState } from 'react';
+import { inWords } from '../components/Attention';
 import { TraineeProfile } from '../components/TraineeProfile';
 import { useStore } from '../store';
 import { Badge, Drawer, Empty, Kpi, Progress, Stars, Tabs } from '../components/ui';
 import { ChartTip, Legend, SERIES } from '../components/charts';
 import { attendanceFor, attendanceRate, cohortName, competencyDelta, consecutiveAbsences, isOverdueLog, planProgress, trainerName } from '../lib/metrics';
+import { reasonOf } from '../lib/attention';
 import { movesOf } from '../lib/moves';
-import { fmtDate, fmtFull, MONITORING, pct } from '../lib/util';
+import { fmtDate, fmtFull, isoDate, MONITORING, pct } from '../lib/util';
 import { AttCell } from './Trainees';
 
 type Tab = 'Overview & Trends' | 'Action Plans' | 'Coaching & Feedback' | 'Flags';
@@ -29,6 +31,7 @@ export default function TraineeDrawer({ id }: { id: number }) {
   const feed = [
     ...db.coaching_logs.filter((l) => l.trainee_id === id).map((l) => ({ kind: 'log' as const, date: l.date, row: l })),
     ...db.feedback_logs.filter((f) => f.trainee_id === id).map((f) => ({ kind: 'feedback' as const, date: f.date, row: f })),
+    ...(db.attention_resolved || []).filter((r) => r.trainee_id === id && r.note && r.kind !== 'flag' && reasonOf(db, r)).map((r) => ({ kind: 'solved' as const, date: isoDate(new Date(r.resolved_at)), row: r })), // a red flag has its note itself
   ].sort((a, b) => b.date.localeCompare(a.date));
   const trend = ['Pre', 'Mid', 'Post'].map((stage, i) => {
     const row: Record<string, any> = { stage };
@@ -159,8 +162,15 @@ export default function TraineeDrawer({ id }: { id: number }) {
             <button className="btn btn-primary btn-sm" onClick={() => s.openForm('log', { trainee_id: id })}><Plus size={13} /> New Coaching Log</button>
           </div>
           {!feed.length && <Empty>No coaching logs or feedback linked to this trainee yet.</Empty>}
-          {feed.map(({ kind, row }) =>
-            kind === 'log' ? (
+          {feed.map(({ kind, date, row }) =>
+            kind === 'solved' ? (
+              <div key={`s${row.id}`} className="card">
+                <div className="card-body col" style={{ gap: 4 }}>
+                  <span className="row wrap"><Badge t="good">Resolved</Badge><b>{inWords(reasonOf(db, row)!)}</b><span className="small muted">{fmtFull(date)} · {trainerName(db, row.resolved_by)}</span></span>
+                  <div className="prewrap">{row.note}</div>
+                </div>
+              </div>
+            ) : kind === 'log' ? (
               <div key={`l${row.id}`} className="card" style={{ cursor: 'pointer' }} onClick={() => s.openForm('log', row)}>
                 <div className="card-body col" style={{ gap: 4 }}>
                   <div className="row between">
