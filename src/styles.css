@@ -532,11 +532,11 @@ table.table { font-size: 17.5px; }
 .input, select.input, textarea.input { font-weight: 600; }
 .sidebar .nav-item { font-size: 17px; font-weight: 700; }
 .sidebar .nav-item.active { font-weight: 800; }
-@media (max-height: 880px) { /* a laptop: a smaller logo and closer rows, so that the whole menu stays in sight */
+@media (max-height: 880px) { /* a laptop or a phone: a smaller logo, so that the menu stays in sight */
   .brand { gap: 9px; padding: 14px 14px 13px; }
   .brand img { width: 124px; }
-  .sidebar .nav-item { padding-block: 6px; }
 }
+@media (max-height: 880px) and (min-width: 861px) { .sidebar .nav-item { padding-block: 6px; } } /* closer rows for a mouse only: a finger needs their full height */
 .kpi .label { font-size: 16.5px; font-weight: 700; }
 .kpi .value { font-size: 34px; font-weight: 800; }
 .kpi .hint { font-size: 16px; font-weight: 600; }
