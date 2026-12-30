@@ -36,7 +36,7 @@ Open http://localhost:5173 (the Worker runs on 8787 with a local D1 database in 
 | **Red Flags** | Log and track trainee-side issues — Tech Issue, Tools & Access, Compliance, Other — with severity, owner, impact, status and resolution notes |
 | **Dept. Tasks** | The team's task board (Kanban with drag-and-drop, or table): what the Lead gives out, to one trainer or to all of them at once (one task each), and what a trainer adds here. Trainers' own workspace tasks aren't on it. |
 | **Training Schedule** | The Trainer Calendar (Day / Week / Month): every batch's training days fill themselves in, with the day of the training, its hours and who logged in; click one for its log-ins. Trainers' own blocks beside them: click to add, drag to move. Also the Training Roadmap |
-| **Personal Workspaces** | Per-trainer dashboard: urgent tasks from the manager, today's agenda and the tasks and events coming up, daily goals, pending tasks & plan check-ins, reminders. A task somebody adds for themselves shows only on their own workspace: nobody else gets it, the Lead included, until its **Show only on my workspace** box is unticked. A task from the Lead shows on the workspace of whoever it is for. *New Trainer* in the menu creates a workspace and adds the trainer everywhere |
+| **Personal Workspaces** | Per-trainer dashboard: urgent tasks from the manager, today's agenda and the tasks and events coming up, daily goals, pending tasks & plan check-ins, reminders. The trainer's photo comes from *Meet the training team* on LSH Nexus. A task somebody adds for themselves shows only on their own workspace: nobody else gets it, the Lead included, until its **Show only on my workspace** box is unticked. A task from the Lead shows on the workspace of whoever it is for. *New Trainer* in the menu creates a workspace and adds the trainer everywhere |
 | **Survey Summary** | What trainees answered in the training survey, as averages: by question, by trainer, by month and by year, for every batch or one. Trainees fill it in on LSH Nexus or from its link. Who sent it and what they wrote open in a pop-up, with the Lead PIN. The menu shows each trainer how many have come in since they last opened it |
 | **YTD Analytics & Reports** | Key figures and charts for a range of dates and one batch or all, every report as CSV files, the trainees' feedback logs, and a printable report |
 | **Year-End Report** | Each quarter's outcomes beside the year before (figures from before TrainerPulse are typed in), challenges and action plans, ratings and milestones, weaknesses and threats, and the plan for the next year; as CSV files or printed |
@@ -89,7 +89,7 @@ A late day is only *Late* until a trainer says whether there was notice, with th
 | Discord Sheet, Records, App | the sheet can be read and has its columns; two weeks of attendance have no missing days, odd times or days ahead; the app serves every screen |
 | Refreshers, Calendar, Tracker | nobody back for a training is assumed absent; each batch's training days fit today and the Portal; every trainee's scores are there, and nobody is left waiting for their next batch |
 | Sheet, Profile, App (Trainee Profiles) | the profile sheet's tabs and headings; each saved profile; pictures and photos, a few trainees an hour in turn |
-| Tasks, Coaching | no task, coaching log, action plan or red flag has a status that no list shows, and what is open belongs to a trainer who works here and a trainee who has not left; a plan from the builder opens with all its days; Google Calendars are still read |
+| Tasks, Coaching | no task, coaching log, action plan or red flag has a status that no list shows, and what is open belongs to a trainer who works here and a trainee who has not left; a plan from the builder opens with all its days; Google Calendars are still read; every trainer has their photo |
 | Survey, Reports | trainees can open the survey and find their batch in it, and every answer counts in the summary; every report and the yearly figures can be worked out and add up |
 | Links | LSH Nexus and the links in Common Links open, five an hour in turn; one that did not is looked at every hour until it does |
 
@@ -144,6 +144,8 @@ Every 15 minutes TrainerPulse reads what the training portal has, and with *Sync
 
 A new batch, a new trainee and a move to another batch come in this way. *Portal logins to leave out* in *Portal Sync & Settings* has the trainers' test accounts. Without the two bindings, as on a computer of one's own, the app runs with what is typed in.
 
+The trainers' photos are not kept here either: a workspace shows the one beside the trainer's name in *Meet the training team* on Nexus's start page, which is open to everyone ([`trainerPhoto.ts`](worker/services/trainerPhoto.ts)). They are found by the nickname in quotes there, or by the first name when there is none. A photo changed there shows here within a day; as long as there is none, the workspace shows initials.
+
 ## Architecture
 
 ```
@@ -159,6 +161,7 @@ worker/
   services/survey.ts    The trainees' survey: checks and keeps the answers, counts the ratings
   services/plans.ts     Plans from the builder: assigned as a whole, opened, a result for each day
   services/attention.ts What needs attention: marked resolved, brought back
+  services/trainerPhoto.ts The trainers' photos, from LSH Nexus's start page
 src/
   store.tsx             Single client store — every widget reads the same state
   lib/fresh.ts          Keeps an open page current: asks for changes, loads them, moves on to a new version

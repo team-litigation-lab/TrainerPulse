@@ -45,6 +45,14 @@ async function addMissingColumns(store: Store): Promise<void> {
   await store.batch(add).catch((e) => { if (!/duplicate column/i.test(String(e?.message || e))) throw e; });
 }
 
+/** The team, each with their own title. Who has "Lead" in it has the Lead's rights. */
+const TEAM = [
+  { name: 'Matt', email: 'matt@trainerpulse.example', role: 'Lead / Manager', color_code: '#6a4ce2' },
+  { name: 'Mitch', email: 'mitch@trainerpulse.example', role: 'Training Facilitator', color_code: '#257de0' },
+  { name: 'Lei', email: 'lei@trainerpulse.example', role: 'Lesson Developer / Upskill Coach', color_code: '#00b894' },
+  { name: 'Mikee', email: 'mikee@trainerpulse.example', role: 'Upskill Coach', color_code: '#f47230' },
+];
+
 /** Creates the schema if needed and loads the sample data when the database is empty. */
 export async function ensureSchema(store: Store, tz?: string): Promise<void> {
   const db = store.db;
@@ -65,6 +73,7 @@ export async function ensureSchema(store: Store, tz?: string): Promise<void> {
   if (from && from < 17) await db.prepare('UPDATE tasks SET personal = 1 WHERE assigned_to_id = assigned_by_id AND assigned_to_id IN (SELECT trainer_id FROM trainer_logins)').run(); // upgrading: what someone added for themselves shows only on their own workspace, once they have one to open
   if (from && from < 18) await markRefreshers(store, todayIn(trainingZone(await store.getSettings()))); // upgrading: VAs from an old batch are here for a refresher
   if (from === 18) await checkDays(store); // upgrading: the days it noted from the Portal are looked at once more
+  if (from && from < 25) await db.batch(TEAM.map((t) => db.prepare("UPDATE trainers SET role = ? WHERE name = ? AND role = 'Trainer'").bind(t.role, t.name))); // upgrading: their titles, where it only said "Trainer"
   await store.setSetting('schema_version', SCHEMA_VERSION);
 }
 
@@ -96,12 +105,7 @@ export async function resetAll(store: Store, tz?: string): Promise<void> {
 
 function run(): void {
   // ---- Trainers -------------------------------------------------------------
-  const [matt, mitch, lei, mikee] = [
-    { name: 'Matt', email: 'matt@trainerpulse.example', role: 'Lead / Manager', color_code: '#6a4ce2' },
-    { name: 'Mitch', email: 'mitch@trainerpulse.example', role: 'Trainer', color_code: '#257de0' },
-    { name: 'Lei', email: 'lei@trainerpulse.example', role: 'Trainer', color_code: '#00b894' },
-    { name: 'Mikee', email: 'mikee@trainerpulse.example', role: 'Trainer', color_code: '#f47230' },
-  ].map((t) => insert('trainers', t).id as number);
+  const [matt, mitch, lei, mikee] = TEAM.map((t) => insert('trainers', t).id as number);
 
   // ---- Cohorts --------------------------------------------------------------
   const cohortDefs = [

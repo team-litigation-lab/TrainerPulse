@@ -738,6 +738,8 @@ table.table { font-size: 17.5px; }
 .ws-hero::after { content: ''; position: absolute; right: -60px; bottom: -80px; width: 260px; height: 260px; border-radius: 50%; border: 36px solid rgba(255,255,255,.04); pointer-events: none; }
 .ws-hero-top { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; position: relative; z-index: 1; }
 .ws-avatar { width: 64px; height: 64px; border-radius: 18px; display: grid; place-items: center; font-size: 24px; font-weight: 800; color: #0f2148; background: linear-gradient(135deg, #f6d98f, #e8b54a); box-shadow: 0 0 0 4px rgba(255,255,255,.1), 0 0 0 7px var(--me); flex: none; }
+.ws-face { position: relative; overflow: hidden; width: 92px; height: 92px; margin: 0 4px; border-radius: 22px; font-size: 32px; box-shadow: 0 0 0 3px #0f2148, 0 0 0 6px var(--me); }
+.ws-face img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 25%; }
 .ws-eyebrow { font-size: 13.5px; letter-spacing: .12em; text-transform: uppercase; color: #e8b54a; font-weight: 800; }
 .ws-hero h1 { color: #fff; font-size: 32px; margin: 4px 0 2px; }
 .ws-role { color: rgba(255,255,255,.72); font-weight: 600; }
@@ -833,6 +835,15 @@ table.table { font-size: 17.5px; }
   .track-detail > td { padding: 6px 10px 14px 24px !important; }
 }
 .ws-hero-top > .grow { flex: 1 1 340px; }
+/* With the photo: still one row with the buttons on a laptop, and the greeting beside it on a phone. */
+.ws-own .ws-hero-top > .grow { flex-basis: 290px; }
+@media (max-width: 1600px) { .ws-own h1 { font-size: 29px; } }
+@media (max-width: 860px) {
+  .ws-own .ws-hero-top > .grow { flex-basis: 180px; }
+  .ws-own h1 { font-size: 24px; }
+  .ws-own .ws-eyebrow { font-size: 12px; letter-spacing: .06em; }
+  .ws-face { width: 84px; height: 84px; }
+}
 .tracks-table th, .tracks-table td { padding-left: 10px; padding-right: 10px; }
 .tracks-table .clip { max-width: 150px; }
 .tracks-table td:first-child b { white-space: normal; }
